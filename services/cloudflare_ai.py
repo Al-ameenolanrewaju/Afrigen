@@ -25,7 +25,12 @@ def _required_env(name):
 
 
 def generate_cloudflare_image(prompt, aspect_ratio="1:1"):
-    """Generate FLUX.1 schnell through Workers AI and persist it in Supabase Storage."""
+    """Generate FLUX.1 schnell through Workers AI and persist it in Supabase Storage.
+
+    FLUX.1 schnell accepts only prompt and steps. It does not support
+    width/height, so aspect_ratio is retained for API compatibility but
+    does not change the model's output dimensions.
+    """
     prompt = (prompt or "").strip()
     if not prompt:
         return {"success": False, "error": "Please enter an image prompt."}
@@ -34,12 +39,6 @@ def generate_cloudflare_image(prompt, aspect_ratio="1:1"):
         account_id = _required_env("CLOUDFLARE_ACCOUNT_ID")
         api_token = _required_env("CLOUDFLARE_API_TOKEN")
         model = (os.environ.get("CLOUDFLARE_IMAGE_MODEL") or DEFAULT_MODEL).strip()
-        dimensions = {
-            "1:1": (1024, 1024),
-            "16:9": (1344, 768),
-            "9:16": (768, 1344),
-        }
-        width, height = dimensions.get(aspect_ratio, dimensions["1:1"])
         endpoint = MODEL_ENDPOINT.format(account_id=account_id, model=model)
         response = requests.post(
             endpoint,
@@ -49,8 +48,6 @@ def generate_cloudflare_image(prompt, aspect_ratio="1:1"):
             },
             json={
                 "prompt": prompt[:2048],
-                "width": width,
-                "height": height,
                 "steps": 4,
             },
             timeout=180,
