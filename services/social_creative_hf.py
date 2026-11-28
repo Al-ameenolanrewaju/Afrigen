@@ -92,19 +92,19 @@ def _get_hf_tokens_list() -> list:
 
 def _persist_media_bytes(data: bytes, ext: str, prefix: str = "social") -> str:
     """Store generated media bytes and return a publicly accessible HTTPS URL."""
-    # Prefer persistent Cloudflare R2 storage; never use FAL as a free-tier CDN.
+    # Persist generated media in Supabase Storage; never use FAL as a free-tier CDN.
     try:
-        from services.cloudflare_ai import upload_image_bytes_to_r2
+        from services.media_storage import upload_media_bytes_to_supabase
         content_type = (
             "video/mp4" if ext.lower() in {"mp4", "webm"}
             else "image/jpeg" if ext.lower() in {"jpg", "jpeg"}
             else "image/png"
         )
-        r2_url = upload_image_bytes_to_r2(data, content_type, ext)
-        if r2_url and r2_url.startswith("https://"):
-            return r2_url
+        storage_url = upload_media_bytes_to_supabase(data, content_type, ext)
+        if storage_url and storage_url.startswith("https://"):
+            return storage_url
     except Exception as exc:
-        logger.debug("Cloudflare R2 upload skipped, using local storage: %s", exc)
+        logger.debug("Supabase Storage upload skipped, using local storage: %s", exc)
 
     # Fallback to local static directory served with full public URL
     static_dir = os.path.join(os.getcwd(), "static", "generated_social")
