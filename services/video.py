@@ -545,22 +545,14 @@ def add_watermark_to_image(image_url, watermark_text="Made with Afrigen.com.ng")
         watermarked.save(out_buf, format="PNG", quality=95)
         out_bytes = out_buf.getvalue()
 
-        # Upload to persistent storage (fal_client or local static)
-        temp_path = None
+        # Persist the watermarked image in the application's Supabase Storage bucket.
         try:
-            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as temp_file:
-                temp_path = temp_file.name
-                temp_file.write(out_bytes)
-            from services.cloudflare_ai import upload_image_bytes_to_r2
-            new_url = upload_image_bytes_to_r2(out_bytes, "image/png", "png")
+            from services.media_storage import upload_media_bytes_to_supabase
+            new_url = upload_media_bytes_to_supabase(out_bytes, "image/png", "png")
             if new_url and new_url.startswith("https://"):
                 return new_url
-        finally:
-            if temp_path and os.path.exists(temp_path):
-                try:
-                    os.remove(temp_path)
-                except OSError:
-                    pass
+        except Exception as exc:
+            print(f"Supabase Storage watermark upload failed: {exc}")
 
         return image_url
     except Exception as exc:
@@ -732,10 +724,10 @@ def _generate_image_huggingface(prompt, aspect_ratio):
                 image_buffer = BytesIO()
                 image.save(image_buffer, format="PNG")
                 image_bytes = image_buffer.getvalue()
-                from services.cloudflare_ai import upload_image_bytes_to_r2
-                image_url = upload_image_bytes_to_r2(image_bytes, "image/png", "png")
+                from services.media_storage import upload_media_bytes_to_supabase
+                image_url = upload_media_bytes_to_supabase(image_bytes, "image/png", "png")
                 if not image_url:
-                    raise RuntimeError("Fal did not return a hosted image URL.")
+                    raise RuntimeError("Supabase Storage did not return a public image URL.")
                 return {
                     "success": True,
                     "image_url": image_url,
