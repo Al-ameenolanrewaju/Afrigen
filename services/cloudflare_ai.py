@@ -1,4 +1,4 @@
-"""Cloudflare Workers AI image generation and Cloudflare R2 media storage.
+"""Cloudflare Workers AI image generation with Supabase Storage media persistence.
 
 Free-tier image generation is deliberately isolated from FAL: this module
 never imports or calls fal_client.
@@ -6,12 +6,10 @@ never imports or calls fal_client.
 import base64
 import logging
 import os
-import uuid
-from urllib.parse import urlparse
 
-import boto3
 import requests
-from botocore.config import Config
+
+from services.media_storage import upload_media_bytes_to_supabase
 
 logger = logging.getLogger(__name__)
 
@@ -26,41 +24,8 @@ def _required_env(name):
     return value
 
 
-def _r2_client():
-    account_id = _required_env("CLOUDFLARE_ACCOUNT_ID")
-    access_key = _required_env("CLOUDFLARE_R2_ACCESS_KEY_ID")
-    secret_key = _required_env("CLOUDFLARE_R2_SECRET_ACCESS_KEY")
-    return boto3.client(
-        "s3",
-        endpoint_url=f"https://{account_id}.r2.cloudflarestorage.com",
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-        region_name="auto",
-        config=Config(signature_version="s3v4", retries={"max_attempts": 3}),
-    )
-
-
-def upload_image_bytes_to_r2(image_bytes, content_type="image/png", extension="png"):
-    """Upload image bytes to R2 and return the configured public URL."""
-    bucket = _required_env("CLOUDFLARE_R2_BUCKET")
-    public_url = _required_env("CLOUDFLARE_R2_PUBLIC_URL").rstrip("/")
-    parsed = urlparse(public_url)
-    if parsed.scheme != "https" or not parsed.netloc:
-        raise RuntimeError("CLOUDFLARE_R2_PUBLIC_URL must be an HTTPS public bucket URL.")
-
-    key = f"generated/{uuid.uuid4().hex}.{extension.lstrip('.')}"
-    _r2_client().put_object(
-        Bucket=bucket,
-        Key=key,
-        Body=image_bytes,
-        ContentType=content_type,
-        CacheControl="public, max-age=31536000, immutable",
-    )
-    return f"{public_url}/{key}"
-
-
 def generate_cloudflare_image(prompt, aspect_ratio="1:1"):
-    """Generate FLUX.1 schnell through Workers AI and persist it in Cloudflare R2."""
+    """Generate FLUX.1 schnell through Workers AI and persist it in Supabase Storage."""
     prompt = (prompt or "").strip()
     if not prompt:
         return {"success": False, "error": "Please enter an image prompt."}
@@ -114,7 +79,7 @@ def generate_cloudflare_image(prompt, aspect_ratio="1:1"):
             image_format = (image.format or "PNG").upper()
         content_type = "image/jpeg" if image_format in {"JPEG", "JPG"} else "image/png"
         extension = "jpg" if content_type == "image/jpeg" else "png"
-        image_url = upload_image_bytes_to_r2(image_bytes, content_type, extension)
+        image_url = upload_media_bytes_to_supabase(image_bytes, content_type, extension)
         return {"success": True, "image_url": image_url, "provider": "cloudflare_workers_ai"}
     except requests.RequestException as exc:
         logger.warning("Cloudflare Workers AI request failed: %s", str(exc)[:300])
