@@ -131,4 +131,26 @@ def get_provider_status() -> Dict[str, Dict[str, Any]]:
         except requests.RequestException as exc:
             hf["detail"] = str(exc)[:240]
 
-    return {"fal": fal, "huggingface": hf}
+    cf_account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    cf_token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+    r2_ready = all(os.environ.get(name, "").strip() for name in (
+        "CLOUDFLARE_R2_ACCESS_KEY_ID",
+        "CLOUDFLARE_R2_SECRET_ACCESS_KEY",
+        "CLOUDFLARE_R2_BUCKET",
+        "CLOUDFLARE_R2_PUBLIC_URL",
+    ))
+    cloudflare = {
+        "name": "Cloudflare Workers AI",
+        "status": "not_configured" if not (cf_account and cf_token) else ("healthy" if r2_ready else "incomplete"),
+        "detail": (
+            "Workers AI credentials are not configured."
+            if not (cf_account and cf_token)
+            else ("Workers AI and R2 credentials are configured." if r2_ready
+                  else "Workers AI is configured, but Cloudflare R2 storage settings are incomplete.")
+        ),
+        "model": os.environ.get("CLOUDFLARE_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell"),
+        "storage_status": "configured" if r2_ready else "not_configured",
+        "dashboard_url": "https://dash.cloudflare.com/",
+    }
+
+    return {"fal": fal, "huggingface": hf, "cloudflare": cloudflare}
