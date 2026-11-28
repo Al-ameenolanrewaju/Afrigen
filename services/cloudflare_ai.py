@@ -86,7 +86,7 @@ def generate_cloudflare_image(prompt, aspect_ratio="1:1"):
                 "prompt": prompt[:2048],
                 "width": width,
                 "height": height,
-                "num_steps": 4,
+                "steps": 4,
             },
             timeout=180,
         )
