@@ -683,7 +683,7 @@
                     </div>
                     <small id="cloudflare-provider-detail" class="text-muted d-block mb-1">Live status not checked.</small>
                     <small id="cloudflare-provider-model" class="text-muted d-block" style="font-size: 12px;">FLUX.1 schnell</small>
-                    <small id="cloudflare-provider-storage" class="text-muted d-block" style="font-size: 12px;">R2 storage not checked.</small>
+                    <small id="cloudflare-provider-storage" class="text-muted d-block" style="font-size: 12px;">Supabase Storage not checked.</small>
                 </div>
             </div>
         </div>
@@ -1250,7 +1250,7 @@
             const cfModelEl = document.getElementById('cloudflare-provider-model');
             if (cfModelEl) cfModelEl.textContent = `Model: ${providers.cloudflare?.model || 'FLUX.1 schnell'}`;
             const cfStorageEl = document.getElementById('cloudflare-provider-storage');
-            if (cfStorageEl) cfStorageEl.textContent = `R2 storage: ${providers.cloudflare?.storage_status || 'not configured'}`;
+            if (cfStorageEl) cfStorageEl.textContent = `Supabase Storage: ${providers.cloudflare?.storage_status || 'not configured'}`;
         } catch (error) {
             for (const key of ['fal', 'huggingface']) {
                 const detail = document.getElementById(`${key}-provider-detail`);
