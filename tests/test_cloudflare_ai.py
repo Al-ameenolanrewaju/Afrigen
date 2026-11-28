@@ -41,7 +41,6 @@ def test_cloudflare_image_generation_fails_cleanly_without_supabase_storage(monk
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "api-token")
     for name in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"):
         monkeypatch.delenv(name, raising=False)
-        monkeypatch.delenv(name, raising=False)
     response = MagicMock()
     response.ok = True
     response.json.return_value = {"result": _png_base64()}
