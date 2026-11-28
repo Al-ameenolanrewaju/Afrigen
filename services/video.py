@@ -551,8 +551,9 @@ def add_watermark_to_image(image_url, watermark_text="Made with Afrigen.com.ng")
             with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as temp_file:
                 temp_path = temp_file.name
                 temp_file.write(out_bytes)
-            new_url = fal_client.upload_file(temp_path)
-            if new_url and new_url.startswith("http"):
+            from services.cloudflare_ai import upload_image_bytes_to_r2
+            new_url = upload_image_bytes_to_r2(out_bytes, "image/png", "png")
+            if new_url and new_url.startswith("https://"):
                 return new_url
         finally:
             if temp_path and os.path.exists(temp_path):
@@ -587,9 +588,17 @@ def merge_audio_into_video(video_url, audio_url):
         return None
 
 
-def generate_image(prompt, style="realistic", aspect_ratio="1:1", provider="huggingface", allow_fal=False, watermark=False):
+def generate_image(prompt, style="realistic", aspect_ratio="1:1", provider="cloudflare", allow_fal=False, watermark=False):
     if provider == "fal" and not allow_fal:
         return {"success": False, "error": "FAL image generation is a Pro feature."}
+    if provider == "cloudflare":
+        from services.cloudflare_ai import generate_cloudflare_image
+        res = dict(generate_cloudflare_image(prompt, aspect_ratio))
+        if watermark and res.get("success") and res.get("image_url"):
+            watermarked = add_watermark_to_image(res["image_url"])
+            if watermarked:
+                res["image_url"] = watermarked
+        return res
     if provider == "huggingface":
         res = dict(_generate_image_huggingface(prompt, aspect_ratio))
         if watermark and res.get("success") and res.get("image_url"):
