@@ -55,12 +55,12 @@ def test_generate_image_watermark_flag_free_vs_paid():
         # 1. Free user (watermark=True) -> watermarked
         res_free = generate_image("Lagos sunrise", provider="cloudflare", watermark=True)
         assert res_free["success"] is True
-        assert res_free["image_url"] == "https://fal.media/watermarked_gen.png"
-        mock_watermark.assert_called_once_with("https://fal.media/raw_gen.png")
+        assert res_free["image_url"] == "https://images.example.com/watermarked_gen.png"
+        mock_watermark.assert_called_once_with("https://images.example.com/raw_gen.png")
 
         # 2. Paid user (watermark=False) -> clean image
         mock_watermark.reset_mock()
         res_paid = generate_image("Lagos sunrise", provider="cloudflare", watermark=False)
         assert res_paid["success"] is True
-        assert res_paid["image_url"] == "https://fal.media/raw_gen.png"
+        assert res_paid["image_url"] == "https://images.example.com/raw_gen.png"
         mock_watermark.assert_not_called()
