@@ -141,11 +141,11 @@ def get_provider_status() -> Dict[str, Dict[str, Any]]:
     ))
     cloudflare = {
         "name": "Cloudflare Workers AI",
-        "status": "not_configured" if not (cf_account and cf_token) else ("healthy" if r2_ready else "incomplete"),
+        "status": "not_configured" if not (cf_account and cf_token) else ("configured" if r2_ready else "incomplete"),
         "detail": (
             "Workers AI credentials are not configured."
             if not (cf_account and cf_token)
-            else ("Workers AI and R2 credentials are configured." if r2_ready
+            else ("Workers AI and R2 credentials are configured; live connectivity has not been tested." if r2_ready
                   else "Workers AI is configured, but Cloudflare R2 storage settings are incomplete.")
         ),
         "model": os.environ.get("CLOUDFLARE_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell"),
