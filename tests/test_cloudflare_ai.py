@@ -21,8 +21,13 @@ def test_cloudflare_image_generation_uses_flux_and_persists_to_supabase(monkeypa
     response = MagicMock()
     response.ok = True
     response.json.return_value = {"result": {"image": _png_base64()}}
-    with patch("services.cloudflare_ai.requests.post", return_value=response) as post, \\
-         patch("services.cloudflare_ai.upload_media_bytes_to_supabase", return_value="https://project.supabase.co/storage/v1/object/public/generated-media/generated/test.png") as upload:
+    with (
+        patch("services.cloudflare_ai.requests.post", return_value=response) as post,
+        patch(
+            "services.cloudflare_ai.upload_media_bytes_to_supabase",
+            return_value="https://project.supabase.co/storage/v1/object/public/generated-media/generated/test.png",
+        ) as upload,
+    ):
         result = generate_cloudflare_image("A cinematic Lagos skyline", "16:9")
 
     assert result["success"] is True
@@ -45,8 +50,13 @@ def test_cloudflare_image_generation_fails_cleanly_without_supabase_storage(monk
     response = MagicMock()
     response.ok = True
     response.json.return_value = {"result": {"image": _png_base64()}}
-    with patch("services.cloudflare_ai.requests.post", return_value=response), \\
-         patch("services.cloudflare_ai.upload_media_bytes_to_supabase", side_effect=RuntimeError("Supabase not configured")):
+    with (
+        patch("services.cloudflare_ai.requests.post", return_value=response),
+        patch(
+            "services.cloudflare_ai.upload_media_bytes_to_supabase",
+            side_effect=RuntimeError("Supabase not configured"),
+        ),
+    ):
         result = generate_cloudflare_image("A test image")
 
     assert result["success"] is False
