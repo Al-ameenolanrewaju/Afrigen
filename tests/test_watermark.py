@@ -26,7 +26,7 @@ def test_add_watermark_to_image_success():
     uploaded_url = "https://cdn.fal.media/watermarked_image_123.png"
 
     with patch("requests.get", return_value=mock_resp), \
-         patch("fal_client.upload_file", return_value=uploaded_url) as mock_upload:
+         patch("services.cloudflare_ai.upload_image_bytes_to_r2", return_value=uploaded_url) as mock_upload:
         result = add_watermark_to_image("https://original.com/raw.png")
 
         assert result == uploaded_url
