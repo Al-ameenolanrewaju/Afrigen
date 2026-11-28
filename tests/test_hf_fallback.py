@@ -208,9 +208,9 @@ def test_image_generation_fallback(monkeypatch):
             return dummy_img
 
     with patch("services.video.InferenceClient", MockInferenceClient), \
-         patch("services.video.fal_client.upload_file", return_value="https://cdn.fal.media/test.png"):
+         patch("services.media_storage.upload_media_bytes_to_supabase", return_value="https://project.supabase.co/storage/v1/object/public/generated-media/test.png"):
         result = _generate_image_huggingface(prompt="African digital art", aspect_ratio="1:1")
         assert result["success"] is True
-        assert result["image_url"] == "https://cdn.fal.media/test.png"
+        assert result["image_url"] == "https://project.supabase.co/storage/v1/object/public/generated-media/test.png"
         assert result["account_used"] == "Account 2"
 

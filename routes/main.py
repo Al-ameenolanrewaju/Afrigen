@@ -970,7 +970,7 @@ def generate_image():
             refine_image_prompt(prompt, style, user=locked_user),
         )
         is_paid = is_paid_plan(locked_user.plan)
-        provider = "fal" if is_paid else "huggingface"
+        provider = "fal" if is_paid else "cloudflare"
         result = generate_ai_image(
             refined, style, aspect_ratio, provider=provider,
             allow_fal=is_paid,
@@ -1117,7 +1117,7 @@ def generate_image_from_retry(generation):
     try:
         style = 'realistic'
         is_paid = is_paid_plan(current_user.plan)
-        provider = "fal" if is_paid else "huggingface"
+        provider = "fal" if is_paid else "cloudflare"
         result = generate_ai_image(
             generation.refined_prompt, style, '1:1', provider=provider,
             allow_fal=is_paid,

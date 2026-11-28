@@ -131,4 +131,25 @@ def get_provider_status() -> Dict[str, Dict[str, Any]]:
         except requests.RequestException as exc:
             hf["detail"] = str(exc)[:240]
 
-    return {"fal": fal, "huggingface": hf}
+    cf_account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    cf_token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+    supabase_storage_ready = all(os.environ.get(name, "").strip() for name in (
+        "SUPABASE_URL",
+        "SUPABASE_SERVICE_ROLE_KEY",
+    ))
+    supabase_bucket = os.environ.get("SUPABASE_STORAGE_BUCKET", "generated-media").strip()
+    cloudflare = {
+        "name": "Cloudflare Workers AI",
+        "status": "not_configured" if not (cf_account and cf_token) else ("configured" if supabase_storage_ready else "incomplete"),
+        "detail": (
+            "Workers AI credentials are not configured."
+            if not (cf_account and cf_token)
+            else ("Workers AI and Supabase Storage settings are configured; live connectivity has not been tested." if supabase_storage_ready
+                  else "Workers AI is configured, but Supabase Storage settings are incomplete.")
+        ),
+        "model": os.environ.get("CLOUDFLARE_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell"),
+        "storage_status": f"configured ({supabase_bucket})" if supabase_storage_ready else "not_configured",
+        "dashboard_url": "https://dash.cloudflare.com/",
+    }
+
+    return {"fal": fal, "huggingface": hf, "cloudflare": cloudflare}

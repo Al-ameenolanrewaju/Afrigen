@@ -26,7 +26,7 @@ def test_add_watermark_to_image_success():
     uploaded_url = "https://cdn.fal.media/watermarked_image_123.png"
 
     with patch("requests.get", return_value=mock_resp), \
-         patch("fal_client.upload_file", return_value=uploaded_url) as mock_upload:
+         patch("services.media_storage.upload_media_bytes_to_supabase", return_value=uploaded_url) as mock_upload:
         result = add_watermark_to_image("https://original.com/raw.png")
 
         assert result == uploaded_url
@@ -43,24 +43,24 @@ def test_add_watermark_to_image_error_fallback():
 
 def test_generate_image_watermark_flag_free_vs_paid():
     """Verify generate_image applies watermark only when watermark=True (free users)."""
-    with patch("services.video._generate_image_huggingface") as mock_hf, \
+    with patch("services.cloudflare_ai.generate_cloudflare_image") as mock_cloudflare, \
          patch("services.video.add_watermark_to_image") as mock_watermark:
 
-        mock_hf.return_value = {
+        mock_cloudflare.return_value = {
             "success": True,
-            "image_url": "https://fal.media/raw_gen.png"
+            "image_url": "https://images.example.com/raw_gen.png"
         }
-        mock_watermark.return_value = "https://fal.media/watermarked_gen.png"
+        mock_watermark.return_value = "https://images.example.com/watermarked_gen.png"
 
         # 1. Free user (watermark=True) -> watermarked
-        res_free = generate_image("Lagos sunrise", watermark=True)
+        res_free = generate_image("Lagos sunrise", provider="cloudflare", watermark=True)
         assert res_free["success"] is True
-        assert res_free["image_url"] == "https://fal.media/watermarked_gen.png"
-        mock_watermark.assert_called_once_with("https://fal.media/raw_gen.png")
+        assert res_free["image_url"] == "https://images.example.com/watermarked_gen.png"
+        mock_watermark.assert_called_once_with("https://images.example.com/raw_gen.png")
 
         # 2. Paid user (watermark=False) -> clean image
         mock_watermark.reset_mock()
-        res_paid = generate_image("Lagos sunrise", watermark=False)
+        res_paid = generate_image("Lagos sunrise", provider="cloudflare", watermark=False)
         assert res_paid["success"] is True
-        assert res_paid["image_url"] == "https://fal.media/raw_gen.png"
+        assert res_paid["image_url"] == "https://images.example.com/raw_gen.png"
         mock_watermark.assert_not_called()

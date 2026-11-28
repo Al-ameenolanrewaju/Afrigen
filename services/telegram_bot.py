@@ -1022,7 +1022,7 @@ class TelegramBotService:
         try:
             if mode == "image":
                 is_paid = is_paid_plan(user.plan)
-                provider = "fal" if is_paid else "huggingface"
+                provider = "fal" if is_paid else "cloudflare"
                 res = generate_image(
                     refined_prompt, style=style, aspect_ratio=aspect_ratio,
                     provider=provider, allow_fal=allow_fal,

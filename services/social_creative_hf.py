@@ -92,22 +92,19 @@ def _get_hf_tokens_list() -> list:
 
 def _persist_media_bytes(data: bytes, ext: str, prefix: str = "social") -> str:
     """Store generated media bytes and return a publicly accessible HTTPS URL."""
-    # Try fal_client upload first (CDN-backed, persistent)
+    # Persist generated media in Supabase Storage; never use FAL as a free-tier CDN.
     try:
-        import fal_client
-        tmp_fd, tmp_path = tempfile.mkstemp(suffix=f".{ext}")
-        try:
-            with open(tmp_path, "wb") as f:
-                f.write(data)
-            cdn_url = fal_client.upload_file(tmp_path)
-            if cdn_url and cdn_url.startswith("http"):
-                return cdn_url
-        finally:
-            os.close(tmp_fd)
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
+        from services.media_storage import upload_media_bytes_to_supabase
+        content_type = (
+            "video/mp4" if ext.lower() in {"mp4", "webm"}
+            else "image/jpeg" if ext.lower() in {"jpg", "jpeg"}
+            else "image/png"
+        )
+        storage_url = upload_media_bytes_to_supabase(data, content_type, ext)
+        if storage_url and storage_url.startswith("https://"):
+            return storage_url
     except Exception as exc:
-        logger.debug("Remote CDN upload skipped, using persistent local storage: %s", exc)
+        logger.debug("Supabase Storage upload skipped, using local storage: %s", exc)
 
     # Fallback to local static directory served with full public URL
     static_dir = os.path.join(os.getcwd(), "static", "generated_social")

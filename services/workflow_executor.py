@@ -87,7 +87,7 @@ class WorkflowExecutor:
                         raise ValueError(error)
                     refined = refine_image_prompt(prompt)
                     is_paid = is_paid_plan(owner.plan)
-                    provider = 'fal' if is_paid else 'huggingface'
+                    provider = 'fal' if is_paid else 'cloudflare'
                     res = generate_image(
                         refined, provider=provider,
                         allow_fal=is_paid, watermark=(not is_paid),
@@ -99,7 +99,7 @@ class WorkflowExecutor:
                         if isinstance(res, dict) else res
                     )
                     result_text = refined
-                    provider_used = "Fal (Image)" if is_paid_plan(owner.plan) else "Hugging Face (Image)"
+                    provider_used = "Fal (Image)" if is_paid_plan(owner.plan) else "Cloudflare Workers AI (Image)"
                     charge_image(owner, reason='Campaign image generation')
                 elif task.task_type == AssetType.VIDEO.value:
                     owner = db.session.get(User, campaign.user_id, with_for_update=True)

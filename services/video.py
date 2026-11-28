@@ -545,21 +545,14 @@ def add_watermark_to_image(image_url, watermark_text="Made with Afrigen.com.ng")
         watermarked.save(out_buf, format="PNG", quality=95)
         out_bytes = out_buf.getvalue()
 
-        # Upload to persistent storage (fal_client or local static)
-        temp_path = None
+        # Persist the watermarked image in the application's Supabase Storage bucket.
         try:
-            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as temp_file:
-                temp_path = temp_file.name
-                temp_file.write(out_bytes)
-            new_url = fal_client.upload_file(temp_path)
-            if new_url and new_url.startswith("http"):
+            from services.media_storage import upload_media_bytes_to_supabase
+            new_url = upload_media_bytes_to_supabase(out_bytes, "image/png", "png")
+            if new_url and new_url.startswith("https://"):
                 return new_url
-        finally:
-            if temp_path and os.path.exists(temp_path):
-                try:
-                    os.remove(temp_path)
-                except OSError:
-                    pass
+        except Exception as exc:
+            print(f"Supabase Storage watermark upload failed: {exc}")
 
         return image_url
     except Exception as exc:
@@ -587,9 +580,17 @@ def merge_audio_into_video(video_url, audio_url):
         return None
 
 
-def generate_image(prompt, style="realistic", aspect_ratio="1:1", provider="huggingface", allow_fal=False, watermark=False):
+def generate_image(prompt, style="realistic", aspect_ratio="1:1", provider="cloudflare", allow_fal=False, watermark=False):
     if provider == "fal" and not allow_fal:
         return {"success": False, "error": "FAL image generation is a Pro feature."}
+    if provider == "cloudflare":
+        from services.cloudflare_ai import generate_cloudflare_image
+        res = dict(generate_cloudflare_image(prompt, aspect_ratio))
+        if watermark and res.get("success") and res.get("image_url"):
+            watermarked = add_watermark_to_image(res["image_url"])
+            if watermarked:
+                res["image_url"] = watermarked
+        return res
     if provider == "huggingface":
         res = dict(_generate_image_huggingface(prompt, aspect_ratio))
         if watermark and res.get("success") and res.get("image_url"):
@@ -723,17 +724,10 @@ def _generate_image_huggingface(prompt, aspect_ratio):
                 image_buffer = BytesIO()
                 image.save(image_buffer, format="PNG")
                 image_bytes = image_buffer.getvalue()
-                temp_path = None
-                try:
-                    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as temp_file:
-                        temp_path = temp_file.name
-                        temp_file.write(image_bytes)
-                    image_url = fal_client.upload_file(temp_path)
-                finally:
-                    if temp_path and os.path.exists(temp_path):
-                        os.remove(temp_path)
+                from services.media_storage import upload_media_bytes_to_supabase
+                image_url = upload_media_bytes_to_supabase(image_bytes, "image/png", "png")
                 if not image_url:
-                    raise RuntimeError("Fal did not return a hosted image URL.")
+                    raise RuntimeError("Supabase Storage did not return a public image URL.")
                 return {
                     "success": True,
                     "image_url": image_url,

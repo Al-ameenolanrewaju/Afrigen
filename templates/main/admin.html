@@ -675,6 +675,16 @@
                     <small id="huggingface-provider-detail" class="text-muted d-block mb-1">Live status not checked.</small>
                     <small id="huggingface-provider-model" class="text-muted d-block" style="font-size: 12px;">Model endpoint ready.</small>
                 </div>
+                <!-- Cloudflare Workers AI Card -->
+                <div class="p-3 rounded mt-3" style="background: #111827; border: 1px solid #1F2937;" data-provider="cloudflare">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <strong style="color: #F0F6FC; font-size: 15px;">Cloudflare Workers AI (Free Images)</strong>
+                        <span id="cloudflare-provider-status-badge" class="admin-badge admin-badge-orange">NOT CHECKED</span>
+                    </div>
+                    <small id="cloudflare-provider-detail" class="text-muted d-block mb-1">Live status not checked.</small>
+                    <small id="cloudflare-provider-model" class="text-muted d-block" style="font-size: 12px;">FLUX.1 schnell</small>
+                    <small id="cloudflare-provider-storage" class="text-muted d-block" style="font-size: 12px;">Supabase Storage not checked.</small>
+                </div>
             </div>
         </div>
 
@@ -1220,7 +1230,7 @@
             });
             if (!response.ok) throw new Error('Status check failed');
             const providers = await response.json();
-            for (const key of ['fal', 'huggingface']) {
+            for (const key of ['fal', 'huggingface', 'cloudflare']) {
                 const provider = providers[key];
                 if (!provider) continue;
                 const badge = document.getElementById(`${key}-provider-status-badge`);
@@ -1237,6 +1247,10 @@
             if (creditsDetailEl) creditsDetailEl.textContent = providers.fal?.credits_detail || '';
             const hfModelEl = document.getElementById('huggingface-provider-model');
             if (hfModelEl) hfModelEl.textContent = `Model: ${providers.huggingface?.model || 'Ready'}`;
+            const cfModelEl = document.getElementById('cloudflare-provider-model');
+            if (cfModelEl) cfModelEl.textContent = `Model: ${providers.cloudflare?.model || 'FLUX.1 schnell'}`;
+            const cfStorageEl = document.getElementById('cloudflare-provider-storage');
+            if (cfStorageEl) cfStorageEl.textContent = `Supabase Storage: ${providers.cloudflare?.storage_status || 'not configured'}`;
         } catch (error) {
             for (const key of ['fal', 'huggingface']) {
                 const detail = document.getElementById(`${key}-provider-detail`);

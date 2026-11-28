@@ -599,7 +599,7 @@ def _run_node(node, workflow_id: str, run_id: str, node_index: int, user_id: int
                     if not ok:
                         raise ValueError(error)
                     is_paid = is_paid_plan(owner.plan)
-                    provider = 'fal' if is_paid else 'huggingface'
+                    provider = 'fal' if is_paid else 'cloudflare'
                     result = video_service.generate_image(
                         prompt, style=node.get('style', 'african'), provider=provider,
                         allow_fal=is_paid, watermark=(not is_paid),

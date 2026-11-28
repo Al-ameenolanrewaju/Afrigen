@@ -50,10 +50,13 @@ def get_missing_required_env_vars():
         "SECRET_KEY": "Flask session signing and auth token security",
         "DATABASE_URL": "Database connection for the app",
         "GROQ_API_KEY": "AI assistant and content generation flows",
-        "FAL_KEY": "Video/image generation provider",
+        "FAL_KEY": "Paid video generation provider",
         "PAYSTACK_SECRET_KEY": "Payments and Pro upgrades",
         "PAYSTACK_PUBLIC_KEY": "Frontend payment initialization",
-        "HF_TOKEN": "Hugging Face API token for free image generation",
+        "CLOUDFLARE_ACCOUNT_ID": "Cloudflare Workers AI account",
+        "CLOUDFLARE_API_TOKEN": "Cloudflare Workers AI image generation",
+        "SUPABASE_URL": "Supabase Storage project URL",
+        "SUPABASE_SERVICE_ROLE_KEY": "Server-side Supabase Storage uploads",
     }
     return [key for key, _ in required.items() if not os.environ.get(key)]
 
