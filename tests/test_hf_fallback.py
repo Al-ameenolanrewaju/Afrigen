@@ -208,9 +208,9 @@ def test_image_generation_fallback(monkeypatch):
             return dummy_img
 
     with patch("services.video.InferenceClient", MockInferenceClient), \
-         patch("services.video.fal_client.upload_file", return_value="https://cdn.fal.media/test.png"):
+         patch("services.cloudflare_ai.upload_image_bytes_to_r2", return_value="https://images.example.com/test.png"):
         result = _generate_image_huggingface(prompt="African digital art", aspect_ratio="1:1")
         assert result["success"] is True
-        assert result["image_url"] == "https://cdn.fal.media/test.png"
+        assert result["image_url"] == "https://images.example.com/test.png"
         assert result["account_used"] == "Account 2"
 
