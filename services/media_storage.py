@@ -16,11 +16,7 @@ def upload_media_bytes_to_supabase(data: bytes, content_type="image/png", extens
     The target bucket must already exist and be configured as public.
     """
     project_url = (os.environ.get("SUPABASE_URL") or "").strip().rstrip("/")
-    service_key = (
-        os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
-        or os.environ.get("SUPABASE_SECRET_KEY")
-        or ""
-    ).strip()
+    service_key = (os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
     bucket = (os.environ.get("SUPABASE_STORAGE_BUCKET") or "generated-media").strip()
     if not project_url or not service_key or not bucket:
         raise RuntimeError(
