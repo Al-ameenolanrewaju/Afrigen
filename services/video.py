@@ -732,15 +732,8 @@ def _generate_image_huggingface(prompt, aspect_ratio):
                 image_buffer = BytesIO()
                 image.save(image_buffer, format="PNG")
                 image_bytes = image_buffer.getvalue()
-                temp_path = None
-                try:
-                    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as temp_file:
-                        temp_path = temp_file.name
-                        temp_file.write(image_bytes)
-                    image_url = fal_client.upload_file(temp_path)
-                finally:
-                    if temp_path and os.path.exists(temp_path):
-                        os.remove(temp_path)
+                from services.cloudflare_ai import upload_image_bytes_to_r2
+                image_url = upload_image_bytes_to_r2(image_bytes, "image/png", "png")
                 if not image_url:
                     raise RuntimeError("Fal did not return a hosted image URL.")
                 return {
