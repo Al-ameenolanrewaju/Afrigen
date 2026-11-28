@@ -39,6 +39,13 @@ def test_cloudflare_image_generation_uses_flux_and_persists_to_r2(monkeypatch):
 def test_cloudflare_image_generation_fails_cleanly_without_r2_configuration(monkeypatch):
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "account-id")
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "api-token")
+    for name in (
+        "CLOUDFLARE_R2_ACCESS_KEY_ID",
+        "CLOUDFLARE_R2_SECRET_ACCESS_KEY",
+        "CLOUDFLARE_R2_BUCKET",
+        "CLOUDFLARE_R2_PUBLIC_URL",
+    ):
+        monkeypatch.delenv(name, raising=False)
     response = MagicMock()
     response.ok = True
     response.json.return_value = {"result": _png_base64()}
