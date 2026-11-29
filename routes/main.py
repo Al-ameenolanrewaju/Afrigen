@@ -3732,19 +3732,110 @@ def admin_youtube_automation():
     youtube_account = ConnectedAccount.query.filter_by(user_id=current_user.id, provider="youtube").first()
     topics = get_available_topics()
     
-    recent_shorts = (
-        SocialPost.query.filter_by(user_id=current_user.id, platform="youtube")
+    pending_shorts = (
+        SocialPost.query.filter_by(user_id=current_user.id, platform="youtube", status="ready")
         .order_by(SocialPost.created_at.desc())
         .limit(20)
         .all()
     )
-    
+    published_shorts = (
+        SocialPost.query.filter_by(user_id=current_user.id, platform="youtube", status="published")
+        .order_by(SocialPost.published_at.desc(), SocialPost.created_at.desc())
+        .limit(20)
+        .all()
+    )
+
     return render_template(
         'main/admin_youtube_automation.html',
         youtube_account=youtube_account,
         topics=topics,
-        recent_shorts=recent_shorts,
+        pending_shorts=pending_shorts,
+        published_shorts=published_shorts,
     )
+
+
+@main.route('/admin/youtube-automation/preview/<int:post_id>', methods=['GET'])
+@admin_required
+def admin_youtube_automation_preview(post_id):
+    """Stream a pending preview from the current app instance for admin review."""
+    import os
+    from flask import send_file
+    from models import SocialPost
+
+    post = SocialPost.query.filter_by(
+        id=post_id, user_id=current_user.id, platform="youtube", status="ready"
+    ).first_or_404()
+    preview_path = post.media_url
+    if not preview_path or not os.path.isfile(preview_path):
+        flash("This preview file is no longer available on the server. Generate a new preview before publishing.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+    return send_file(
+        preview_path,
+        mimetype="video/mp4",
+        as_attachment=False,
+        download_name=f"youtube-short-{post.id}.mp4",
+        conditional=True,
+    )
+
+
+@main.route('/admin/youtube-automation/publish/<int:post_id>', methods=['POST'])
+@admin_required
+def admin_youtube_automation_publish_preview(post_id):
+    """Upload an already-rendered preview without rendering or generating it again."""
+    import os
+    from datetime import datetime, timezone
+    from models import SocialPost, db
+    from services.youtube_automation import upload_short_to_youtube, dispatch_youtube_automation_alert
+
+    post = SocialPost.query.filter_by(
+        id=post_id, user_id=current_user.id, platform="youtube", status="ready"
+    ).first_or_404()
+    preview_path = post.media_url
+    if not preview_path or not os.path.isfile(preview_path):
+        flash("This preview file has expired on the server. Generate a fresh preview before publishing.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    privacy_status = request.form.get("privacy_status", "public")
+    if privacy_status not in ("public", "unlisted", "private"):
+        privacy_status = "public"
+
+    result = upload_short_to_youtube(
+        admin_user_id=current_user.id,
+        video_path=preview_path,
+        title=post.title or post.caption or "Afrigen YouTube Short",
+        description=post.creative_instructions or "Created with Afrigen AI.",
+        privacy_status=privacy_status,
+    )
+    if not result.get("ok") or not result.get("video_id"):
+        flash("YouTube upload failed: " + (result.get("error") or "YouTube did not return a video ID."), "danger")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    post.status = "published"
+    post.remote_post_id = result["video_id"]
+    post.published_url = result.get("shorts_url") or result.get("url")
+    post.published_at = datetime.now(timezone.utc)
+    post.media_url = None
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        logger.exception("YouTube upload succeeded but pending preview record update failed")
+        flash("YouTube accepted the Short, but Afrigen could not update its archive. Check your channel before retrying.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    try:
+        dispatch_youtube_automation_alert(current_user.id, True, {
+            "title": post.title or post.caption,
+            "topic": "Admin-reviewed preview",
+            "uploaded": True,
+            "shorts_url": post.published_url,
+        })
+    except Exception:
+        db.session.rollback()
+        logger.exception("YouTube publish notification failed after preview upload")
+
+    flash("Your reviewed Short is now published to YouTube: " + (post.published_url or ""), "success")
+    return redirect(url_for("main.admin_youtube_automation"))
 
 
 @main.route('/admin/youtube-automation/run', methods=['POST'])
@@ -3791,6 +3882,7 @@ def admin_youtube_automation_run():
                         title=result.get("title"),
                         caption=result.get("title"),
                         status="published" if upload_now else "ready",
+                        media_url=result.get("local_video_path") if not upload_now else None,
                         published_url=published_url,
                         remote_post_id=result.get("video_id"),
                         published_at=datetime.now(timezone.utc) if upload_now else None,
