@@ -385,7 +385,11 @@
                         <td class="d-flex flex-wrap gap-2">
                             <a href="{{ url_for('main.admin_youtube_automation_preview', post_id=short.id) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-info">Preview</a>
                             {% if short.status == 'publishing' %}
-                            <button type="button" class="btn btn-sm btn-secondary" disabled>Check YouTube Studio</button>
+                            <form method="POST" action="{{ url_for('main.admin_youtube_automation_reconcile', post_id=short.id) }}" class="d-flex flex-wrap gap-1" onsubmit="return confirm('Only continue after confirming this video exists on your connected YouTube channel.');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="text" name="video_id" class="form-control form-control-sm" placeholder="Confirmed YouTube video ID" required pattern="[A-Za-z0-9_-]{6,}" aria-label="Confirmed YouTube video ID" style="max-width: 190px;">
+                                <button type="submit" class="btn btn-sm btn-outline-success">Reconcile</button>
+                            </form>
                             {% else %}
                             <form method="POST" action="{{ url_for('main.admin_youtube_automation_publish_preview', post_id=short.id) }}" onsubmit="return confirm('Publish this reviewed Short to YouTube?');">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
