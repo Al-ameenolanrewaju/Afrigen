@@ -303,7 +303,7 @@ def test_preview_is_saved_for_review_and_can_be_published_without_regeneration(t
             }
             with patch("routes.main.is_admin_user", return_value=True), \
                  patch("services.youtube_automation.execute_youtube_automation_pipeline", return_value=preview_result), \
-                 patch("services.media_storage.upload_media_bytes_to_supabase", return_value="https://project.supabase.co/storage/v1/object/public/generated-media/youtube/review-short.mp4") as store_preview:
+                 patch("services.media_storage.upload_media_bytes_to_supabase", side_effect=lambda stream, **kwargs: (stream.read(), "https://project.supabase.co/storage/v1/object/public/generated-media/youtube/review-short.mp4")[1]) as store_preview:
                 response = client.post(
                     "/admin/youtube-automation/run",
                     data={"story_id": "benin_city", "action": "preview"},
@@ -316,14 +316,16 @@ def test_preview_is_saved_for_review_and_can_be_published_without_regeneration(t
             ).order_by(SocialPost.created_at.desc()).first()
             assert post is not None
             assert post.media_url == "https://project.supabase.co/storage/v1/object/public/generated-media/youtube/review-short.mp4"
-            store_preview.assert_called_once_with(b"test-video-bytes", content_type="video/mp4", extension="mp4")
+            store_preview.assert_called_once()
+            assert store_preview.call_args.kwargs == {"content_type": "video/mp4", "extension": "mp4"}
             assert post.published_url is None
             assert post.published_at is None
 
             with patch("routes.main.is_admin_user", return_value=True), \
                  patch("routes.main.requests.get") as fetch_preview:
-                fetch_preview.return_value.content = b"test-video-bytes"
+                fetch_preview.return_value.iter_content.return_value = [b"test-video-bytes"]
                 fetch_preview.return_value.raise_for_status.return_value = None
+                fetch_preview.return_value.close.return_value = None
                 preview_response = client.get(f"/admin/youtube-automation/preview/{post.id}")
             assert preview_response.status_code == 200
             assert preview_response.mimetype == "video/mp4"
@@ -338,8 +340,9 @@ def test_preview_is_saved_for_review_and_can_be_published_without_regeneration(t
                  patch("routes.main.requests.get") as fetch_preview, \
                  patch("services.youtube_automation.upload_short_to_youtube", return_value=upload_result) as upload_preview, \
                  patch("services.youtube_automation.dispatch_youtube_automation_alert"):
-                fetch_preview.return_value.content = b"test-video-bytes"
+                fetch_preview.return_value.iter_content.return_value = [b"test-video-bytes"]
                 fetch_preview.return_value.raise_for_status.return_value = None
+                fetch_preview.return_value.close.return_value = None
                 publish_response = client.post(
                     f"/admin/youtube-automation/publish/{post.id}",
                     data={"privacy_status": "public"},
@@ -389,3 +392,40 @@ def test_preview_publish_lock_prevents_duplicate_youtube_upload():
             upload.assert_not_called()
             db.session.refresh(post)
             assert post.status == "publishing"
+
+
+def test_preview_publish_reconciliation_records_confirmed_video_without_upload():
+    """An admin can reconcile a confirmed YouTube upload without uploading again."""
+    with app.test_client() as client:
+        with app.app_context():
+            admin_user = _get_or_create_user("youtube_reconcile@afrigen.com", "youtube_reconcile", plan="director")
+            with client.session_transaction() as sess:
+                sess["_user_id"] = str(admin_user.id)
+                sess["_fresh"] = True
+
+            post = SocialPost(
+                user_id=admin_user.id,
+                platform="youtube",
+                title="Already uploaded",
+                caption="Already uploaded",
+                status="publishing",
+                media_url="https://project.supabase.co/storage/v1/object/public/generated-media/short.mp4",
+                media_type="video",
+            )
+            db.session.add(post)
+            db.session.commit()
+
+            with patch("routes.main.is_admin_user", return_value=True):
+                response = client.post(
+                    f"/admin/youtube-automation/reconcile/{post.id}",
+                    data={"video_id": "AbC123_xYz"},
+                    follow_redirects=False,
+                )
+
+            assert response.status_code == 302
+            db.session.refresh(post)
+            assert post.status == "published"
+            assert post.remote_post_id == "AbC123_xYz"
+            assert post.published_url == "https://www.youtube.com/shorts/AbC123_xYz"
+            assert post.published_at is not None
+            assert post.media_url is None
