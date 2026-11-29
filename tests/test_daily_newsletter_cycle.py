@@ -105,6 +105,29 @@ def test_daily_newsletter_retries_failed_recipient_before_next_fixed_cohort():
         assert NewsletterIssue.query.one().status == "sent"
 
 
+def test_oldest_approved_edition_is_sent_before_a_newer_draft():
+    with app.app_context():
+        db.session.add_all([
+            Subscriber(name="Reader A", email="reader-a@mail.net", newsletter=True),
+            Subscriber(name="Reader B", email="reader-b@mail.net", newsletter=True),
+        ])
+        approved = NewsletterIssue(subject="Approved yesterday", body="<p>Approved edition</p>", status="approved", auto_generated=True)
+        newer_draft = NewsletterIssue(subject="Newer draft", body="<p>Not approved</p>", status="draft", auto_generated=True)
+        db.session.add_all([approved, newer_draft])
+        db.session.commit()
+
+        with patch("services.newsletter.send_newsletter", return_value={
+            "attempted": 2, "sent": 2, "failed": 0, "failures": [], "test_recipient": None,
+        }) as sender:
+            from services.newsletter import run_daily_newsletter_cycle
+            result = run_daily_newsletter_cycle()
+
+        assert result["sent"] == 2
+        assert sender.call_args.args[1] == "Approved yesterday"
+        assert approved.status == "sent"
+        assert newer_draft.status == "draft"
+
+
 def test_placeholder_recipients_are_suppressed_so_they_cannot_block_later_cohorts():
     with app.app_context():
         db.session.add_all([
