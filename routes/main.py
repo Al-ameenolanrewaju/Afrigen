@@ -4013,11 +4013,19 @@ def admin_youtube_automation_publish_facebook_reel(post_id):
         existing.published_at = datetime.now(timezone.utc)
         existing.error_details = None
         db.session.commit()
+        from services.youtube_automation import dispatch_shorts_platform_alert
+        dispatch_shorts_platform_alert(current_user.id, "facebook", "published", {
+            "title": source.title, "topic": source.creative_instructions, "url": existing.published_url
+        })
         flash("Facebook: PUBLISHED. YouTube: " + ("PUBLISHED" if source.status == "published" else "NOT PUBLISHED") + ". TikTok: " + ((SocialPost.query.filter_by(user_id=current_user.id, idempotency_key=f"tiktok-inbox:source:{source.id}").first().status.upper()) if SocialPost.query.filter_by(user_id=current_user.id, idempotency_key=f"tiktok-inbox:source:{source.id}").first() else "NOT SENT") + ".", "success")
     else:
         existing.status = "failed"
         existing.error_details = (result.get("error") or "Facebook Reel publishing failed.")[:2000]
         db.session.commit()
+        from services.youtube_automation import dispatch_shorts_platform_alert
+        dispatch_shorts_platform_alert(current_user.id, "facebook", "failed", {
+            "title": source.title, "topic": source.creative_instructions, "error": existing.error_details
+        })
         flash("Facebook: FAILED. YouTube: " + ("PUBLISHED" if source.status == "published" else "NOT PUBLISHED") + ". TikTok: " + ((SocialPost.query.filter_by(user_id=current_user.id, idempotency_key=f"tiktok-inbox:source:{source.id}").first().status.upper()) if SocialPost.query.filter_by(user_id=current_user.id, idempotency_key=f"tiktok-inbox:source:{source.id}").first() else "NOT SENT") + ". " + existing.error_details[:250], "danger")
     return redirect(url_for("main.admin_youtube_automation"))
 
@@ -4053,9 +4061,16 @@ def admin_youtube_automation_upload_tiktok(post_id):
             user_id=current_user.id, publish_id=existing.remote_post_id
         )
         if refreshed.get("ok"):
+            previous_status = existing.status
             existing.status = refreshed.get("status", "processing")
             existing.error_details = None
             db.session.commit()
+            if existing.status in ("uploaded_to_inbox", "failed") and existing.status != previous_status:
+                from services.youtube_automation import dispatch_shorts_platform_alert
+                dispatch_shorts_platform_alert(current_user.id, "tiktok", existing.status, {
+                    "title": source.title, "topic": source.creative_instructions,
+                    "error": refreshed.get("error"),
+                })
             if existing.status == "uploaded_to_inbox":
                 flash("TikTok has delivered the video to your inbox. Open TikTok notifications to finish publishing.", "success")
             else:
@@ -4087,6 +4102,10 @@ def admin_youtube_automation_upload_tiktok(post_id):
         existing.status = "uploaded_to_inbox" if result.get("status") == "uploaded_to_inbox" else "processing"
         existing.error_details = None
         db.session.commit()
+        from services.youtube_automation import dispatch_shorts_platform_alert
+        dispatch_shorts_platform_alert(current_user.id, "tiktok", existing.status, {
+            "title": source.title, "topic": source.creative_instructions
+        })
         fb = SocialPost.query.filter_by(user_id=current_user.id, idempotency_key=f"facebook-reel:source:{source.id}").first()
         yt_state = "PUBLISHED" if source.status == "published" else "NOT PUBLISHED"
         fb_state = fb.status.upper() if fb else "NOT SENT"
@@ -4096,6 +4115,10 @@ def admin_youtube_automation_upload_tiktok(post_id):
         existing.status = "failed"
         existing.error_details = (result.get("error") or "TikTok upload failed.")[:2000]
         db.session.commit()
+        from services.youtube_automation import dispatch_shorts_platform_alert
+        dispatch_shorts_platform_alert(current_user.id, "tiktok", "failed", {
+            "title": source.title, "topic": source.creative_instructions, "error": existing.error_details
+        })
         fb = SocialPost.query.filter_by(user_id=current_user.id, idempotency_key=f"facebook-reel:source:{source.id}").first()
         flash("YouTube: " + ("PUBLISHED" if source.status == "published" else "NOT PUBLISHED") + ". Facebook: " + (fb.status.upper() if fb else "NOT SENT") + ". TikTok: FAILED. " + existing.error_details[:250], "danger")
     return redirect(url_for("main.admin_youtube_automation"))

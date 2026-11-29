@@ -652,6 +652,78 @@ def execute_youtube_automation_pipeline(
         _YOUTUBE_AUTOMATION_LOCK.release()
 
 
+
+def dispatch_shorts_platform_alert(admin_user_id: int, platform: str, status: str, details: dict):
+    """Persist an admin notification and send a Telegram alert for Shorts distribution."""
+    import html
+    import requests
+    from models import Notification, db
+
+    labels = {"youtube": "YouTube", "facebook": "Facebook Reels", "tiktok": "TikTok"}
+    label = labels.get(platform, platform.title())
+    title = str(details.get("title") or "Afrigen Short")[:180]
+    topic = str(details.get("topic") or "African stories")[:180]
+    error = str(details.get("error") or "")[:1000]
+    state = status.upper().replace("_", " ")
+    if status in ("published", "success"):
+        heading = f"{label} post published"
+        message = f'"{title}" was published successfully on {label}.'
+        kind = "success"
+    elif status in ("uploaded_to_inbox", "sent_to_inbox"):
+        heading = "TikTok video sent to inbox"
+        message = f'"{title}" was delivered to your TikTok inbox. Open TikTok to review and publish it publicly.'
+        kind = "success"
+    elif status == "processing":
+        heading = f"{label} upload processing"
+        message = f'"{title}" was accepted by {label} and is still processing; publication is not yet confirmed.'
+        kind = "info"
+    else:
+        heading = f"{label} post failed"
+        message = f'"{title}" failed on {label}. {error or "No error details were returned."}'
+        kind = "warning"
+
+    try:
+        db.session.add(Notification(
+            user_id=admin_user_id, title=heading, message=message,
+            link="/admin/youtube-automation", type=kind,
+        ))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.exception("Shorts admin notification could not be saved")
+
+    try:
+        token = os.environ.get("TELEGRAM_BOT_TOKEN")
+        chat_id = os.environ.get("TELEGRAM_ADMIN_CHAT_ID")
+        if not token or not chat_id:
+            logger.warning("Shorts Telegram notification skipped: bot token or admin chat ID is missing")
+            return
+        lines = [
+            f"<b>{html.escape(heading)}</b>", "",
+            f"📌 <b>Title:</b> {html.escape(title)}",
+            f"🌍 <b>Topic:</b> {html.escape(topic)}",
+            f"📡 <b>Platform:</b> {html.escape(label)}",
+            f"📊 <b>Status:</b> {html.escape(state)}",
+        ]
+        if error:
+            lines.append(f"❌ <b>Reason:</b> {html.escape(error)}")
+        if status in ("uploaded_to_inbox", "sent_to_inbox"):
+            lines.append("Open TikTok inbox to finish editing and publish.")
+        url = details.get("url")
+        if url:
+            lines.append(f'🔗 <a href="{html.escape(str(url), quote=True)}">Open post</a>')
+        response = requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": chat_id, "text": "\n".join(lines),
+                  "parse_mode": "HTML", "disable_web_page_preview": True},
+            timeout=10,
+        )
+        if response.status_code != 200 or not response.json().get("ok"):
+            logger.error("Shorts Telegram notification failed: %s", response.text[:400])
+    except Exception:
+        logger.exception("Shorts Telegram notification could not be sent")
+
+
 def dispatch_youtube_automation_alert(admin_user_id: int, success: bool, details: dict):
     """
     Sends multi-channel notifications (In-App, Telegram, Email)
