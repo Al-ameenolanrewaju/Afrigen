@@ -3889,23 +3889,13 @@ def admin_youtube_automation_publish_preview(post_id):
             )
             return redirect(url_for("main.admin_youtube_automation"))
 
-        # The YouTube upload is confirmed. Delete only the generated object
-        # belonging to this configured Supabase bucket; keep publishing successful
-        # even if Storage cleanup is temporarily unavailable.
-        stored_preview_url = post.media_url
-        if stored_preview_url:
-            from services.media_storage import delete_supabase_media_object
-            if not delete_supabase_media_object(stored_preview_url):
-                logger.warning(
-                    "Published YouTube preview %s has no confirmed Storage deletion",
-                    post.id,
-                )
-
+        # Retain the source MP4 for the other approved destinations (Facebook Reels
+        # and TikTok). Cleanup must wait until every selected destination is done.
         post.status = "published"
         post.remote_post_id = result["video_id"]
         post.published_url = result.get("shorts_url") or result.get("url")
         post.published_at = datetime.now(timezone.utc)
-        post.media_url = None
+        # Keep media_url available for approved cross-post destinations.
         post.error_details = None
         db.session.commit()
 
@@ -3958,27 +3948,70 @@ def admin_youtube_automation_reconcile(post_id):
         flash("Enter a valid YouTube video ID from YouTube Studio.", "danger")
         return redirect(url_for("main.admin_youtube_automation"))
 
-    # The admin must verify the video exists on the connected channel before
-    # submitting this form. This path never calls the YouTube upload endpoint.
-    # Reconciliation means the admin independently confirmed the upload in
-    # YouTube Studio, so the preview is no longer needed either.
-    stored_preview_url = post.media_url
-    if stored_preview_url:
-        from services.media_storage import delete_supabase_media_object
-        if not delete_supabase_media_object(stored_preview_url):
-            logger.warning(
-                "Reconciled YouTube preview %s has no confirmed Storage deletion",
-                post.id,
-            )
-
+    # Keep the source asset for the other approved distribution channels.
     post.status = "published"
     post.remote_post_id = video_id
     post.published_url = f"https://www.youtube.com/shorts/{video_id}"
     post.published_at = datetime.now(timezone.utc)
-    post.media_url = None
     post.error_details = None
     db.session.commit()
     flash("The confirmed YouTube upload has been reconciled into the published archive.", "success")
+    return redirect(url_for("main.admin_youtube_automation"))
+
+
+@main.route('/admin/youtube-automation/publish-facebook/<int:post_id>', methods=['POST'])
+@admin_required
+def admin_youtube_automation_publish_facebook_reel(post_id):
+    """Publish a reviewed Short to the configured founder Facebook Page."""
+    from datetime import datetime, timezone
+    from models import SocialPost, db
+    from services.connected_accounts.adapters.facebook import FacebookAdapter
+
+    source = SocialPost.query.filter_by(
+        id=post_id, user_id=current_user.id, platform="youtube"
+    ).filter(SocialPost.status.in_(("ready", "published"))).first_or_404()
+    if not source.media_url:
+        flash("The stored video is unavailable. Generate a fresh preview before cross-posting.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    # Idempotent per source video: a retry cannot create a second Facebook post.
+    key = f"facebook-reel:source:{source.id}"
+    existing = SocialPost.query.filter_by(user_id=current_user.id, idempotency_key=key).first()
+    if existing and existing.status == "published":
+        flash("This Short has already been published to the Facebook Page.", "info")
+        return redirect(url_for("main.admin_youtube_automation"))
+    if existing and existing.status == "publishing":
+        flash("A previous Facebook upload may still be processing. Check the Page before retrying.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    if existing is None:
+        existing = SocialPost(
+            user_id=current_user.id, platform="facebook",
+            title=source.title, caption=source.caption,
+            media_url=source.media_url, media_type="video",
+            content_format="video", status="publishing",
+            idempotency_key=key,
+        )
+        db.session.add(existing)
+    else:
+        existing.status = "publishing"
+        existing.error_details = None
+    db.session.commit()
+
+    result = FacebookAdapter().publish(user_id=current_user.id, content=existing)
+    if result.get("ok"):
+        existing.status = "published"
+        existing.remote_post_id = str(result.get("post_id") or "")
+        existing.published_url = result.get("post_url")
+        existing.published_at = datetime.now(timezone.utc)
+        existing.error_details = None
+        db.session.commit()
+        flash("Your reviewed Short has been published as a Facebook Page Reel.", "success")
+    else:
+        existing.status = "failed"
+        existing.error_details = (result.get("error") or "Facebook Reel publishing failed.")[:2000]
+        db.session.commit()
+        flash("Facebook Reel publishing failed: " + existing.error_details[:250], "danger")
     return redirect(url_for("main.admin_youtube_automation"))
 
 
