@@ -3773,23 +3773,62 @@ def admin_youtube_automation_run():
         )
 
         if result.get('ok'):
-            post = SocialPost(
-                user_id=current_user.id,
-                platform="youtube",
-                title=result.get("title"),
-                caption=result.get("title"),
-                status="published" if upload_now else "ready",
-                published_url=result.get("shorts_url") or result.get("video_url"),
-                published_at=datetime.now(timezone.utc) if upload_now else None,
-                media_type="video",
-                creative_instructions=f"Autonomous zero-cost YouTube Short ({result.get('topic')})",
-            )
-            db.session.add(post)
-            db.session.commit()
+            published_url = result.get("shorts_url") or result.get("video_url")
+            # Stable key makes saving this exact YouTube upload idempotent, including
+            # the case where PostgreSQL committed but the connection dropped before
+            # the client received the commit acknowledgement.
+            identity = published_url or result.get("local_video_path") or result.get("title") or "youtube-short"
+            idempotency_key = "youtube:" + hashlib.sha256(
+                f"{current_user.id}:{identity}".encode("utf-8")
+            ).hexdigest()
 
-            # Dispatch In-App, Telegram, and Email alerts for successful post/render
+            try:
+                post = SocialPost.query.filter_by(idempotency_key=idempotency_key).first()
+                if post is None:
+                    post = SocialPost(
+                        user_id=current_user.id,
+                        platform="youtube",
+                        title=result.get("title"),
+                        caption=result.get("title"),
+                        status="published" if upload_now else "ready",
+                        published_url=published_url,
+                        remote_post_id=result.get("video_id"),
+                        published_at=datetime.now(timezone.utc) if upload_now else None,
+                        media_type="video",
+                        idempotency_key=idempotency_key,
+                        creative_instructions=f"Autonomous zero-cost YouTube Short ({result.get('topic')})",
+                    )
+                    db.session.add(post)
+                db.session.commit()
+                result["record_saved"] = True
+            except SQLAlchemyError:
+                # A database outage must not turn a successful YouTube upload into
+                # a false generation failure. Reset the failed scoped session before
+                # any subsequent request work, and never re-upload automatically.
+                db.session.rollback()
+                db.session.remove()
+                logger.exception(
+                    "YouTube upload succeeded but its SocialPost record could not be saved"
+                )
+                result["record_saved"] = False
+                result["warning"] = (
+                    "The Short was uploaded to YouTube, but Afrigen could not save "
+                    "its dashboard record because the database connection failed. "
+                    "Do not generate it again; check YouTube before retrying."
+                )
+                result["uploaded"] = upload_now
+                if request.headers.get('Accept') == 'application/json':
+                    return jsonify(result), 202
+                flash(result["warning"], 'warning')
+                return redirect(url_for('main.admin_youtube_automation'))
+
+            # Notification delivery is secondary to the completed upload and save.
             result['uploaded'] = upload_now
-            dispatch_youtube_automation_alert(current_user.id, True, result)
+            try:
+                dispatch_youtube_automation_alert(current_user.id, True, result)
+            except Exception:
+                db.session.rollback()
+                logger.exception("YouTube success notification could not be dispatched")
 
             if request.headers.get('Accept') == 'application/json':
                 return jsonify(result)
@@ -3806,8 +3845,17 @@ def admin_youtube_automation_run():
 
     except Exception as exc:
         logger.exception("YouTube Automation error")
-        # Dispatch alert for exception
-        dispatch_youtube_automation_alert(current_user.id, False, {"error": str(exc), "topic": story_id or "random"})
+        # Any failed flush/commit leaves this scoped session unusable until rollback.
+        try:
+            db.session.rollback()
+        except Exception:
+            logger.exception("Could not roll back failed YouTube automation database session")
+        # A notification failure must never mask the original pipeline error.
+        try:
+            dispatch_youtube_automation_alert(current_user.id, False, {"error": str(exc), "topic": story_id or "random"})
+        except Exception:
+            db.session.rollback()
+            logger.exception("YouTube failure notification could not be dispatched")
         if request.headers.get('Accept') == 'application/json':
             return jsonify({"ok": False, "error": str(exc)}), 500
         flash(f"Failed to execute YouTube automation: {exc}", 'danger')

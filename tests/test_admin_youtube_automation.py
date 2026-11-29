@@ -121,6 +121,8 @@ def test_admin_run_youtube_automation_pipeline_success():
                 latest_post = SocialPost.query.filter_by(user_id=admin_user.id, platform="youtube").order_by(SocialPost.created_at.desc()).first()
                 assert latest_post is not None
                 assert latest_post.status == "published"
+                assert latest_post.remote_post_id == "yt_mock_12345"
+                assert latest_post.idempotency_key.startswith("youtube:")
                 assert "mansa_musa" in latest_post.creative_instructions
 
                 # Check In-App Notification was created
@@ -240,3 +242,42 @@ def test_render_short_video_uses_low_memory_ffmpeg_settings(tmp_path):
         if os.path.exists(rendered):
             os.remove(rendered)
 
+
+
+def test_youtube_upload_survives_social_post_database_failure():
+    """A DB disconnect after upload must not be reported as a failed video generation."""
+    from sqlalchemy.exc import OperationalError
+
+    with app.test_client() as client:
+        with app.app_context():
+            admin_user = _get_or_create_user("oadedamola07@gmail.com", "superadmin", plan="director")
+            with client.session_transaction() as sess:
+                sess['_user_id'] = str(admin_user.id)
+                sess['_fresh'] = True
+
+            uploaded_result = {
+                "ok": True,
+                "topic": "lagos_2050",
+                "title": "What Will Lagos Look Like in 2050?",
+                "video_id": "yt_lagos_2050",
+                "video_url": "https://youtu.be/yt_lagos_2050",
+                "shorts_url": "https://www.youtube.com/shorts/yt_lagos_2050",
+            }
+
+            with patch("routes.main.is_admin_user", return_value=True), \
+                 patch("services.youtube_automation.execute_youtube_automation_pipeline", return_value=uploaded_result), \
+                 patch("routes.main.db.session.commit", side_effect=OperationalError("INSERT", {}, Exception("SSL SYSCALL error: EOF detected"))), \
+                 patch("services.youtube_automation.dispatch_youtube_automation_alert") as alert:
+                response = client.post(
+                    "/admin/youtube-automation/run",
+                    data={"story_id": "lagos_2050", "action": "upload"},
+                    headers={"Accept": "application/json"},
+                )
+
+            assert response.status_code == 202
+            data = response.get_json()
+            assert data["ok"] is True
+            assert data["uploaded"] is True
+            assert data["record_saved"] is False
+            assert "Do not generate it again" in data["warning"]
+            alert.assert_not_called()
