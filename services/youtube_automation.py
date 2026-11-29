@@ -230,7 +230,6 @@ def generate_short_scenes(visual_prompts: List[str]) -> List[str]:
             result = generate_cloudflare_image(
                 prompt=prompt,
                 aspect_ratio="9:16",
-                account_user_id=1,
             )
             image_bytes = result.get("image_bytes")
             if not image_bytes and result.get("image_url"):
