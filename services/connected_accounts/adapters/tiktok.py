@@ -152,6 +152,41 @@ class TiktokAdapter(BaseProviderAdapter):
     def test_connection(self, user_id: int) -> Dict[str, Any]:
         return {"ok": True}
 
+    def check_inbox_upload_status(self, user_id: int, publish_id: str) -> Dict[str, Any]:
+        """Refresh the TikTok inbox upload state without initiating another upload."""
+        account = ConnectedAccount.query.filter_by(user_id=user_id, provider="tiktok").first()
+        if not account or not account.encrypted_access_token:
+            return {"ok": False, "error": "TikTok is not connected."}
+        access_token = decrypt_token(account.encrypted_access_token)
+        expiry = account.token_expiry
+        if expiry and expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        if account.encrypted_refresh_token and (not expiry or expiry <= datetime.now(timezone.utc)):
+            refreshed = self.refresh(user_id)
+            if not refreshed.get("ok"):
+                return refreshed
+            access_token = refreshed["access_token"]
+        try:
+            response = requests.post(
+                "https://open.tiktokapis.com/v2/post/publish/status/fetch/",
+                headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json; charset=UTF-8"},
+                json={"publish_id": publish_id},
+                timeout=20,
+            )
+            payload = response.json()
+            error = payload.get("error", {})
+            if response.status_code != 200 or error.get("code") not in (None, "ok"):
+                return {"ok": False, "error": error.get("message") or response.text[:400]}
+            data = payload.get("data", {})
+            status = data.get("status")
+            if status == "FAILED":
+                return {"ok": False, "status": "failed", "error": data.get("fail_reason") or "TikTok rejected the upload."}
+            if status in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"):
+                return {"ok": True, "status": "uploaded_to_inbox", "message": "Video is available in TikTok inbox. Finish editing and publishing in TikTok."}
+            return {"ok": True, "status": "processing", "message": "TikTok is still processing the video. Check again shortly."}
+        except (requests.RequestException, ValueError) as exc:
+            return {"ok": False, "error": f"Could not check TikTok upload status: {exc}"}
+
     def publish(self, user_id: int, content: Any, preferences: Any = None) -> Dict[str, Any]:
         """Upload a reviewed video to the creator's TikTok inbox for final editing/posting."""
         account = ConnectedAccount.query.filter_by(user_id=user_id, provider="tiktok").first()
