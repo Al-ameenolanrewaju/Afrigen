@@ -186,3 +186,74 @@ a { text-underline-offset:3px; }
  .mode-selector-nav { gap:5px!important; }
  .mode-tab-btn { padding:10px 12px!important; font-size:12px!important; }
 }
+
+
+/* ── Preserve and elevate every existing public landing section ─────── */
+/* These rules style the current markup in place: no section is hidden,
+   removed, reordered, or replaced. */
+.af-page-public .hero-glow {
+  position:absolute; width:min(58vw,680px); aspect-ratio:1; right:-8%; top:2%;
+  border-radius:50%; pointer-events:none; z-index:0;
+  background:radial-gradient(circle,rgba(245,184,46,.13),rgba(43,91,137,.08) 38%,transparent 70%);
+  filter:blur(10px);
+}
+.af-page-public .feature-grid-3 {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px;
+}
+.af-page-public .feature-card {
+  position:relative; display:flex; flex-direction:column; align-items:flex-start;
+  padding:26px!important; min-height:100%; overflow:hidden;
+  background:linear-gradient(150deg,rgba(20,39,62,.98),rgba(9,21,36,.98))!important;
+}
+.af-page-public .feature-card:before {
+  content:""; position:absolute; width:150px; height:150px; right:-80px; top:-85px;
+  border-radius:50%; background:rgba(245,184,46,.07); pointer-events:none;
+}
+.af-page-public .feature-icon-box {
+  width:48px; height:48px; display:grid; place-items:center; margin-bottom:20px;
+  border:1px solid rgba(245,184,46,.24); border-radius:14px;
+  background:rgba(245,184,46,.09); color:#ffd36d; font-size:19px;
+}
+.af-page-public .feature-card h4 { font-size:17px; letter-spacing:-.02em; }
+.af-page-public .feature-card p { color:#aebed1!important; line-height:1.7; }
+.af-page-public .feature-card .btn { margin-top:auto; }
+.af-page-public .pricing-grid {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; align-items:stretch;
+}
+.af-page-public .pricing-card {
+  position:relative; display:flex; flex-direction:column; padding:26px 22px!important;
+  background:linear-gradient(155deg,#14263d,#0a1728)!important;
+}
+.af-page-public .pricing-plan-name { color:#f5f7fb; font-size:18px; font-weight:800; }
+.af-page-public .pricing-price { margin:18px 0; color:#fff; font-size:clamp(27px,2.4vw,36px); font-weight:850; letter-spacing:-.045em; }
+.af-page-public .pricing-period { color:#9eafc4; font-size:12px; font-weight:600; letter-spacing:0; }
+.af-page-public .pricing-features-list { flex:1; padding-left:0; list-style:none; }
+.af-page-public .pricing-features-list li { display:flex; gap:9px; margin:13px 0; color:#c0ccda; font-size:13px; line-height:1.5; }
+.af-page-public .pricing-features-list li i { color:#e8b84f; margin-top:3px; }
+.af-page-public .pricing-card .btn { margin-top:18px; }
+.af-page-public .pricing-card.featured {
+  transform:translateY(-7px); border-color:rgba(245,184,46,.65)!important;
+  background:linear-gradient(155deg,#26344a,#101d2d)!important;
+}
+.af-page-public .card-surface { padding:24px!important; }
+.af-page-public .accordion-item { background:#0d1a2b!important; border-color:#263a55!important; }
+.af-page-public .accordion-button:not(.collapsed) { color:#ffd36d!important; box-shadow:none!important; }
+.af-page-public .accordion-button:focus { box-shadow:0 0 0 .2rem rgba(245,184,46,.14)!important; }
+.af-page-public .section-desc { max-width:720px; margin:12px auto 0; color:#aebed1!important; line-height:1.7; }
+.af-page-public .btn-outline-gold { border-color:rgba(245,184,46,.55)!important; color:#f4c96c!important; }
+.af-page-public .btn-outline-gold:hover { background:rgba(245,184,46,.12)!important; color:#ffe3a0!important; }
+@media(max-width:1100px) {
+  .af-page-public .pricing-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:767px) {
+  .af-page-public .feature-grid-3 { grid-template-columns:1fr; gap:14px; }
+  .af-page-public .feature-card { padding:21px!important; }
+  .af-page-public .pricing-grid { grid-template-columns:1fr; gap:14px; }
+  .af-page-public .pricing-card.featured { transform:none; }
+  .af-page-public .card-surface { padding:18px!important; }
+  .af-page-public .hero-glow { width:95vw; right:-38%; top:12%; opacity:.65; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .af-page-public .feature-card,.af-page-public .pricing-card { transition:none!important; }
+  .admin-tab-pane { animation:none!important; }
+}
