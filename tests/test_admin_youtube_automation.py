@@ -200,3 +200,40 @@ def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
             if os.path.exists(path):
                 os.remove(path)
 
+def test_render_short_video_uses_low_memory_ffmpeg_settings(tmp_path):
+    """The Short renderer must cap threads and encode at mobile-friendly 720p."""
+    import os
+    from services.youtube_automation import render_short_video
+
+    scene = tmp_path / "scene.jpg"
+    audio = tmp_path / "voice.mp3"
+    scene.write_bytes(b"scene")
+    audio.write_bytes(b"audio")
+    commands = []
+
+    def fake_run(cmd, **kwargs):
+        commands.append(cmd)
+        output_path = cmd[-1]
+        with open(output_path, "wb") as output:
+            output.write(b"x" * 12000)
+        return MagicMock(returncode=0, stderr="")
+
+    with patch("imageio_ffmpeg.get_ffmpeg_exe", return_value="ffmpeg"), \
+         patch("services.youtube_automation.get_audio_duration", return_value=12.0), \
+         patch("services.youtube_automation.subprocess.run", side_effect=fake_run):
+        rendered = render_short_video([str(scene)], str(audio))
+
+    try:
+        assert os.path.getsize(rendered) > 10000
+        assert len(commands) == 2
+        for command in commands:
+            assert "-threads" in command
+            assert command[command.index("-threads") + 1] == "1"
+            assert "-preset" in command
+            assert command[command.index("-preset") + 1] == "ultrafast"
+        assert "s=720x1280" in " ".join(commands[0])
+        assert "-filter_threads" in commands[0]
+    finally:
+        if os.path.exists(rendered):
+            os.remove(rendered)
+

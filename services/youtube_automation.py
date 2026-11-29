@@ -273,109 +273,117 @@ def get_audio_duration(audio_path: str, ffmpeg_exe: str) -> float:
 
 
 def render_short_video(scene_paths: List[str], audio_path: str) -> str:
-    """Stitch scenes with Ken Burns motion, overlay voiceover audio & Afrigen branding into an MP4."""
+    """Render a vertical Short with bounded FFmpeg threads and 720p output."""
     import imageio_ffmpeg
-    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
 
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     total_duration = get_audio_duration(audio_path, ffmpeg_exe)
     num_scenes = max(1, len(scene_paths))
     scene_duration = total_duration / num_scenes
 
     fd_out, output_mp4 = tempfile.mkstemp(suffix="_youtube_short.mp4")
     os.close(fd_out)
-
     temp_clips = []
+    list_path = None
+
+    # Keep FFmpeg's per-process memory bounded on small Render instances.
+    ffmpeg_limits = ["-threads", "1", "-filter_threads", "1"]
+
     try:
         for idx, img_path in enumerate(scene_paths):
             fd_clip, clip_path = tempfile.mkstemp(suffix=f"_clip_{idx}.mp4")
             os.close(fd_clip)
             temp_clips.append(clip_path)
 
-            # Ken Burns zoom animation: slow zoom-in from 1.0 to 1.15
-            fps = 25
-            total_frames = int(scene_duration * fps)
+            fps = 24
+            total_frames = max(1, int(scene_duration * fps))
             zoom_filter = (
-                f"zoompan=z='min(zoom+0.0012,1.15)':d={total_frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-                f"s=1080x1920:fps={fps}"
+                "scale=800:1422:force_original_aspect_ratio=increase,"
+                "crop=800:1422,"
+                f"zoompan=z='min(zoom+0.0012,1.15)':d={total_frames}:"
+                "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                f"s=720x1280:fps={fps}"
             )
 
             cmd = [
-                ffmpeg_exe, "-y",
-                "-loop", "1",
-                "-i", img_path,
+                ffmpeg_exe, "-y", "-loglevel", "error",
+                *ffmpeg_limits,
+                "-loop", "1", "-i", img_path,
                 "-t", str(scene_duration),
                 "-vf", zoom_filter,
                 "-c:v", "libx264",
+                "-preset", "ultrafast",
                 "-pix_fmt", "yuv420p",
-                "-preset", "veryfast",
-                clip_path
+                "-threads", "1",
+                "-r", str(fps),
+                clip_path,
             ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-            if proc.returncode != 0:
-                print(f"[FFmpeg Zoom Error] Scene {idx}: {proc.stderr[:300]}")
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            if proc.returncode != 0 or not os.path.exists(clip_path) or os.path.getsize(clip_path) == 0:
+                detail = (proc.stderr or "No FFmpeg output was produced.")[:500]
+                raise RuntimeError(f"FFmpeg failed to render scene {idx}: {detail}")
 
-        # Concat text list
         fd_list, list_path = tempfile.mkstemp(suffix="_concat.txt")
         os.close(fd_list)
         with open(list_path, "w", encoding="utf-8") as f:
             for cp in temp_clips:
                 f.write(f"file '{cp.replace(os.sep, '/')}'\n")
 
-        # Concat and overlay voiceover audio + Afrigen branding banner
-        # Draw bottom brand pill: "Created with Afrigen AI • afrigen.com.ng"
         branding_filter = (
-            "drawbox=y=ih-120:color=black@0.7:width=iw:height=70:t=fill,"
-            "drawtext=text='Created with Afrigen AI  |  afrigen.com.ng':fontcolor=white:fontsize=32:"
-            "x=(w-text_w)/2:y=h-85"
+            "drawbox=y=ih-85:color=black@0.7:width=iw:height=55:t=fill,"
+            "drawtext=text='Created with Afrigen AI  |  afrigen.com.ng':"
+            "fontcolor=white:fontsize=22:x=(w-text_w)/2:y=h-65"
         )
 
         final_cmd = [
-            ffmpeg_exe, "-y",
-            "-f", "concat",
-            "-safe", "0",
-            "-i", list_path,
+            ffmpeg_exe, "-y", "-loglevel", "error",
+            *ffmpeg_limits,
+            "-f", "concat", "-safe", "0", "-i", list_path,
             "-i", audio_path,
             "-vf", branding_filter,
-            "-c:v", "libx264",
-            "-c:a", "aac",
-            "-b:a", "192k",
-            "-shortest",
-            "-pix_fmt", "yuv420p",
-            "-preset", "fast",
-            output_mp4
+            "-c:v", "libx264", "-preset", "ultrafast",
+            "-threads", "1",
+            "-c:a", "aac", "-b:a", "128k",
+            "-shortest", "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart",
+            output_mp4,
         ]
+        final_proc = subprocess.run(final_cmd, capture_output=True, text=True, timeout=240)
 
-        final_proc = subprocess.run(final_cmd, capture_output=True, text=True, timeout=180)
         if final_proc.returncode != 0:
-            # Fallback without drawtext if font isn't available
+            # Branding fonts are not guaranteed in the container; retry without text.
             simple_cmd = [
-                ffmpeg_exe, "-y",
-                "-f", "concat",
-                "-safe", "0",
-                "-i", list_path,
+                ffmpeg_exe, "-y", "-loglevel", "error",
+                *ffmpeg_limits,
+                "-f", "concat", "-safe", "0", "-i", list_path,
                 "-i", audio_path,
-                "-c:v", "libx264",
-                "-c:a", "aac",
-                "-shortest",
-                "-pix_fmt", "yuv420p",
-                "-preset", "fast",
-                output_mp4
+                "-c:v", "libx264", "-preset", "ultrafast",
+                "-threads", "1",
+                "-c:a", "aac", "-b:a", "128k",
+                "-shortest", "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart",
+                output_mp4,
             ]
-            subprocess.run(simple_cmd, capture_output=True, text=True, timeout=180)
-
-        if os.path.exists(list_path):
-            os.remove(list_path)
+            fallback_proc = subprocess.run(simple_cmd, capture_output=True, text=True, timeout=240)
+            if fallback_proc.returncode != 0:
+                detail = (fallback_proc.stderr or final_proc.stderr or "Unknown FFmpeg error")[:500]
+                raise RuntimeError(f"Final YouTube Short encoding failed: {detail}")
 
         if os.path.exists(output_mp4) and os.path.getsize(output_mp4) > 10000:
             return output_mp4
-        raise RuntimeError("Final rendered YouTube short MP4 is empty or corrupted.")
+        raise RuntimeError("Final rendered YouTube Short MP4 is empty or corrupted.")
 
     finally:
+        if list_path and os.path.exists(list_path):
+            try:
+                os.remove(list_path)
+            except OSError:
+                pass
         for cp in temp_clips:
             if os.path.exists(cp):
                 try:
                     os.remove(cp)
-                except Exception:
+                except OSError:
                     pass
 
 
@@ -415,8 +423,6 @@ def upload_short_to_youtube(
 
     try:
         video_size = os.path.getsize(video_path)
-        with open(video_path, "rb") as f:
-            video_bytes = f.read()
 
         metadata = {
             "snippet": {
@@ -451,15 +457,19 @@ def upload_short_to_youtube(
         if not upload_url:
             return {"ok": False, "error": "YouTube did not return an upload location URL."}
 
-        upload_res = requests.put(
-            upload_url,
-            headers={
-                "Authorization": f"Bearer {access_token}",
-                "Content-Type": "video/mp4",
-            },
-            data=video_bytes,
-            timeout=360,
-        )
+        with open(video_path, "rb") as video_stream:
+            upload_res = requests.put(
+                upload_url,
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "Content-Type": "video/mp4",
+                    "Content-Length": str(video_size),
+                },
+                # Requests streams this file handle instead of loading the
+                # entire MP4 into the 512 MB web process.
+                data=video_stream,
+                timeout=360,
+            )
 
         if upload_res.status_code not in (200, 201):
             return {"ok": False, "error": f"YouTube video upload failed: {upload_res.text[:300]}"}
@@ -497,6 +507,7 @@ def execute_youtube_automation_pipeline(
         story = random.choice(VIRAL_AFRIGEN_STORIES)
 
     temp_files = []
+    video_file = None
     try:
         # 1. Voiceover
         print(f"[YouTube Automation] Generating neural voiceover for: {story['title']}")
@@ -541,13 +552,16 @@ def execute_youtube_automation_pipeline(
             }
 
     finally:
-        # Cleanup temporary files (except the returned output video if not uploaded)
+        # Always remove source audio and scene images. Keep only a preview MP4
+        # when upload_now is false so the admin can review the rendered result.
         for fpath in temp_files:
-            if upload_now and os.path.exists(fpath):
+            if not upload_now and video_file and fpath == video_file:
+                continue
+            if os.path.exists(fpath):
                 try:
                     os.remove(fpath)
-                except Exception:
-                    pass
+                except OSError:
+                    logger.warning("[YouTube Automation] Could not remove temporary file: %s", fpath)
 
 
 def dispatch_youtube_automation_alert(admin_user_id: int, success: bool, details: dict):
