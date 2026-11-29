@@ -165,8 +165,12 @@ content="Create professional media and stories in one unified creative environme
                     <span id="notifBadge" class="notification-badge" data-notification-badge></span>
                 </button>
 
-                <a href="{{ url_for('main.profile') }}" class="user-avatar-pill" title="Profile Settings">
+                <a href="{{ url_for('main.profile') }}" class="user-avatar-pill" title="Profile Settings: {{ current_user.username }}">
+                    {% if current_user.profile_picture %}
+                    <img src="{{ current_user.profile_picture }}" alt="{{ current_user.username }}" class="user-avatar-img">
+                    {% else %}
                     <span>{{ current_user.username[:1]|upper }}</span>
+                    {% endif %}
                 </a>
             </div>
         </header>

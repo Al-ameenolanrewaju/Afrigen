@@ -1,357 +1,495 @@
 {% extends "base.html" %}
-{% block title %}Documentation{% endblock %}
+{% block title %}Documentation & Architecture Hub | Afrigen{% endblock %}
+{% block meta_description %}Comprehensive documentation for Afrigen: AI Video, Photorealistic Image Studio, AI Movie Studio, Nigerian Neural Voiceovers, and Multi-Engine Failover.{% endblock %}
+
 {% block content %}
-<div class="container mt-5">
-    <div class="row">
+<style>
+    .docs-page-container {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 2rem 1rem 5rem 1rem;
+    }
 
-        <!-- Sidebar -->
-        <div class="col-md-3 mb-4">
-            <div class="card p-3" style="position: sticky; top: 20px;">
-                <h6 style="color: #F5A623;"><i class="fa-solid fa-book-open"></i> Documentation</h6>
-                <ul style="list-style: none; padding: 0;">
-                    <li class="mb-2">
-                        <a href="#getting-started" style="color: #C9D1D9; text-decoration: none;">
-                            <i class="fa-solid fa-rocket"></i> Getting Started
-                        </a>
-                    </li>
-                    <li class="mb-2">
-                        <a href="#video-generation" style="color: #C9D1D9; text-decoration: none;">
-                            <i class="fa-solid fa-clapperboard"></i> Video Generation
-                        </a>
-                    </li>
-                    <li class="mb-2">
-                        <a href="#image-generation" style="color: #C9D1D9; text-decoration: none;">
-                            <i class="fa-solid fa-image"></i> Image Generation
-                        </a>
-                    </li>
-                    <li class="mb-2">
-                        <a href="#prompt-refiner" style="color: #C9D1D9; text-decoration: none;">
-                            <i class="fa-solid fa-robot"></i> Prompt Refiner
-                        </a>
-                    </li>
-                    <li class="mb-2">
-                        <a href="#telegram-bot" style="color: #C9D1D9; text-decoration: none;">
-                            <i class="fa-brands fa-telegram"></i> Telegram Bot
-                        </a>
-                    </li>
+    .docs-hero {
+        background: linear-gradient(135deg, #111827 0%, #162032 100%);
+        border: 1px solid #24344A;
+        border-radius: 18px;
+        padding: 2.25rem;
+        margin-bottom: 2.5rem;
+        box-shadow: 0 4px 24px rgba(0, 0, 0, 0.3);
+    }
 
-                    <li class="mb-2">
-                        <a href="#campaigns" style="color: #C9D1D9; text-decoration: none;">
-                            <i class="fa-solid fa-bullhorn"></i> Campaigns & Auto-Publishing
-                        </a>
-                    </li>
-                    <li class="mb-2">
-                        <a href="#credits" style="color: #C9D1D9; text-decoration: none;">
-                            <i class="fa-solid fa-credit-card"></i> Credits & Plans
-                        </a>
-                    </li>
-                    <li class="mb-2">
-                        <a href="#faq" style="color: #C9D1D9; text-decoration: none;">
-                            <i class="fa-solid fa-circle-question"></i> FAQ
-                        </a>
-                    </li>
-                </ul>
+    .docs-layout {
+        display: grid;
+        grid-template-columns: 290px 1fr;
+        gap: 2.5rem;
+        align-items: start;
+    }
+
+    @media (max-width: 992px) {
+        .docs-layout {
+            grid-template-columns: 1fr;
+        }
+        .docs-sidebar {
+            position: static !important;
+            margin-bottom: 2rem;
+        }
+    }
+
+    /* Sticky Sidebar */
+    .docs-sidebar {
+        position: sticky;
+        top: 90px;
+        background: #111827;
+        border: 1px solid #222F43;
+        border-radius: 14px;
+        padding: 1.25rem;
+        max-height: calc(100vh - 120px);
+        overflow-y: auto;
+    }
+
+    .docs-nav-group-title {
+        color: #94A3B8;
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        font-weight: 700;
+        margin: 1rem 0 0.4rem 0.5rem;
+    }
+    .docs-nav-group-title:first-child {
+        margin-top: 0;
+    }
+
+    .docs-nav-link {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        padding: 0.55rem 0.75rem;
+        border-radius: 8px;
+        color: #CBD5E1;
+        font-size: 0.875rem;
+        font-weight: 500;
+        text-decoration: none;
+        transition: all 0.15s ease;
+    }
+
+    .docs-nav-link:hover {
+        background: rgba(245, 166, 35, 0.12);
+        color: #F5A623;
+    }
+
+    .docs-nav-link.active {
+        background: rgba(245, 166, 35, 0.2);
+        color: #F5A623;
+        font-weight: 600;
+        border-left: 3px solid #F5A623;
+    }
+
+    /* Content Area */
+    .docs-content-pane {
+        display: flex;
+        flex-direction: column;
+        gap: 2.5rem;
+    }
+
+    .docs-card {
+        background: #111827;
+        border: 1px solid #222F43;
+        border-radius: 16px;
+        padding: 2rem;
+        transition: border-color 0.2s ease;
+    }
+
+    .docs-card:hover {
+        border-color: #354661;
+    }
+
+    .docs-section-title {
+        color: #F8FAFC;
+        font-size: 1.45rem;
+        font-weight: 700;
+        margin-bottom: 0.5rem;
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+
+    .docs-divider {
+        border: 0;
+        height: 1px;
+        background: #222F43;
+        margin: 1.25rem 0 1.5rem 0;
+    }
+
+    .docs-text {
+        color: #CBD5E1;
+        font-size: 0.95rem;
+        line-height: 1.7;
+        margin-bottom: 1rem;
+    }
+
+    .docs-feature-box {
+        background: #0B0F19;
+        border: 1px solid #1E293B;
+        border-radius: 10px;
+        padding: 1.25rem;
+        margin-bottom: 1rem;
+    }
+
+    .docs-callout {
+        border-radius: 10px;
+        padding: 1rem 1.25rem;
+        margin: 1.25rem 0;
+        font-size: 0.9rem;
+        line-height: 1.6;
+        display: flex;
+        gap: 0.85rem;
+        align-items: flex-start;
+    }
+
+    .docs-callout-info {
+        background: rgba(59, 130, 246, 0.1);
+        border: 1px solid rgba(59, 130, 246, 0.3);
+        color: #93C5FD;
+    }
+
+    .docs-callout-tip {
+        background: rgba(16, 185, 129, 0.1);
+        border: 1px solid rgba(16, 185, 129, 0.3);
+        color: #6EE7B7;
+    }
+
+    .docs-callout-warning {
+        background: rgba(245, 166, 35, 0.1);
+        border: 1px solid rgba(245, 166, 35, 0.3);
+        color: #FDE68A;
+    }
+
+    .docs-step-number {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: #F5A623;
+        color: #0B0F19;
+        font-weight: 700;
+        font-size: 0.85rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+</style>
+
+<div class="docs-page-container">
+    <!-- Hero Header -->
+    <div class="docs-hero">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <span class="badge" style="background: rgba(245, 166, 35, 0.15); color: #F5A623; border: 1px solid rgba(245, 166, 35, 0.35); font-size: 11px; font-weight: 700; letter-spacing: 0.5px;">
+                        <i class="fa-solid fa-book-bookmark me-1"></i> AFRIGEN KNOWLEDGE & ARCHITECTURE HUB
+                    </span>
+                    <span class="badge bg-dark text-muted" style="font-size: 11px;">Version 2.0</span>
+                </div>
+                <h1 style="color: #F8FAFC; font-weight: 800; font-size: 2rem; margin: 0 0 0.5rem 0;">
+                    Afrigen Platform Documentation
+                </h1>
+                <p style="color: #CBD5E1; font-size: 1rem; margin: 0; max-width: 800px; line-height: 1.6;">
+                    Learn how to generate photorealistic images, direct cinema AI video, write screenplays, produce episodic drama series, and automate social marketing campaigns.
+                </p>
             </div>
-        </div>
-
-        <!-- Main Content -->
-        <div class="col-md-9">
-
-            <h1 style="color: #F5A623; font-size: 1.6rem; margin-bottom: 16px;"><i class="fa-solid fa-book-open"></i>
-                Afrigen Documentation</h1>
-
-            <!-- Getting Started -->
-            <div id="getting-started" class="card p-4 mb-4">
-                <h3 style="color: #F5A623;"><i class="fa-solid fa-rocket"></i> Getting Started</h3>
-                <hr style="border-color: #30363D;">
-                <p style="color: #C9D1D9;">
-                    Welcome to Afrigen — the AI content creation platform built for African creators!
-                </p>
-                <h6 style="color: #F5A623;">Step 1 — Create Your Account</h6>
-                <p style="color: #C9D1D9;">
-                    Click <strong>Sign Up</strong> and create a free account.
-                </p>
-                <h6 style="color: #F5A623;">Step 2 — Go to Dashboard</h6>
-                <p style="color: #C9D1D9;">
-                    After logging in, visit your dashboard to start generating content.
-                </p>
-                <h6 style="color: #F5A623;">Step 3 — Generate Your First Image</h6>
-                <p style="color: #C9D1D9;">
-                    Type a simple idea like "A Nigerian businessman in Lagos" and click Generate!
-                    Our AI will refine your prompt and generate a stunning image.
-                </p>
-            </div>
-
-            <!-- Video Generation -->
-            <div id="video-generation" class="card p-4 mb-4">
-                <h3 style="color: #F5A623;"><i class="fa-solid fa-clapperboard"></i> Video Generation</h3>
-                <hr style="border-color: #30363D;">
-                <p style="color: #C9D1D9;">
-                    Afrigen uses multiple AI models to generate videos from your ideas.
-                </p>
-                <div class="p-3 mb-3" style="background: #21262D; border-radius: 8px; border-left: 3px solid #F5A623;">
-                    <p style="color: #C9D1D9; margin: 0;"><i class="fa-solid fa-lock"></i> Video generation is available to Pro users. Free users can generate images within the displayed allowance.</p>
-                </div>
-
-                <h6 style="color: #F5A623;">Available Video Styles</h6>
-                <div class="row mb-3">
-                    <div class="col-md-6">
-                        <ul style="color: #C9D1D9;">
-                            <li><i class="fa-solid fa-clapperboard"></i> <strong>Cinematic</strong> — Hollywood quality
-                            </li>
-                            <li><i class="fa-solid fa-torii-gate"></i> <strong>Anime</strong> — Japanese animation style
-                            </li>
-                            <li><i class="fa-solid fa-earth-africa"></i> <strong>Realistic</strong> — Hyper-realistic
-                            </li>
-                        </ul>
-                    </div>
-                    <div class="col-md-6">
-                        <ul style="color: #C9D1D9;">
-                            <li><i class="fa-solid fa-crown"></i> <strong>African</strong> — Rich cultural aesthetic
-                            </li>
-                            <li><i class="fa-solid fa-mobile-screen-button"></i> <strong>Social Media</strong> —
-                                TikTok/Instagram ready</li>
-                        </ul>
-                    </div>
-                </div>
-
-                <h6 style="color: #F5A623;">Aspect Ratios</h6>
-                <ul style="color: #C9D1D9;">
-                    <li><strong>16:9</strong> — Landscape (YouTube, Facebook)</li>
-                    <li><strong>9:16</strong> — Portrait (TikTok, Instagram Stories)</li>
-                    <li><strong>1:1</strong> — Square (Instagram Posts)</li>
-                </ul>
-
-                <h6 style="color: #F5A623;">Tips for Better Videos</h6>
-                <ul style="color: #C9D1D9;">
-                    <li>Be specific about location (Lagos, Abuja, etc.)</li>
-                    <li>Mention time of day (golden hour, sunset, etc.)</li>
-                    <li>Include cultural elements (Yoruba, Igbo, Hausa, etc.)</li>
-                    <li>Use the AI Prompt Refiner for best results!</li>
-                </ul>
-            </div>
-
-            <!-- Image Generation -->
-            <div id="image-generation" class="card p-4 mb-4">
-                <h3 style="color: #F5A623;"><i class="fa-solid fa-image"></i> Image Generation</h3>
-                <hr style="border-color: #30363D;">
-                <p style="color: #C9D1D9;">
-                    Generate stunning AI images from your ideas. Free users receive a limited image allowance, while Pro users get premium Fal image generation.
-                </p>
-                <h6 style="color: #F5A623;">Image Styles</h6>
-                <ul style="color: #C9D1D9;">
-                    <li><i class="fa-solid fa-camera"></i> <strong>Realistic</strong> — Photorealistic images</li>
-                    <li><i class="fa-solid fa-palette"></i> <strong>Artistic</strong> — Painting/art style</li>
-                    <li><i class="fa-solid fa-clapperboard"></i> <strong>Cinematic</strong> — Movie still quality</li>
-                    <li><i class="fa-solid fa-crown"></i> <strong>African</strong> — African cultural aesthetic</li>
-                    <li><i class="fa-solid fa-torii-gate"></i> <strong>Anime</strong> — Japanese anime style</li>
-                </ul>
-                <div class="p-3" style="background: #21262D; border-radius: 8px; border-left: 3px solid #F5A623;">
-                    <p style="color: #C9D1D9; margin: 0;">
-                        <i class="fa-solid fa-lightbulb"></i> <strong style="color: #F5A623;">Pro Tip:</strong>
-                        Use the free AI Prompt Refiner first to get the best image prompts!
-                    </p>
-                </div>
-            </div>
-
-            <!-- Prompt Refiner -->
-            <div id="prompt-refiner" class="card p-4 mb-4">
-                <h3 style="color: #F5A623;"><i class="fa-solid fa-robot"></i> AI Prompt Refiner</h3>
-                <hr style="border-color: #30363D;">
-                <p style="color: #C9D1D9;">
-                    The FREE Prompt Refiner transforms your simple ideas into professional prompts!
-                </p>
-                <h6 style="color: #F5A623;">How It Works</h6>
-                <div class="p-3 mb-3" style="background: #21262D; border-radius: 8px;">
-                    <p style="color: var(--text-muted, #CBD5E1); margin: 0;">You type:</p>
-                    <p style="color: #C9D1D9; margin: 0;">"A Nigerian man in Lagos"</p>
-                </div>
-                <div class="text-center mb-3">
-                    <span style="color: #F5A623; font-size: 24px;">↓ AI Magic ↓</span>
-                </div>
-                <div class="p-3" style="background: #21262D; border-radius: 8px; border-left: 3px solid #F5A623;">
-                    <p style="color: var(--text-muted, #CBD5E1); margin: 0;">AI returns:</p>
-                    <p style="color: #C9D1D9; margin: 0; font-size: 14px;">
-                        "In 4K cinematic quality, capture a Nigerian man walking
-                        confidently through Lagos Island at golden hour, wearing
-                        traditional agbada, Afrobeats playing in the background..."
-                    </p>
-                </div>
-                <p style="color: #C9D1D9; margin-top: 15px;">
-                    ✅ No account needed! Available to everyone for FREE!
-                </p>
-            </div>
-
-            <!-- Telegram Bot -->
-            <div id="telegram-bot" class="card p-4 mb-4">
-                <h3 style="color: #F5A623;">📱 Telegram Bot</h3>
-                <hr style="border-color: #30363D;">
-                <p style="color: #C9D1D9;">
-                    Access Afrigen's AI directly from Telegram — completely FREE!
-                </p>
-                <h6 style="color: #F5A623;">How to Use</h6>
-                <ol style="color: #C9D1D9;">
-                    <li>Open Telegram and search <strong>@AfrigenBot</strong></li>
-                    <li>Send <code style="background: #21262D; padding: 2px 6px; border-radius: 4px;">/start</code></li>
-                    <li>Choose Video or Image mode</li>
-                    <li>Select your style</li>
-                    <li>Type your idea and get refined prompt!</li>
-                </ol>
-                <h6 style="color: #F5A623;">Bot Commands</h6>
-                <ul style="color: #C9D1D9;">
-                    <li><code style="background: #21262D; padding: 2px 6px; border-radius: 4px;">/start</code> — Main
-                        menu</li>
-                    <li><code style="background: #21262D; padding: 2px 6px; border-radius: 4px;">/styles</code> — Choose
-                        video style</li>
-                    <li><code style="background: #21262D; padding: 2px 6px; border-radius: 4px;">/credits</code> — Check
-                        your stats</li>
-                    <li><code style="background: #21262D; padding: 2px 6px; border-radius: 4px;">/help</code> — Get help
-                    </li>
-                </ul>
-                <a href="https://t.me/AfrigenBot" target="_blank" class="btn btn-afrigen">
-                    Open @AfrigenBot 📱
+            <div class="d-flex gap-2">
+                <a href="{{ url_for('main.create') }}" class="btn btn-gold px-3 py-2" style="font-weight: 700; border-radius: 8px;">
+                    <i class="fa-solid fa-wand-magic-sparkles me-1"></i> Open Studio
+                </a>
+                <a href="{{ url_for('movie_studio.index') }}" class="btn btn-surface px-3 py-2" style="font-weight: 600; border-radius: 8px;">
+                    <i class="fa-solid fa-film text-warning me-1"></i> Movie Studio
                 </a>
             </div>
-
-            <!-- Campaigns & Auto-Publishing -->
-            <div id="campaigns" class="card p-4 mb-4">
-                <h3 style="color: #F5A623;"><i class="fa-solid fa-bullhorn"></i> Campaigns & Auto-Publishing</h3>
-                <hr style="border-color: #30363D;">
-                <p style="color: #C9D1D9;">
-                    Automate your entire content creation and social media strategy with Campaigns!
-                </p>
-
-                <h6 style="color: #F5A623;">How Campaigns Work</h6>
-                <p style="color: #C9D1D9;">
-                    Instead of generating one post at a time, you can create a <strong>Campaign</strong>. Give the AI a
-                    topic (like "Weekly African Business News"), and it will automatically generate a suite of assets
-                    including:
-                </p>
-                <ul style="color: #C9D1D9;">
-                    <li>Facebook Posts (with generated images)</li>
-                    <li>LinkedIn Articles</li>
-                    <li>X (Twitter) Threads</li>
-                    <li>Videos and Images tailored to the campaign theme</li>
-                </ul>
-
-                <h6 style="color: #F5A623;">Auto-Publishing to Social Media</h6>
-                <p style="color: #C9D1D9;">
-                    You no longer have to manually copy and paste your generated content! Afrigen can automatically
-                    publish your campaign assets to your linked social media accounts the moment they are generated.
-                </p>
-                <div class="p-3 mb-3" style="background: #21262D; border-radius: 8px; border-left: 3px solid #F5A623;">
-                    <p style="color: #C9D1D9; margin: 0;">
-                        <i class="fa-solid fa-link"></i> <strong style="color: #F5A623;">How to set it up:</strong><br>
-                        1. Go to your Dashboard and navigate to <strong>Connected Accounts</strong>.<br>
-                        2. Connect your Facebook Page, LinkedIn, or X (Twitter) account.<br>
-                        3. Start a new Campaign! Once the AI finishes generating a post for a connected platform, it
-                        will be added to the Publishing Queue and posted automatically.
-                    </p>
-                </div>
-
-                <h6 style="color: #F5A623;">Resilient Publishing Queue</h6>
-                <p style="color: #C9D1D9;">
-                    If a social media platform (like Facebook or X) happens to be temporarily down when your post is
-                    ready, don't worry! Afrigen uses a robust background queue that will silently retry publishing your
-                    post up to 5 times until it succeeds.
-                </p>
-            </div>
-
-            <!-- Credits & Plans -->
-            <div id="credits" class="card p-4 mb-4">
-                <h3 style="color: #F5A623;">💳 Credits & Plans</h3>
-                <hr style="border-color: #30363D;">
-
-                <div class="row">
-                    <div class="col-md-6 mb-3">
-                        <div class="card p-3" style="border-color: #30363D;">
-                            <h5 style="color: #F0F6FC;">Free Plan</h5>
-                            <h3 style="color: #F5A623;">₦0</h3>
-                            <ul style="color: #C9D1D9; font-size: 14px;">
-                                <li>Video generation requires Pro</li>
-                                <li>2 images limit (lifetime)</li>
-                                <li>AI image generation</li>
-                            </ul>
-                        </div>
-                    </div>
-                    <div class="col-md-6 mb-3">
-                        <div class="card p-3" style="border-color: #F5A623;">
-                            <h5 style="color: #F5A623;">Pro Plan ⭐</h5>
-                            <h3 style="color: #F5A623;">₦10,000/month</h3>
-                            <ul style="color: #C9D1D9; font-size: 14px;">
-                                <li>100 credits/month</li>
-                                <li>HD quality videos</li>
-                                <li>AI voiceover</li>
-                                <li>No Ads</li>
-                                <li>Image to Video</li>
-                            </ul>
-                        </div>
-                    </div>
-                </div>
-
-                <h6 style="color: #F5A623;">Referral Program</h6>
-                <p style="color: #C9D1D9;">
-                    Invite friends and earn bonus credits!
-                    Each successful referral gives you <strong style="color: #F5A623;">10 credits</strong> on the Pro plan.
-                </p>
-            </div>
-
-            <!-- FAQ -->
-            <div id="faq" class="card p-4 mb-4">
-                <h3 style="color: #F5A623;">❓ FAQ</h3>
-                <hr style="border-color: #30363D;">
-
-                <div class="mb-4">
-                    <h6 style="color: #F5A623;">How long does video generation take?</h6>
-                    <p style="color: #C9D1D9;">
-                        Video generation typically takes 30-90 seconds depending on the API used.
-                    </p>
-                </div>
-
-                <div class="mb-4">
-                    <h6 style="color: #F5A623;">Why did my video generation fail?</h6>
-                    <p style="color: #C9D1D9;">
-                        Video APIs occasionally fail due to high demand. Simply try again
-                        and Afrigen will show a clear service message. Free users can use their remaining image allowance; Pro users can retry video or premium image generation.
-                    </p>
-                </div>
-
-                <div class="mb-4">
-                    <h6 style="color: #F5A623;">Can I use generated videos commercially?</h6>
-                    <p style="color: #C9D1D9;">
-                        Pro plan users can use videos for commercial purposes.
-                        Free users can generate images within the displayed allowance.
-                    </p>
-                </div>
-
-                <div class="mb-4">
-                    <h6 style="color: #F5A623;">How do I upgrade to Pro?</h6>
-                    <p style="color: #C9D1D9;">
-                        Click the "Go Pro" button in your dashboard or navbar.
-                        We accept payments via Paystack (cards, bank transfer, USSD).
-                    </p>
-                </div>
-
-                <div class="mb-4">
-                    <h6 style="color: #F5A623;">Do credits roll over?</h6>
-                    <p style="color: #C9D1D9;">
-                        Free image limits are a one-time allowance and do not reset. Free users can generate 2 photos
-                        total; video generation requires Pro.
-                    </p>
-                </div>
-
-                <div class="mb-4">
-                    <h6 style="color: #F5A623;">How do I contact support?</h6>
-                    <p style="color: #C9D1D9;">
-                        Email us at <a href="mailto:contact@afrigen.com.ng"
-                            style="color: #F5A623;">contact@afrigen.com.ng</a>
-                        or use our <a href="{{ url_for('main.contact') }}" style="color: #F5A623;">Contact Page</a>.
-                        We respond within 24 hours!
-                    </p>
-                </div>
-            </div>
-
         </div>
     </div>
+
+    <!-- Docs Layout -->
+    <div class="docs-layout">
+        <!-- Sidebar Navigation -->
+        <aside class="docs-sidebar">
+            <div class="docs-nav-group-title">Overview</div>
+            <a href="#getting-started" class="docs-nav-link active"><i class="fa-solid fa-rocket text-warning"></i> Getting Started</a>
+            <a href="#free-images" class="docs-nav-link"><i class="fa-solid fa-image text-success"></i> Free Image Engine</a>
+            <a href="#video-generation" class="docs-nav-link"><i class="fa-solid fa-video text-info"></i> AI Video Generator</a>
+            
+            <div class="docs-nav-group-title">Creative Suites</div>
+            <a href="#movie-studio" class="docs-nav-link"><i class="fa-solid fa-film text-warning"></i> Movie &amp; Drama Studio</a>
+            <a href="#voiceover" class="docs-nav-link"><i class="fa-solid fa-microphone-lines text-primary"></i> Neural Voiceovers</a>
+            <a href="#prompt-lab" class="docs-nav-link"><i class="fa-solid fa-wand-magic-sparkles text-warning"></i> Prompt Lab &amp; Vault</a>
+            
+            <div class="docs-nav-group-title">Integrations &amp; Billing</div>
+            <a href="#telegram-bot" class="docs-nav-link"><i class="fa-brands fa-telegram" style="color: #229ED9;"></i> Telegram Bot</a>
+            <a href="#campaigns" class="docs-nav-link"><i class="fa-solid fa-bullhorn text-danger"></i> Marketing Campaigns</a>
+            <a href="#plans-credits" class="docs-nav-link"><i class="fa-solid fa-credit-card text-success"></i> Plans &amp; Credits</a>
+            <a href="#faq" class="docs-nav-link"><i class="fa-solid fa-circle-question text-muted"></i> Platform FAQ</a>
+        </aside>
+
+        <!-- Main Content Pane -->
+        <main class="docs-content-pane">
+            <!-- 1. Getting Started -->
+            <section id="getting-started" class="docs-card">
+                <h2 class="docs-section-title"><i class="fa-solid fa-rocket text-warning"></i> Getting Started</h2>
+                <hr class="docs-divider">
+                <p class="docs-text">
+                    Afrigen is an end-to-end creative intelligence platform purpose-built for African storytellers, filmmakers, and digital agencies. You can create content through the web Studio or seamlessly through the connected Telegram Bot.
+                </p>
+
+                <div class="row g-3 my-2">
+                    <div class="col-md-4">
+                        <div class="docs-feature-box h-100">
+                            <div class="d-flex align-items-center gap-2 mb-2">
+                                <span class="docs-step-number">1</span>
+                                <strong style="color: #F8FAFC;">Create Free Account</strong>
+                            </div>
+                            <p class="docs-text small mb-0">Sign up on the Spark tier to immediately unlock 2 daily free AI image generations.</p>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="docs-feature-box h-100">
+                            <div class="d-flex align-items-center gap-2 mb-2">
+                                <span class="docs-step-number">2</span>
+                                <strong style="color: #F8FAFC;">Choose Mode</strong>
+                            </div>
+                            <p class="docs-text small mb-0">Navigate to <strong>Creative Studio</strong> and toggle between AI Video, AI Photo, Image to Video, or Voiceover.</p>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="docs-feature-box h-100">
+                            <div class="d-flex align-items-center gap-2 mb-2">
+                                <span class="docs-step-number">3</span>
+                                <strong style="color: #F8FAFC;">Direct &amp; Export</strong>
+                            </div>
+                            <p class="docs-text small mb-0">Enter a concept, click "Enhance with Afrigen Intelligence" for optimal lighting &amp; camera direction, and generate.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="docs-callout docs-callout-tip">
+                    <i class="fa-solid fa-lightbulb mt-1"></i>
+                    <div>
+                        <strong>Pro Tip:</strong> Link your Telegram account from your Creator Dashboard. You can send voice notes to the Afrigen Telegram Bot and have it write prompts, generate videos, and return clips directly to your chat.
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. Free Image Engine -->
+            <section id="free-images" class="docs-card">
+                <h2 class="docs-section-title"><i class="fa-solid fa-image text-success"></i> Free Image Engine (FLUX.1 Schnell)</h2>
+                <hr class="docs-divider">
+                <p class="docs-text">
+                    Afrigen provides daily image creation for free users powered by Cloudflare Workers AI running <code>@cf/black-forest-labs/flux-1-schnell</code> with multi-account automated failover.
+                </p>
+
+                <div class="docs-feature-box">
+                    <h5 style="color: #F8FAFC; font-size: 15px; font-weight: 700; margin-bottom: 8px;">
+                        <i class="fa-solid fa-shield-halved text-warning me-2"></i> 3-Account Redundancy &amp; Cooldown Management
+                    </h5>
+                    <p class="docs-text mb-2">
+                        If Account 1 encounters Cloudflare's daily rate limits, Afrigen automatically fails over to Account 2, then Account 3 in milliseconds. Users experience zero downtime.
+                    </p>
+                    <ul style="color: #CBD5E1; font-size: 13px; line-height: 1.6; margin-bottom: 0;">
+                        <li><strong>Step Count:</strong> 4 high-speed diffusion steps for rapid generation (under 3.5s).</li>
+                        <li><strong>Watermarking:</strong> Free user outputs include the tasteful <code>Afrigen AI</code> watermark badge. Upgrading to Creator, Studio, or Director unlocks clean unwatermarked exports.</li>
+                        <li><strong>Permanent Storage:</strong> Every image is safely stored in Supabase Storage with high-speed global CDN delivery.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- 3. Video Generation -->
+            <section id="video-generation" class="docs-card">
+                <h2 class="docs-section-title"><i class="fa-solid fa-video text-info"></i> AI Video Generator (Fal.ai GPU)</h2>
+                <hr class="docs-divider">
+                <p class="docs-text">
+                    High-definition video generation runs on dedicated GPU infrastructure powered by Fal.ai. Available to Creator, Studio, and Director members.
+                </p>
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="docs-feature-box h-100">
+                            <strong style="color: #F8FAFC; display: block; margin-bottom: 4px;">Text to Video</strong>
+                            <p class="docs-text small mb-0">Describe camera movement (pan, tilt, dolly, drone aerials), cinematic lighting (golden hour, volumetric haze), and African cultural attire.</p>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="docs-feature-box h-100">
+                            <strong style="color: #F8FAFC; display: block; margin-bottom: 4px;">Image to Video Animation</strong>
+                            <p class="docs-text small mb-0">Upload a static photo or generated image to animate clothing, wind, water reflections, and natural facial expressions.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="docs-callout docs-callout-info">
+                    <i class="fa-solid fa-info-circle mt-1"></i>
+                    <div>
+                        <strong>Aspect Ratios:</strong> <code>16:9 Cinema</code> (YouTube &amp; Films), <code>9:16 Vertical</code> (TikTok, Reels, Shorts), <code>1:1 Square</code> (Instagram Feed).
+                    </div>
+                </div>
+            </section>
+
+            <!-- 4. Movie Studio -->
+            <section id="movie-studio" class="docs-card">
+                <h2 class="docs-section-title"><i class="fa-solid fa-film text-warning"></i> Movie Studio &amp; AI Drama Studio</h2>
+                <hr class="docs-divider">
+                <p class="docs-text">
+                    The crown jewel for African cinema and narrative creators. Available exclusively to Director subscribers.
+                </p>
+
+                <div class="docs-feature-box mb-3">
+                    <h5 style="color: #F8FAFC; font-size: 15px; font-weight: 700; margin-bottom: 8px;">
+                        <i class="fa-solid fa-clapperboard text-warning me-2"></i> The 4-Stage AI Filmmaking Pipeline
+                    </h5>
+                    <ol style="color: #CBD5E1; font-size: 13px; line-height: 1.7; margin-bottom: 0;">
+                        <li><strong>AI Screenplay Writer:</strong> Treatment, character dossiers, scene breakdown, and Nigerian Pidgin or English dialogue.</li>
+                        <li><strong>Character Continuity Dossier:</strong> Maintain exact actor face, costume, and age consistency across every scene.</li>
+                        <li><strong>Shot-by-Shot Generator:</strong> Produce cinematic camera coverage for each scene individually.</li>
+                        <li><strong>Master Film Stitcher:</strong> Automated FFmpeg video concatenation, audio mix, and single-file MP4 master download.</li>
+                    </ol>
+                </div>
+
+                <div class="docs-callout docs-callout-warning">
+                    <i class="fa-solid fa-crown mt-1"></i>
+                    <div>
+                        <strong>Director Tier Allowance:</strong> Produce up to <strong>30 complete drama episodes per month</strong> with 1,000 GPU credits and priority queue access.
+                    </div>
+                </div>
+            </section>
+
+            <!-- 5. Neural Voiceovers -->
+            <section id="voiceover" class="docs-card">
+                <h2 class="docs-section-title"><i class="fa-solid fa-microphone-lines text-primary"></i> Nigerian Neural Voiceovers</h2>
+                <hr class="docs-divider">
+                <p class="docs-text">
+                    Generate authentic, expressive voiceovers with native West African English cadence and natural inflection.
+                </p>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="docs-feature-box">
+                            <strong style="color: #F8FAFC;">Abeo (Male)</strong>
+                            <p class="docs-text small mb-0">Warm, authoritative, baritone tone ideal for documentaries, trailers, and corporate narrations.</p>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="docs-feature-box">
+                            <strong style="color: #F8FAFC;">Ezinne (Female)</strong>
+                            <p class="docs-text small mb-0">Vibrant, engaging, melodic delivery ideal for storytelling, social media ads, and drama dialogues.</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 6. Prompt Lab & Vault -->
+            <section id="prompt-lab" class="docs-card">
+                <h2 class="docs-section-title"><i class="fa-solid fa-wand-magic-sparkles text-warning"></i> Prompt Lab &amp; Saved Vault</h2>
+                <hr class="docs-divider">
+                <p class="docs-text">
+                    Raw ideas like <em>"Ankara lady in market"</em> are transformed by Afrigen Intelligence into rich, production-grade director briefs specifying camera focal length (35mm / 85mm), volumetric fog, and cultural wardrobe fidelity.
+                </p>
+                <p class="docs-text">
+                    All prompts can be saved into your <a href="{{ url_for('main.saved_prompts') }}" class="text-warning">Saved Prompts Vault</a>, featuring instant live keyword search and one-click transfer into the Creation Studio.
+                </p>
+            </section>
+
+            <!-- 7. Plans & Credits -->
+            <section id="plans-credits" class="docs-card">
+                <h2 class="docs-section-title"><i class="fa-solid fa-credit-card text-success"></i> Plans, Credits &amp; Billing</h2>
+                <hr class="docs-divider">
+                <p class="docs-text">
+                    Afrigen operates on a transparent credit model with local Nigerian Naira (₦) payments via Paystack.
+                </p>
+
+                <div class="table-responsive">
+                    <table class="table-custom" style="font-size: 13px;">
+                        <thead>
+                            <tr>
+                                <th>Plan</th>
+                                <th>Monthly Price</th>
+                                <th>Monthly Credits</th>
+                                <th>Key Features</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td style="color: #F8FAFC; font-weight: 700;">Spark (Free)</td>
+                                <td>₦0</td>
+                                <td>2 Daily Images</td>
+                                <td>FLUX.1 Schnell, 1 trial video, Telegram bot access</td>
+                            </tr>
+                            <tr>
+                                <td style="color: #34D399; font-weight: 700;">Creator</td>
+                                <td>₦5,000 / mo</td>
+                                <td>100 Credits</td>
+                                <td>Cinematic AI video, unlimited image gen, commercial license</td>
+                            </tr>
+                            <tr>
+                                <td style="color: #22D3EE; font-weight: 700;">Studio</td>
+                                <td>₦15,000 / mo</td>
+                                <td>300 Credits</td>
+                                <td>Image-to-Video, Marketing automation, Brand kit integration</td>
+                            </tr>
+                            <tr>
+                                <td style="color: #F5A623; font-weight: 700;">Director</td>
+                                <td>₦30,000 / mo</td>
+                                <td>1,000 Credits</td>
+                                <td>Full Movie Studio, up to 30 episodes/mo, priority GPU queue</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- 8. FAQ -->
+            <section id="faq" class="docs-card">
+                <h2 class="docs-section-title"><i class="fa-solid fa-circle-question text-muted"></i> Frequently Asked Questions</h2>
+                <hr class="docs-divider">
+                
+                <div class="mb-3">
+                    <strong style="color: #F8FAFC; display: block; margin-bottom: 4px;">Do unused monthly credits roll over?</strong>
+                    <p class="docs-text small">Monthly subscription credits refresh at the start of each billing cycle to ensure consistent high-capacity GPU availability.</p>
+                </div>
+                <div class="mb-3">
+                    <strong style="color: #F8FAFC; display: block; margin-bottom: 4px;">Can I use generated media commercially?</strong>
+                    <p class="docs-text small">Yes! All content generated on paid plans (Creator, Studio, Director) comes with a full, perpetual commercial license for use in client work, advertisements, social monetization, and cinema releases.</p>
+                </div>
+                <div class="mb-0">
+                    <strong style="color: #F8FAFC; display: block; margin-bottom: 4px;">How do I contact technical support?</strong>
+                    <p class="docs-text small mb-0">Email our engineering team at <a href="mailto:contact@afrigen.com.ng" class="text-warning">contact@afrigen.com.ng</a> or use the in-app Feedback modal.</p>
+                </div>
+            </section>
+        </main>
+    </div>
 </div>
+
+<script>
+// Active link scroll spy
+document.addEventListener('DOMContentLoaded', () => {
+    const navLinks = document.querySelectorAll('.docs-nav-link');
+    const sections = Array.from(navLinks).map(link => document.querySelector(link.getAttribute('href')));
+
+    window.addEventListener('scroll', () => {
+        let currentSection = sections[0];
+        const scrollPosition = window.scrollY + 140;
+
+        sections.forEach(section => {
+            if (section && section.offsetTop <= scrollPosition) {
+                currentSection = section;
+            }
+        });
+
+        if (currentSection) {
+            navLinks.forEach(link => {
+                link.classList.remove('active');
+                if (link.getAttribute('href') === '#' + currentSection.id) {
+                    link.classList.add('active');
+                }
+            });
+        }
+    });
+});
+</script>
 {% endblock %}
