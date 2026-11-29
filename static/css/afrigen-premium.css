@@ -257,3 +257,71 @@ a { text-underline-offset:3px; }
   .af-page-public .feature-card,.af-page-public .pricing-card { transition:none!important; }
   .admin-tab-pane { animation:none!important; }
 }
+
+
+/* ── Provider health command centre: clearer operational hierarchy ── */
+#providers { min-width:0; }
+#providers .provider-hero-card {
+  position:relative; overflow:hidden; padding:clamp(18px,2.2vw,28px)!important;
+  margin-bottom:22px; background:
+    radial-gradient(circle at 92% 0%,rgba(245,184,46,.12),transparent 28%),
+    linear-gradient(145deg,#142943 0%,#0b192b 68%,#091525 100%)!important;
+}
+#providers .provider-hero-card h5 { font-size:clamp(18px,1.7vw,22px)!important; }
+#providers .provider-routing-step {
+  display:flex; flex-direction:column; min-height:142px;
+  padding:18px!important; border-radius:14px!important;
+  background:rgba(5,15,27,.42)!important; border:1px solid #314967!important;
+}
+#providers .provider-routing-step strong { font-size:15px!important; margin-top:4px; }
+#providers .provider-routing-step p { margin-top:8px!important; line-height:1.65!important; }
+#providers > .row.g-4 { align-items:stretch; }
+#providers > .row.g-4 > [class*="col-"] { min-width:0; }
+#providers .provider-card {
+  position:relative; display:flex; flex-direction:column; gap:4px;
+  padding:20px!important; margin-bottom:16px!important; min-width:0;
+  border-left-width:3px!important; border-radius:16px!important;
+  background:linear-gradient(150deg,#13263d 0%,#0a1728 100%)!important;
+}
+#providers .provider-card-header {
+  display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start;
+  gap:12px; padding-bottom:16px!important; margin-bottom:10px!important;
+}
+#providers .provider-card-header > .d-flex { min-width:0; }
+#providers .provider-title { font-size:16px!important; margin-bottom:5px; }
+#providers .provider-purpose-pill { display:inline-flex; white-space:normal; line-height:1.4; }
+#providers .provider-status-badge { flex:0 0 auto; padding:7px 10px!important; font-size:10px!important; }
+#providers .provider-detail-box {
+  min-height:62px; padding:13px 14px!important; color:#c1cede!important;
+  line-height:1.6; overflow-wrap:anywhere; font-size:13px;
+}
+#providers .provider-stat-row { gap:14px; align-items:flex-start; }
+#providers .provider-stat-label { display:flex; gap:5px; align-items:center; }
+#providers .provider-stat-value { text-align:right; overflow-wrap:anywhere; }
+#providers .account-chip { max-width:100%; flex-wrap:wrap; line-height:1.5; }
+#providers .admin-chart-container { min-width:0; }
+#providers .admin-chart-container .p-3.rounded {
+  background:rgba(5,15,27,.55)!important; border-color:#2b405b!important;
+}
+#providers .table-responsive { max-width:100%; }
+#providers .admin-table { min-width:720px; }
+#providers .admin-table td { vertical-align:middle; }
+#providers #check-provider-status { min-height:42px; }
+#providers #check-provider-status:disabled { opacity:.7; cursor:wait; }
+@media(min-width:1200px) {
+  #providers > .row.g-4 > .col-md-6:first-child { flex:0 0 58.333333%; max-width:58.333333%; }
+  #providers > .row.g-4 > .col-md-6:last-child { flex:0 0 41.666667%; max-width:41.666667%; }
+  #providers > .row.g-4 > .col-md-6:first-child { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-content:start; }
+  #providers > .row.g-4 > .col-md-6:first-child .provider-card { margin:0!important; }
+  #providers > .row.g-4 > .col-md-6:first-child .provider-card:first-child { grid-column:1 / -1; }
+}
+@media(max-width:767px) {
+  #providers .provider-hero-card { padding:16px!important; }
+  #providers .provider-routing-step { min-height:0; }
+  #providers .provider-card { padding:16px!important; }
+  #providers .provider-card-header { gap:10px; }
+  #providers .provider-stat-row { flex-direction:column; gap:4px; }
+  #providers .provider-stat-value { text-align:left; }
+  #providers .admin-chart-container { padding:16px!important; }
+  #providers #check-provider-status { width:100%; justify-content:center; }
+}
