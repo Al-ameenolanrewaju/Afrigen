@@ -32,6 +32,7 @@ from services.credits import (
 )
 from services.audio import generate_voiceover, generate_video_script
 import os
+import requests
 import secrets
 import threading
 import time
@@ -3732,19 +3733,230 @@ def admin_youtube_automation():
     youtube_account = ConnectedAccount.query.filter_by(user_id=current_user.id, provider="youtube").first()
     topics = get_available_topics()
     
-    recent_shorts = (
-        SocialPost.query.filter_by(user_id=current_user.id, platform="youtube")
+    pending_shorts = (
+        SocialPost.query.filter(
+            SocialPost.user_id == current_user.id,
+            SocialPost.platform == "youtube",
+            SocialPost.status.in_(("ready", "publishing")),
+        )
         .order_by(SocialPost.created_at.desc())
         .limit(20)
         .all()
     )
-    
+    published_shorts = (
+        SocialPost.query.filter_by(user_id=current_user.id, platform="youtube", status="published")
+        .order_by(SocialPost.published_at.desc(), SocialPost.created_at.desc())
+        .limit(20)
+        .all()
+    )
+
     return render_template(
         'main/admin_youtube_automation.html',
         youtube_account=youtube_account,
         topics=topics,
-        recent_shorts=recent_shorts,
+        pending_shorts=pending_shorts,
+        published_shorts=published_shorts,
     )
+
+
+@main.route('/admin/youtube-automation/preview/<int:post_id>', methods=['GET'])
+@admin_required
+def admin_youtube_automation_preview(post_id):
+    """Stream a pending preview from persistent Supabase Storage (or legacy local path)."""
+    import os
+    from io import BytesIO
+    import requests
+    from flask import send_file
+    from models import SocialPost
+
+    post = SocialPost.query.filter_by(
+        id=post_id, user_id=current_user.id, platform="youtube"
+    ).filter(SocialPost.status.in_(("ready", "publishing"))).first_or_404()
+    preview_location = post.media_url
+    if not preview_location:
+        flash("This preview is no longer available. Generate a new preview.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    if preview_location.startswith(("https://", "http://")):
+        try:
+            response = requests.get(preview_location, stream=True, timeout=(10, 120))
+            response.raise_for_status()
+        except requests.RequestException:
+            logger.exception("Could not retrieve persistent YouTube preview %s", post.id)
+            flash("The stored preview could not be retrieved. Check storage connectivity before regenerating.", "warning")
+            return redirect(url_for("main.admin_youtube_automation"))
+
+        from flask import Response
+        def stream_preview():
+            try:
+                for chunk in response.iter_content(chunk_size=64 * 1024):
+                    if chunk:
+                        yield chunk
+            finally:
+                response.close()
+        return Response(
+            stream_preview(),
+            mimetype="video/mp4",
+            headers={"Content-Disposition": f'inline; filename="youtube-short-{post.id}.mp4"'},
+        )
+
+    if not os.path.isfile(preview_location):
+        flash("This legacy preview file is no longer available. Generate a new preview.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+    return send_file(
+        preview_location, mimetype="video/mp4", as_attachment=False,
+        download_name=f"youtube-short-{post.id}.mp4", conditional=True,
+    )
+
+
+@main.route('/admin/youtube-automation/publish/<int:post_id>', methods=['POST'])
+@admin_required
+def admin_youtube_automation_publish_preview(post_id):
+    """Publish a persistent preview once; ambiguous attempts are locked against duplicates."""
+    import os
+    import tempfile
+    from datetime import datetime, timezone
+    import requests
+    from models import SocialPost, db
+    from services.youtube_automation import upload_short_to_youtube, dispatch_youtube_automation_alert
+
+    post = SocialPost.query.filter_by(
+        id=post_id, user_id=current_user.id, platform="youtube"
+    ).first_or_404()
+    if post.status == "publishing":
+        flash(
+            "A previous upload attempt may already have reached YouTube. This item is locked to prevent a duplicate. Check your YouTube Studio before taking further action.",
+            "warning",
+        )
+        return redirect(url_for("main.admin_youtube_automation"))
+    if post.status != "ready":
+        flash("This preview is not awaiting publication.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    preview_location = post.media_url
+    if not preview_location:
+        flash("This preview has no stored video. Generate a fresh preview.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    temp_path = None
+    try:
+        if preview_location.startswith(("https://", "http://")):
+            response = requests.get(preview_location, stream=True, timeout=(10, 180))
+            response.raise_for_status()
+            fd, temp_path = tempfile.mkstemp(suffix=".mp4")
+            try:
+                with os.fdopen(fd, "wb") as video_file:
+                    for chunk in response.iter_content(chunk_size=1024 * 1024):
+                        if chunk:
+                            video_file.write(chunk)
+            finally:
+                response.close()
+            preview_path = temp_path
+        else:
+            preview_path = preview_location
+            if not os.path.isfile(preview_path):
+                flash("This legacy preview file has expired. Generate a new preview.", "warning")
+                return redirect(url_for("main.admin_youtube_automation"))
+
+        privacy_status = request.form.get("privacy_status", "public")
+        if privacy_status not in ("public", "unlisted", "private"):
+            privacy_status = "public"
+
+        # Commit the lock before making the external, non-idempotent YouTube call.
+        # If the process or DB fails after YouTube accepts the upload, a retry must
+        # never silently upload the same preview a second time.
+        post.status = "publishing"
+        post.attempt_count = (post.attempt_count or 0) + 1
+        post.last_attempt_at = datetime.now(timezone.utc)
+        post.idempotency_key = post.idempotency_key or f"youtube:preview:{post.id}"
+        db.session.commit()
+
+        result = upload_short_to_youtube(
+            admin_user_id=current_user.id,
+            video_path=preview_path,
+            title=post.title or post.caption or "Afrigen YouTube Short",
+            description="Created with Afrigen AI. Discover Afrigen at https://afrigen.com.ng.",
+            privacy_status=privacy_status,
+        )
+        if not result.get("ok") or not result.get("video_id"):
+            # Even network failures can be ambiguous: YouTube may have accepted
+            # the resumable upload before the connection was lost. Keep the lock.
+            post.error_details = (result.get("error") or "YouTube did not return a video ID.")[:2000]
+            db.session.commit()
+            flash(
+                "YouTube did not confirm the upload. The preview is locked to prevent duplicates; check YouTube Studio before retrying.",
+                "warning",
+            )
+            return redirect(url_for("main.admin_youtube_automation"))
+
+        post.status = "published"
+        post.remote_post_id = result["video_id"]
+        post.published_url = result.get("shorts_url") or result.get("url")
+        post.published_at = datetime.now(timezone.utc)
+        post.media_url = None
+        post.error_details = None
+        db.session.commit()
+
+        try:
+            dispatch_youtube_automation_alert(current_user.id, True, {
+                "title": post.title or post.caption,
+                "topic": "Admin-reviewed preview",
+                "uploaded": True,
+                "shorts_url": post.published_url,
+            })
+        except Exception:
+            logger.exception("YouTube publish notification failed after preview upload")
+
+        flash("Your reviewed Short is now published to YouTube: " + (post.published_url or ""), "success")
+        return redirect(url_for("main.admin_youtube_automation"))
+    except SQLAlchemyError:
+        db.session.rollback()
+        logger.exception("YouTube preview publish state could not be saved")
+        flash(
+            "Afrigen could not save the publishing state. No new upload was attempted if the initial lock could not be committed. Refresh and inspect the item before retrying.",
+            "danger",
+        )
+        return redirect(url_for("main.admin_youtube_automation"))
+    except requests.RequestException:
+        db.session.rollback()
+        logger.exception("Persistent YouTube preview download failed")
+        flash("Afrigen could not download the stored preview. No YouTube upload was attempted.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except OSError:
+                logger.warning("Could not remove temporary YouTube preview file %s", temp_path)
+
+
+@main.route('/admin/youtube-automation/reconcile/<int:post_id>', methods=['POST'])
+@admin_required
+def admin_youtube_automation_reconcile(post_id):
+    """Record an upload that an admin independently confirmed in YouTube Studio."""
+    import re
+    from datetime import datetime, timezone
+    from models import SocialPost, db
+
+    post = SocialPost.query.filter_by(
+        id=post_id, user_id=current_user.id, platform="youtube", status="publishing"
+    ).first_or_404()
+    video_id = (request.form.get("video_id") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,}", video_id):
+        flash("Enter a valid YouTube video ID from YouTube Studio.", "danger")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    # The admin must verify the video exists on the connected channel before
+    # submitting this form. This path never calls the YouTube upload endpoint.
+    post.status = "published"
+    post.remote_post_id = video_id
+    post.published_url = f"https://www.youtube.com/shorts/{video_id}"
+    post.published_at = datetime.now(timezone.utc)
+    post.media_url = None
+    post.error_details = None
+    db.session.commit()
+    flash("The confirmed YouTube upload has been reconciled into the published archive.", "success")
+    return redirect(url_for("main.admin_youtube_automation"))
 
 
 @main.route('/admin/youtube-automation/run', methods=['POST'])
@@ -3783,6 +3995,22 @@ def admin_youtube_automation_run():
             ).hexdigest()
 
             try:
+                preview_media_url = None
+                if not upload_now:
+                    local_preview_path = result.get("local_video_path")
+                    if not local_preview_path or not os.path.isfile(local_preview_path):
+                        raise RuntimeError("Rendered preview file is missing.")
+                    from services.media_storage import upload_media_bytes_to_supabase
+                    with open(local_preview_path, "rb") as preview_file:
+                        preview_media_url = upload_media_bytes_to_supabase(
+                            preview_file, content_type="video/mp4", extension="mp4"
+                        )
+                    # The Supabase object is durable across Render restarts/redeploys.
+                    try:
+                        os.remove(local_preview_path)
+                    except OSError:
+                        logger.warning("Could not remove local preview after persistent upload")
+
                 post = SocialPost.query.filter_by(idempotency_key=idempotency_key).first()
                 if post is None:
                     post = SocialPost(
@@ -3791,6 +4019,7 @@ def admin_youtube_automation_run():
                         title=result.get("title"),
                         caption=result.get("title"),
                         status="published" if upload_now else "ready",
+                        media_url=preview_media_url,
                         published_url=published_url,
                         remote_post_id=result.get("video_id"),
                         published_at=datetime.now(timezone.utc) if upload_now else None,

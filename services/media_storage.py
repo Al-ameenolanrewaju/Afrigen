@@ -9,8 +9,8 @@ import requests
 logger = logging.getLogger(__name__)
 
 
-def upload_media_bytes_to_supabase(data: bytes, content_type="image/png", extension="png") -> str:
-    """Upload bytes to a public Supabase Storage bucket and return its public URL.
+def upload_media_bytes_to_supabase(data, content_type="image/png", extension="png") -> str:
+    """Upload bytes or a binary file stream to a public Supabase Storage bucket.
 
     Requires a server-only service-role key. Never expose that key to browsers.
     The target bucket must already exist and be configured as public.

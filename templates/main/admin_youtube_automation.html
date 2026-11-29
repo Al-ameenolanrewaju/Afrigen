@@ -364,63 +364,81 @@
         </form>
     </div>
 
-    <!-- Recent Published Shorts History -->
+    <!-- Pending review and confirmed YouTube publications -->
     <div class="yt-card">
         <div class="d-flex justify-content-between align-items-center mb-3">
             <h5 class="mb-0" style="color: #F8FAFC; font-weight: 700; font-size: 16px;">
-                <i class="fa-solid fa-clock-rotate-left text-warning me-2"></i>Published Automated Shorts Archive
+                <i class="fa-solid fa-hourglass-half text-warning me-2"></i>Pending Review
             </h5>
-            <span class="badge bg-dark text-muted">{{ recent_shorts|length }} Logged</span>
+            <span class="badge bg-dark text-muted">{{ pending_shorts|length }} Awaiting Review</span>
         </div>
-
+        <p class="small text-muted mb-3">These videos have been rendered but have not been uploaded to YouTube. Preview MP4s are stored in Supabase Storage and remain available across server restarts and redeploys.</p>
         <div class="table-responsive">
             <table class="admin-table" style="font-size: 13px;">
-                <thead>
-                    <tr>
-                        <th>Video Title</th>
-                        <th>Format</th>
-                        <th>Status</th>
-                        <th>Created</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
+                <thead><tr><th>Video Title</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
                 <tbody>
-                    {% for short in recent_shorts %}
+                    {% for short in pending_shorts %}
                     <tr>
-                        <td style="color: #F8FAFC; font-weight: 600; max-width: 380px;">
-                            <i class="fa-brands fa-youtube text-danger me-2"></i>{{ short.title or short.caption }}
-                        </td>
-                        <td><span class="badge bg-dark text-info">YouTube Short (9:16)</span></td>
-                        <td>
-                            {% if short.status == 'published' %}
-                            <span class="badge bg-success text-white">Published Live</span>
+                        <td style="color: #F8FAFC; font-weight: 600; max-width: 380px;">{{ short.title or short.caption }}</td>
+                        <td>{% if short.status == 'publishing' %}<span class="badge bg-secondary text-white">Upload Needs Checking</span>{% else %}<span class="badge bg-warning text-dark">Ready for Review</span>{% endif %}</td>
+                        <td style="color: #94A3B8;">{{ short.created_at.strftime('%b %d, %Y • %H:%M') if short.created_at else '—' }}</td>
+                        <td class="d-flex flex-wrap gap-2">
+                            <a href="{{ url_for('main.admin_youtube_automation_preview', post_id=short.id) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-info">Preview</a>
+                            {% if short.status == 'publishing' %}
+                            <form method="POST" action="{{ url_for('main.admin_youtube_automation_reconcile', post_id=short.id) }}" class="d-flex flex-wrap gap-1" onsubmit="return confirm('Only continue after confirming this video exists on your connected YouTube channel.');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="text" name="video_id" class="form-control form-control-sm" placeholder="Confirmed YouTube video ID" required pattern="[A-Za-z0-9_-]{6,}" aria-label="Confirmed YouTube video ID" style="max-width: 190px;">
+                                <button type="submit" class="btn btn-sm btn-outline-success">Reconcile</button>
+                            </form>
                             {% else %}
-                            <span class="badge bg-secondary text-white">{{ short.status|title }}</span>
-                            {% endif %}
-                        </td>
-                        <td style="color: #94A3B8;">{{ short.created_at.strftime('%b %d, %Y &bull; %H:%M') if short.created_at else '—' }}</td>
-                        <td>
-                            {% if short.published_url %}
-                            <a href="{{ short.published_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-danger py-1 px-2" style="font-size: 11px;">
-                                <i class="fa-solid fa-play me-1"></i> Watch on YouTube &rarr;
-                            </a>
-                            {% else %}
-                            <span class="text-muted small">No URL</span>
+                            <form method="POST" action="{{ url_for('main.admin_youtube_automation_publish_preview', post_id=short.id) }}" onsubmit="return confirm('Publish this reviewed Short to YouTube?');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="privacy_status" value="public">
+                                <button type="submit" class="btn btn-sm btn-danger">Publish to YouTube</button>
+                            </form>
                             {% endif %}
                         </td>
                     </tr>
                     {% else %}
-                    <tr>
-                        <td colspan="5" class="text-center text-muted py-4">
-                            No automated YouTube Shorts generated yet. Click "Produce &amp; Launch YouTube Short" above to create your first video!
-                        </td>
-                    </tr>
+                    <tr><td colspan="4" class="text-center text-muted py-4">No Shorts are waiting for review.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
     </div>
-</div>
+
+    <div class="yt-card">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h5 class="mb-0" style="color: #F8FAFC; font-weight: 700; font-size: 16px;">
+                <i class="fa-brands fa-youtube text-danger me-2"></i>Published YouTube Shorts
+            </h5>
+            <span class="badge bg-dark text-muted">{{ published_shorts|length }} Published</span>
+        </div>
+        <div class="table-responsive">
+            <table class="admin-table" style="font-size: 13px;">
+                <thead><tr><th>Video Title</th><th>Status</th><th>Published</th><th>Watch</th></tr></thead>
+                <tbody>
+                    {% for short in published_shorts %}
+                    <tr>
+                        <td style="color: #F8FAFC; font-weight: 600; max-width: 380px;">{{ short.title or short.caption }}</td>
+                        <td><span class="badge bg-success text-white">Published</span></td>
+                        <td style="color: #94A3B8;">{{ short.published_at.strftime('%b %d, %Y • %H:%M') if short.published_at else (short.created_at.strftime('%b %d, %Y • %H:%M') if short.created_at else '—') }}</td>
+                        <td>
+                            {% if short.published_url %}
+                            <a href="{{ short.published_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-danger">Watch on YouTube</a>
+                            {% else %}
+                            <span class="text-muted small">YouTube URL not recorded</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" class="text-center text-muted py-4">No Shorts have been confirmed as published yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
 
 <script>
 document.getElementById('ytProduceForm')?.addEventListener('submit', function() {
