@@ -400,12 +400,12 @@
                             {% if short.media_url %}
                             <form method="POST" action="{{ url_for('main.admin_youtube_automation_publish_facebook_reel', post_id=short.id) }}" onsubmit="return confirm('Publish this reviewed video as a Reel on the configured Facebook Page?');">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" class="btn btn-sm btn-primary">Publish Facebook Reel</button>
+                                <button type="submit" class="btn btn-sm btn-primary" {% set delivery = distribution_by_source.get(short.id, {}) %}{% if delivery.get('facebook') and delivery.get('facebook').status in ('published','publishing') %}disabled{% endif %}>{% if delivery.get('facebook') and delivery.get('facebook').status == 'published' %}Facebook Published{% else %}Publish Facebook Reel{% endif %}</button>
                             </form>
                             {% if short.media_url %}
                             <form method="POST" action="{{ url_for('main.admin_youtube_automation_upload_tiktok', post_id=short.id) }}" onsubmit="return confirm('Send this reviewed video to your connected TikTok inbox? You will finish editing and publishing inside TikTok.');">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" class="btn btn-sm btn-dark"><i class="fa-brands fa-tiktok me-1"></i> Send to TikTok</button>
+                                <button type="submit" class="btn btn-sm btn-dark" {% set delivery = distribution_by_source.get(short.id, {}) %}{% if delivery.get('tiktok') and delivery.get('tiktok').status in ('uploaded_to_inbox','published','processing','uploading') %}disabled{% endif %}>{% if delivery.get('tiktok') and delivery.get('tiktok').status in ('uploaded_to_inbox','published') %}<i class="fa-brands fa-tiktok me-1"></i> Sent to TikTok{% elif delivery.get('tiktok') and delivery.get('tiktok').status == 'processing' %}TikTok Processing{% else %}<i class="fa-brands fa-tiktok me-1"></i> Send to TikTok{% endif %}</button>
                             </form>
                             {% endif %}
                             {% endif %}
@@ -436,7 +436,14 @@
                     {% for short in published_shorts %}
                     <tr>
                         <td style="color: #F8FAFC; font-weight: 600; max-width: 380px;">{{ short.title or short.caption }}</td>
-                        <td><span class="badge bg-success text-white">Published</span></td>
+                        <td>
+                            <span class="badge bg-success">YouTube: Published</span>
+                            {% set delivery = distribution_by_source.get(short.id, {}) %}
+                            {% set fb = delivery.get('facebook') %}
+                            {% set tt = delivery.get('tiktok') %}
+                            <div class="small mt-1">Facebook: {% if fb and fb.status == 'published' %}<span class="text-success">Published</span>{% elif fb and fb.status == 'failed' %}<span class="text-danger">Failed</span>{% elif fb and fb.status == 'publishing' %}<span class="text-warning">Publishing</span>{% else %}<span class="text-muted">Not sent</span>{% endif %}</div>
+                            <div class="small">TikTok: {% if tt and tt.status in ('uploaded_to_inbox','published') %}<span class="text-success">Sent to inbox</span>{% elif tt and tt.status == 'failed' %}<span class="text-danger">Failed</span>{% elif tt and tt.status in ('processing','uploading') %}<span class="text-warning">{{ tt.status|title }}</span>{% else %}<span class="text-muted">Not sent</span>{% endif %}</div>
+                        </td>
                         <td style="color: #94A3B8;">{{ short.published_at.strftime('%b %d, %Y • %H:%M') if short.published_at else (short.created_at.strftime('%b %d, %Y • %H:%M') if short.created_at else '—') }}</td>
                         <td>
                             {% if short.published_url %}
@@ -447,12 +454,12 @@
                             {% if short.media_url %}
                             <form method="POST" action="{{ url_for('main.admin_youtube_automation_publish_facebook_reel', post_id=short.id) }}" class="mt-1" onsubmit="return confirm('Publish this video as a Reel on the configured Facebook Page?');">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" class="btn btn-sm btn-primary">Publish Facebook Reel</button>
+                                <button type="submit" class="btn btn-sm btn-primary" {% set delivery = distribution_by_source.get(short.id, {}) %}{% if delivery.get('facebook') and delivery.get('facebook').status in ('published','publishing') %}disabled{% endif %}>{% if delivery.get('facebook') and delivery.get('facebook').status == 'published' %}Facebook Published{% else %}Publish Facebook Reel{% endif %}</button>
                             </form>
                             {% if short.media_url %}
                             <form method="POST" action="{{ url_for('main.admin_youtube_automation_upload_tiktok', post_id=short.id) }}" onsubmit="return confirm('Send this reviewed video to your connected TikTok inbox? You will finish editing and publishing inside TikTok.');">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" class="btn btn-sm btn-dark"><i class="fa-brands fa-tiktok me-1"></i> Send to TikTok</button>
+                                <button type="submit" class="btn btn-sm btn-dark" {% set delivery = distribution_by_source.get(short.id, {}) %}{% if delivery.get('tiktok') and delivery.get('tiktok').status in ('uploaded_to_inbox','published','processing','uploading') %}disabled{% endif %}>{% if delivery.get('tiktok') and delivery.get('tiktok').status in ('uploaded_to_inbox','published') %}<i class="fa-brands fa-tiktok me-1"></i> Sent to TikTok{% elif delivery.get('tiktok') and delivery.get('tiktok').status == 'processing' %}TikTok Processing{% else %}<i class="fa-brands fa-tiktok me-1"></i> Send to TikTok{% endif %}</button>
                             </form>
                             {% endif %}
                             {% endif %}
