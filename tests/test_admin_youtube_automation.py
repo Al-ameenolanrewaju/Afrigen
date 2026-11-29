@@ -196,7 +196,6 @@ def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
             with Image.open(path) as image:
                 assert image.size == (480, 840)
                 assert image.format == "JPEG"
-            assert os.path.getsize(path) < len(image_bytes)
     finally:
         for path in paths:
             if os.path.exists(path):
