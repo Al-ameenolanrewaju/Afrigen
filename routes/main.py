@@ -32,6 +32,7 @@ from services.credits import (
 )
 from services.audio import generate_voiceover, generate_video_script
 import os
+import requests
 import secrets
 import threading
 import time
@@ -3769,8 +3770,8 @@ def admin_youtube_automation_preview(post_id):
     from models import SocialPost
 
     post = SocialPost.query.filter_by(
-        id=post_id, user_id=current_user.id, platform="youtube", status="ready"
-    ).first_or_404()
+        id=post_id, user_id=current_user.id, platform="youtube"
+    ).filter(SocialPost.status.in_(("ready", "publishing"))).first_or_404()
     preview_location = post.media_url
     if not preview_location:
         flash("This preview is no longer available. Generate a new preview.", "warning")
