@@ -307,7 +307,7 @@
             <i class="fa-solid fa-clapperboard text-warning me-2"></i>Produce &amp; Publish Automated YouTube Short
         </h4>
         <p style="color: #94A3B8; font-size: 13px; margin-bottom: 1.5rem;">
-            Select a viral narrative theme engineered to highlight Afrigen's creative capabilities. The engine will synthesize script, images, speech, motion, and publish directly to YouTube.
+            Select a viral narrative theme engineered to highlight Afrigen's creative capabilities. The engine will synthesize script, images, speech, and motion, then save a preview for your approval before publishing.
         </p>
 
         <form method="POST" action="{{ url_for('main.admin_youtube_automation_run') }}" id="ytProduceForm">
@@ -346,8 +346,8 @@
                         Action
                     </label>
                     <select name="action" class="form-select bg-dark text-white border-secondary" style="border-radius: 8px; padding: 10px 14px;">
-                        <option value="upload" selected>Produce &amp; Upload to Channel</option>
-                        <option value="preview">Render Preview Video Only</option>
+                        <option value="preview" selected>Render Preview for Review</option>
+                        <option value="upload">Produce &amp; Upload to YouTube Immediately</option>
                     </select>
                 </div>
             </div>
@@ -355,7 +355,7 @@
             <div class="d-flex align-items-center gap-3">
                 <button type="submit" class="btn-youtube-launch" id="btnLaunchYT" {% if not youtube_account %}disabled title="Connect YouTube first"{% endif %}>
                     <i class="fa-brands fa-youtube"></i>
-                    <span>Produce &amp; Launch YouTube Short ($0 Cost)</span>
+                    <span>Produce Short for Review ($0 Cost)</span>
                 </button>
                 <div id="ytSpinner" style="display: none; color: #F5A623; font-size: 13px;">
                     <i class="fa-solid fa-spinner fa-spin me-2"></i> Synthesizing speech, generating scenes, and mastering video... (takes ~30-45s)
