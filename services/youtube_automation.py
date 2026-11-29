@@ -4,7 +4,7 @@ Fully autonomous video creation and publishing pipeline:
 1. Script & Narrative Generation (Viral African stories & Afrigen awareness)
 2. Free Photorealistic Scene Visuals (Cloudflare Workers AI FLUX.1 with 3-Account Failover)
 3. Free High-Fidelity Voiceover (Microsoft Edge TTS Neural Voices)
-4. Local Video Assembly & Motion (imageio-ffmpeg with Ken Burns zoom & branding banner)
+4. Local Low-Memory Video Assembly (480x854, 15 FPS, one encode per scene)
 5. Automated YouTube Data API v3 Upload (Zero API cost)
 """
 
@@ -16,10 +16,12 @@ import asyncio
 import subprocess
 import requests
 import logging
+import threading
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
+_YOUTUBE_AUTOMATION_LOCK = threading.Lock()
 
 # ---------------------------------------------------------------------------
 # Viral Story Catalog Designed for Afrigen Brand Awareness
@@ -221,32 +223,52 @@ def generate_short_voiceover(script: str, voice: str = "en-NG-AbeoNeural") -> st
 # Zero-Cost Visual Generation (Cloudflare Workers AI FLUX.1 Schnell)
 # ---------------------------------------------------------------------------
 def generate_short_scenes(visual_prompts: List[str]) -> List[str]:
-    """Generate vertical 9:16 images for each scene using Cloudflare Workers AI with 3-account fallback."""
+    """Generate and immediately downscale vertical scenes to bound memory and disk use."""
+    from io import BytesIO
+    from PIL import Image
+    import gc
     from services.cloudflare_ai import generate_cloudflare_image
-    scene_image_paths = []
 
+    scene_image_paths = []
     for idx, prompt in enumerate(visual_prompts):
+        image_bytes = None
         try:
-            result = generate_cloudflare_image(
-                prompt=prompt,
-                aspect_ratio="9:16",
-            )
+            result = generate_cloudflare_image(prompt=prompt, aspect_ratio="9:16")
             image_bytes = result.get("image_bytes")
             if not image_bytes and result.get("image_url"):
                 resp = requests.get(result["image_url"], timeout=30)
                 if resp.ok:
                     image_bytes = resp.content
+                resp.close()
 
-            if image_bytes:
-                fd, img_path = tempfile.mkstemp(suffix=f"_scene_{idx}.jpg")
-                os.close(fd)
-                with open(img_path, "wb") as f:
-                    f.write(image_bytes)
+            if not image_bytes:
+                logger.warning(
+                    "[YouTube Automation] Scene %s returned no image bytes: %s",
+                    idx, result.get("error")
+                )
+                continue
+
+            fd, img_path = tempfile.mkstemp(suffix=f"_scene_{idx}.jpg")
+            os.close(fd)
+            try:
+                # Decode one image at a time and discard the full-resolution source.
+                with Image.open(BytesIO(image_bytes)) as source:
+                    source.thumbnail((480, 854), Image.Resampling.LANCZOS)
+                    frame = source.convert("RGB")
+                    frame.save(img_path, format="JPEG", quality=82, optimize=True)
+                    frame.close()
+                if os.path.getsize(img_path) == 0:
+                    raise RuntimeError("Downscaled scene image is empty.")
                 scene_image_paths.append(img_path)
-            else:
-                print(f"[YouTube Automation] Scene {idx} failed to return bytes: {result.get('error')}")
-        except Exception as exc:
-            print(f"[YouTube Automation] Error generating scene {idx}: {exc}")
+            except Exception:
+                if os.path.exists(img_path):
+                    os.remove(img_path)
+                raise
+        except Exception:
+            logger.exception("[YouTube Automation] Error generating/downscaling scene %s", idx)
+        finally:
+            image_bytes = None
+            gc.collect()
 
     if not scene_image_paths:
         raise RuntimeError("Could not generate any scene images from Cloudflare Workers AI.")
@@ -273,21 +295,22 @@ def get_audio_duration(audio_path: str, ffmpeg_exe: str) -> float:
 
 
 def render_short_video(scene_paths: List[str], audio_path: str) -> str:
-    """Render a vertical Short with bounded FFmpeg threads and 720p output."""
+    """Render a low-memory 480x854/15fps Short; encode each scene once, then stream-copy concat."""
     import imageio_ffmpeg
 
+    if not scene_paths:
+        raise ValueError("At least one scene image is required to render a Short.")
+
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-    total_duration = get_audio_duration(audio_path, ffmpeg_exe)
-    num_scenes = max(1, len(scene_paths))
-    scene_duration = total_duration / num_scenes
+    total_duration = max(1.0, get_audio_duration(audio_path, ffmpeg_exe))
+    scene_duration = total_duration / len(scene_paths)
 
     fd_out, output_mp4 = tempfile.mkstemp(suffix="_youtube_short.mp4")
     os.close(fd_out)
     temp_clips = []
     list_path = None
-
-    # Keep FFmpeg's per-process memory bounded on small Render instances.
-    ffmpeg_limits = ["-threads", "1", "-filter_threads", "1"]
+    completed = False
+    ffmpeg_limits = ["-threads", "1", "-filter_threads", "1", "-filter_complex_threads", "1"]
 
     try:
         for idx, img_path in enumerate(scene_paths):
@@ -295,30 +318,47 @@ def render_short_video(scene_paths: List[str], audio_path: str) -> str:
             os.close(fd_clip)
             temp_clips.append(clip_path)
 
-            fps = 24
-            total_frames = max(1, int(scene_duration * fps))
+            fps = 15
             zoom_filter = (
-                "scale=800:1422:force_original_aspect_ratio=increase,"
-                "crop=800:1422,"
-                f"zoompan=z='min(zoom+0.0012,1.15)':d={total_frames}:"
+                "scale=500:888:force_original_aspect_ratio=increase,"
+                "crop=500:888,"
+                "zoompan=z='min(zoom+0.0008,1.12)':d=1:"
                 "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-                f"s=720x1280:fps={fps}"
+                f"s=480x854:fps={fps},"
+                "drawbox=y=ih-54:color=black@0.68:width=iw:height=40:t=fill,"
+                "drawtext=text='Created with Afrigen AI  |  afrigen.com.ng':"
+                "fontcolor=white:fontsize=14:x=(w-text_w)/2:y=h-39"
             )
 
-            cmd = [
+            base_cmd = [
                 ffmpeg_exe, "-y", "-loglevel", "error",
                 *ffmpeg_limits,
-                "-loop", "1", "-i", img_path,
+                "-loop", "1", "-framerate", str(fps), "-i", img_path,
                 "-t", str(scene_duration),
                 "-vf", zoom_filter,
-                "-c:v", "libx264",
-                "-preset", "ultrafast",
+                "-an",
+                "-c:v", "libx264", "-preset", "ultrafast",
+                "-threads", "1", "-r", str(fps),
                 "-pix_fmt", "yuv420p",
-                "-threads", "1",
-                "-r", str(fps),
+                "-g", str(fps * 2),
+                "-video_track_timescale", "90000",
                 clip_path,
             ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            proc = subprocess.run(base_cmd, capture_output=True, text=True, timeout=180)
+
+            if proc.returncode != 0:
+                # Some bundled FFmpeg builds lack drawtext; keep the visual rather than failing.
+                no_brand_cmd = list(base_cmd)
+                vf_index = no_brand_cmd.index("-vf") + 1
+                no_brand_cmd[vf_index] = (
+                    "scale=500:888:force_original_aspect_ratio=increase,"
+                    "crop=500:888,"
+                    "zoompan=z='min(zoom+0.0008,1.12)':d=1:"
+                    "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                    f"s=480x854:fps={fps}"
+                )
+                proc = subprocess.run(no_brand_cmd, capture_output=True, text=True, timeout=180)
+
             if proc.returncode != 0 or not os.path.exists(clip_path) or os.path.getsize(clip_path) == 0:
                 detail = (proc.stderr or "No FFmpeg output was produced.")[:500]
                 raise RuntimeError(f"FFmpeg failed to render scene {idx}: {detail}")
@@ -327,53 +367,38 @@ def render_short_video(scene_paths: List[str], audio_path: str) -> str:
         os.close(fd_list)
         with open(list_path, "w", encoding="utf-8") as f:
             for cp in temp_clips:
-                f.write(f"file '{cp.replace(os.sep, '/')}'\n")
+                safe_path = cp.replace(os.sep, "/").replace("'", "'\\''")
+                f.write(f"file '{safe_path}'\n")
 
-        branding_filter = (
-            "drawbox=y=ih-85:color=black@0.7:width=iw:height=55:t=fill,"
-            "drawtext=text='Created with Afrigen AI  |  afrigen.com.ng':"
-            "fontcolor=white:fontsize=22:x=(w-text_w)/2:y=h-65"
-        )
-
+        # Each scene is already encoded with identical dimensions, fps and codec.
+        # Stream-copy video during concat: no second full-frame decode/re-encode pass.
         final_cmd = [
             ffmpeg_exe, "-y", "-loglevel", "error",
             *ffmpeg_limits,
             "-f", "concat", "-safe", "0", "-i", list_path,
             "-i", audio_path,
-            "-vf", branding_filter,
-            "-c:v", "libx264", "-preset", "ultrafast",
-            "-threads", "1",
-            "-c:a", "aac", "-b:a", "128k",
-            "-shortest", "-pix_fmt", "yuv420p",
-            "-movflags", "+faststart",
+            "-map", "0:v:0", "-map", "1:a:0",
+            "-c:v", "copy",
+            "-c:a", "aac", "-b:a", "96k",
+            "-shortest", "-movflags", "+faststart",
             output_mp4,
         ]
-        final_proc = subprocess.run(final_cmd, capture_output=True, text=True, timeout=240)
-
+        final_proc = subprocess.run(final_cmd, capture_output=True, text=True, timeout=180)
         if final_proc.returncode != 0:
-            # Branding fonts are not guaranteed in the container; retry without text.
-            simple_cmd = [
-                ffmpeg_exe, "-y", "-loglevel", "error",
-                *ffmpeg_limits,
-                "-f", "concat", "-safe", "0", "-i", list_path,
-                "-i", audio_path,
-                "-c:v", "libx264", "-preset", "ultrafast",
-                "-threads", "1",
-                "-c:a", "aac", "-b:a", "128k",
-                "-shortest", "-pix_fmt", "yuv420p",
-                "-movflags", "+faststart",
-                output_mp4,
-            ]
-            fallback_proc = subprocess.run(simple_cmd, capture_output=True, text=True, timeout=240)
-            if fallback_proc.returncode != 0:
-                detail = (fallback_proc.stderr or final_proc.stderr or "Unknown FFmpeg error")[:500]
-                raise RuntimeError(f"Final YouTube Short encoding failed: {detail}")
+            detail = (final_proc.stderr or "Unknown FFmpeg muxing error")[:500]
+            raise RuntimeError(f"Final YouTube Short muxing failed: {detail}")
 
         if os.path.exists(output_mp4) and os.path.getsize(output_mp4) > 10000:
+            completed = True
             return output_mp4
         raise RuntimeError("Final rendered YouTube Short MP4 is empty or corrupted.")
 
     finally:
+        if not completed and os.path.exists(output_mp4):
+            try:
+                os.remove(output_mp4)
+            except OSError:
+                pass
         if list_path and os.path.exists(list_path):
             try:
                 os.remove(list_path)
@@ -497,6 +522,12 @@ def execute_youtube_automation_pipeline(
     upload_now: bool = True
 ) -> Dict[str, Any]:
     """Execute complete zero-cost YouTube Short generation & upload."""
+    # A single 512 MiB Render instance must never render two Shorts concurrently.
+    if not _YOUTUBE_AUTOMATION_LOCK.acquire(blocking=False):
+        return {
+            "ok": False,
+            "error": "A YouTube Short is already being generated. Wait for it to finish before starting another.",
+        }
     story = None
     if story_id:
         for s in VIRAL_AFRIGEN_STORIES:
@@ -562,6 +593,7 @@ def execute_youtube_automation_pipeline(
                     os.remove(fpath)
                 except OSError:
                     logger.warning("[YouTube Automation] Could not remove temporary file: %s", fpath)
+        _YOUTUBE_AUTOMATION_LOCK.release()
 
 
 def dispatch_youtube_automation_alert(admin_user_id: int, success: bool, details: dict):
