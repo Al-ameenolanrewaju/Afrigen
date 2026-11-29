@@ -169,3 +169,34 @@ def test_admin_run_youtube_automation_pipeline_failure():
                 assert "Cloudflare rate limit" in notif.message
                 assert notif.type == "warning"
 
+def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
+    """Scene generation must use the public Cloudflare image function signature."""
+    import os
+    from services.youtube_automation import generate_short_scenes
+
+    def fake_generate_image(prompt, aspect_ratio="1:1"):
+        return {
+            "success": True,
+            "image_url": f"https://images.example/{prompt}.png",
+        }
+
+    mock_response = MagicMock()
+    mock_response.ok = True
+    mock_response.content = b"test-image-bytes"
+
+    with patch("services.cloudflare_ai.generate_cloudflare_image", side_effect=fake_generate_image) as generate, \
+         patch("services.youtube_automation.requests.get", return_value=mock_response):
+        paths = generate_short_scenes(["scene-one", "scene-two"])
+
+    try:
+        assert len(paths) == 2
+        assert [call.kwargs for call in generate.call_args_list] == [
+            {"prompt": "scene-one", "aspect_ratio": "9:16"},
+            {"prompt": "scene-two", "aspect_ratio": "9:16"},
+        ]
+        assert all(os.path.getsize(path) > 0 for path in paths)
+    finally:
+        for path in paths:
+            if os.path.exists(path):
+                os.remove(path)
+
