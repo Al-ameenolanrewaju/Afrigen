@@ -365,7 +365,7 @@ def render_short_video(scene_paths: List[str], audio_path: str) -> str:
         with open(list_path, "w", encoding="utf-8") as f:
             for cp in temp_clips:
                 safe_path = cp.replace(os.sep, "/").replace("'", "'\\''")
-                f.write(f"file '{safe_path}'\\n")
+                f.write(f"file '{safe_path}'\n")
 
         # Each scene is already encoded with identical dimensions, fps and codec.
         # Stream-copy video during concat: no second full-frame decode/re-encode pass.
