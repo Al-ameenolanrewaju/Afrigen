@@ -45,14 +45,14 @@
                         </span>
                     </div>
 
-                    <h4 class="h5 mb-1 text-white">{{ p.title }}</h4>
-                    <p class="small text-secondary mb-3 flex-grow-1" style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
+                    <h4 class="h5 mb-1 text-white fw-bold">{{ p.title }}</h4>
+                    <p class="small mb-3 flex-grow-1" style="color: #CBD5E1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.5;">
                         {{ p.logline or 'No logline entered yet.' }}
                     </p>
 
-                    <div class="d-flex align-items-center justify-content-between pt-3 border-top" style="border-color: var(--af-border) !important;">
-                        <small class="text-muted"><i class="fa-solid fa-clock me-1"></i> {{ p.target_duration }}s</small>
-                        <a href="{{ url_for('movie_studio.project_workspace', project_id=p.id) }}" class="btn btn-sm btn-outline-gold">
+                    <div class="d-flex align-items-center justify-content-between pt-3 border-top" style="border-color: #222F43 !important;">
+                        <span style="color: #94A3B8; font-size: 13px;"><i class="fa-solid fa-clock me-1 text-warning"></i> {{ p.target_duration }}s</span>
+                        <a href="{{ url_for('movie_studio.project_workspace', project_id=p.id) }}" class="btn btn-sm btn-gold">
                             Open Studio &rarr;
                         </a>
                     </div>

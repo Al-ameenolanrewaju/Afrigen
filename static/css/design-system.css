@@ -45,11 +45,11 @@
     --af-blue-muted: rgba(59, 130, 246, 0.12);
 
     /* Typography Colors */
-    --af-ivory: #F5F1E8;
-    --af-white: #F5F1E8;
-    --af-text-primary: #F5F1E8;
-    --af-text-secondary: #CBD5E1;
-    --af-text-muted: #A0ABC0;
+    --af-ivory: #F8FAFC;
+    --af-white: #F8FAFC;
+    --af-text-primary: #F8FAFC;
+    --af-text-secondary: #E2E8F0;
+    --af-text-muted: #CBD5E1;
 
     /* Borders */
     --af-border: #354154;

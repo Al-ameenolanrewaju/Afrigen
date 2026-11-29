@@ -21,9 +21,9 @@
     --accent-glow:   rgba(245, 166, 35, 0.35);
 
     /* Text */
-    --text:          #F2F5FA;
+    --text:          #F8FAFC;
     --text-muted:    #CBD5E1;
-    --text-dim:      #A0ABC0;
+    --text-dim:      #CBD5E1;
 
     /* Lines & effects */
     --border:        rgba(255, 255, 255, 0.08);

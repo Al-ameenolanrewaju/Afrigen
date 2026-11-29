@@ -1,77 +1,276 @@
 {% extends "base.html" %}
-{% block title %}Saved Prompts{% endblock %}
-{% block content %}
-<div class="container mt-4">
+{% block title %}Prompt Lab & Saved Vault | Afrigen{% endblock %}
 
+{% block content %}
+<style>
+    .prompt-vault-container {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 2rem 1rem 4rem 1rem;
+    }
+
+    .prompt-vault-header {
+        background: linear-gradient(135deg, #111827 0%, #162032 100%);
+        border: 1px solid #24344A;
+        border-radius: 16px;
+        padding: 2rem;
+        margin-bottom: 2rem;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+    }
+
+    .vault-filter-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        margin-bottom: 1.5rem;
+    }
+
+    .vault-chips {
+        display: flex;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+    }
+
+    .vault-filter-chip {
+        background: #111827;
+        border: 1px solid #26354A;
+        color: #CBD5E1;
+        padding: 0.45rem 1rem;
+        border-radius: 9999px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s ease;
+    }
+
+    .vault-filter-chip:hover {
+        border-color: #F5A623;
+        color: #FFFFFF;
+    }
+
+    .vault-filter-chip.active {
+        background: #F5A623;
+        color: #0B0F19;
+        border-color: #F5A623;
+        font-weight: 700;
+    }
+
+    .vault-search-box {
+        position: relative;
+        min-width: 280px;
+    }
+
+    .vault-search-input {
+        width: 100%;
+        background: #111827;
+        border: 1px solid #26354A;
+        border-radius: 10px;
+        padding: 0.55rem 1rem 0.55rem 2.4rem;
+        color: #F8FAFC;
+        font-size: 0.9rem;
+        transition: all 0.2s ease;
+    }
+
+    .vault-search-input:focus {
+        outline: none;
+        border-color: #F5A623;
+        box-shadow: 0 0 0 3px rgba(245, 166, 35, 0.2);
+    }
+
+    .vault-search-icon {
+        position: absolute;
+        left: 0.85rem;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #94A3B8;
+        font-size: 0.9rem;
+    }
+
+    .saved-prompt-card {
+        background: #111827;
+        border: 1px solid #222F43;
+        border-radius: 14px;
+        padding: 1.5rem;
+        margin-bottom: 1.25rem;
+        transition: all 0.2s ease;
+    }
+
+    .saved-prompt-card:hover {
+        border-color: #F5A623;
+        transform: translateY(-2px);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    }
+
+    .prompt-box-refined {
+        background: #0B0F19;
+        border: 1px solid #1E293B;
+        border-radius: 10px;
+        padding: 1rem 1.25rem;
+        margin-bottom: 0.85rem;
+    }
+
+    .prompt-box-original {
+        color: #94A3B8;
+        font-size: 0.875rem;
+        margin: 0;
+        line-height: 1.5;
+    }
+</style>
+
+<div class="prompt-vault-container">
     <!-- Header -->
-    <div class="card p-4 mb-4">
-        <div class="row align-items-center">
-            <div class="col-md-8">
-                <h1 style="color: #F5A623; font-size: 1.6rem;"><i class="fa-solid fa-floppy-disk"></i> Saved Prompts</h1>
-                <p style="color: #C9D1D9;">Your favorite AI prompts!</p>
+    <div class="prompt-vault-header">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <span class="badge" style="background: rgba(245, 166, 35, 0.15); color: #F5A623; border: 1px solid rgba(245, 166, 35, 0.35); font-size: 11px; font-weight: 700; letter-spacing: 0.5px;">
+                        <i class="fa-solid fa-wand-magic-sparkles me-1"></i> PROMPT INTELLIGENCE VAULT
+                    </span>
+                    <span class="badge bg-dark text-muted" style="font-size: 11px;">{{ prompts|length }} Saved</span>
+                </div>
+                <h1 style="color: #F8FAFC; font-weight: 700; font-size: 1.85rem; margin: 0 0 0.4rem 0;">
+                    Saved Creative Prompts
+                </h1>
+                <p style="color: #CBD5E1; font-size: 0.95rem; margin: 0;">
+                    Your curated library of director briefs, refined concepts, and high-fidelity generation ideas.
+                </p>
             </div>
-            <div class="col-md-4 text-end">
-                <a href="{{ url_for('main.dashboard') }}" class="btn btn-afrigen">
-                    + Generate New
+            <div class="d-flex gap-2">
+                <a href="{{ url_for('main.create') }}" class="btn btn-gold d-inline-flex align-items-center gap-2 px-3 py-2" style="font-weight: 700; border-radius: 8px;">
+                    <i class="fa-solid fa-plus"></i> Open Studio
                 </a>
             </div>
         </div>
     </div>
 
-    {% if prompts %}
-        {% for prompt in prompts %}
-        <div class="card p-4 mb-3">
-            <div class="row">
-                <div class="col-md-8">
-                    <small style="color: var(--text-muted, #CBD5E1);">Original:</small>
-                    <p style="color: #C9D1D9;">"{{ prompt.original_prompt }}"</p>
-                    <small style="color: #F5A623;">Refined:</small>
-                    <p style="color: #F0F6FC; font-size: 14px;">
-                        {{ prompt.refined_prompt }}
+    <!-- Filter & Search Bar -->
+    <div class="vault-filter-bar">
+        <div class="vault-chips">
+            <button type="button" class="vault-filter-chip active" data-filter="all">All Prompts</button>
+            <button type="button" class="vault-filter-chip" data-filter="video"><i class="fa-solid fa-video me-1"></i> Video</button>
+            <button type="button" class="vault-filter-chip" data-filter="image"><i class="fa-solid fa-image me-1"></i> Image</button>
+            <button type="button" class="vault-filter-chip" data-filter="voice"><i class="fa-solid fa-microphone-lines me-1"></i> Voice</button>
+        </div>
+        <div class="vault-search-box">
+            <i class="fa-solid fa-magnifying-glass vault-search-icon"></i>
+            <input type="text" id="vaultSearchInput" class="vault-search-input" placeholder="Search saved prompts...">
+        </div>
+    </div>
+
+    <!-- Prompts List -->
+    <div id="promptsList">
+        {% if prompts %}
+            {% for prompt in prompts %}
+            <div class="saved-prompt-card prompt-item" data-type="{{ prompt.prompt_type|lower }}" data-text="{{ ((prompt.refined_prompt or '') + ' ' + (prompt.original_prompt or ''))|lower }}">
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge" style="background: rgba(245, 166, 35, 0.15); color: #F5A623; border: 1px solid rgba(245, 166, 35, 0.3); font-weight: 700; text-transform: uppercase;">
+                            {{ prompt.prompt_type }}
+                        </span>
+                        {% if prompt.style %}
+                        <span class="badge" style="background: rgba(59, 130, 246, 0.15); color: #60A5FA; border: 1px solid rgba(59, 130, 246, 0.3);">
+                            {{ prompt.style|title }}
+                        </span>
+                        {% endif %}
+                    </div>
+                    <span style="color: #94A3B8; font-size: 12px;">
+                        <i class="fa-regular fa-calendar me-1"></i> {{ prompt.created_at.strftime('%b %d, %Y') }}
+                    </span>
+                </div>
+
+                <!-- Refined Director Prompt -->
+                <div class="prompt-box-refined">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <small style="color: #F5A623; font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;">
+                            <i class="fa-solid fa-wand-magic-sparkles me-1"></i> Refined Director Prompt:
+                        </small>
+                        <button type="button" class="btn btn-sm btn-outline-warning py-0 px-2 copy-prompt-btn"
+                                data-refined="{{ (prompt.refined_prompt or prompt.original_prompt) | e }}" style="font-size: 11px;">
+                            <i class="fa-regular fa-copy me-1"></i> Copy
+                        </button>
+                    </div>
+                    <div style="color: #F8FAFC; font-size: 14px; line-height: 1.6; word-break: break-word;">
+                        {{ prompt.refined_prompt or prompt.original_prompt }}
+                    </div>
+                </div>
+
+                <!-- Original Idea -->
+                {% if prompt.original_prompt and prompt.original_prompt != prompt.refined_prompt %}
+                <div class="mb-3 px-2">
+                    <small style="color: #64748B; font-size: 11px; text-transform: uppercase; font-weight: 600;">Original Draft:</small>
+                    <p class="prompt-box-original">
+                        "{{ prompt.original_prompt }}"
                     </p>
                 </div>
-                <div class="col-md-4 text-end">
-                    <span class="badge mb-2" style="background: #21262D; color: #C9D1D9;">
-                        {{ prompt.prompt_type.upper() }}
-                    </span>
-                    <br>
-                    <small style="color: var(--text-muted, #CBD5E1);">
-                        {{ prompt.created_at.strftime('%b %d, %Y') }}
-                    </small>
+                {% endif %}
+
+                <!-- Actions -->
+                <div class="d-flex gap-2 pt-2 border-top flex-wrap" style="border-color: #1E293B !important;">
+                    <button type="button" class="btn btn-gold btn-sm px-3 use-prompt-btn"
+                            data-refined="{{ (prompt.refined_prompt or prompt.original_prompt) | e }}"
+                            data-type="{{ prompt.prompt_type | e }}"
+                            data-style="{{ prompt.style | e }}">
+                        <i class="fa-solid fa-wand-magic-sparkles me-1"></i> Generate in Studio
+                    </button>
+                    <button type="button" class="btn btn-surface btn-sm px-3 copy-prompt-btn"
+                            data-refined="{{ (prompt.refined_prompt or prompt.original_prompt) | e }}">
+                        <i class="fa-regular fa-copy me-1"></i> Copy Prompt
+                    </button>
                 </div>
             </div>
-            <div class="d-flex gap-2 mt-3 flex-wrap">
-                <button type="button" class="btn btn-afrigen btn-sm px-3 use-prompt-btn"
-                        data-refined="{{ (prompt.refined_prompt or prompt.original_prompt) | e }}"
-                        data-type="{{ prompt.prompt_type | e }}"
-                        data-style="{{ prompt.style | e }}">
-                    <i class="fa-solid fa-rocket"></i> Generate from this
-                </button>
-                <button type="button" class="btn btn-outline-warning btn-sm px-3 copy-prompt-btn"
-                        data-refined="{{ (prompt.refined_prompt or prompt.original_prompt) | e }}">
-                    <i class="fa-solid fa-clipboard"></i> Copy
-                </button>
+            {% endfor %}
+
+        {% else %}
+        <!-- Empty State -->
+        <div class="saved-prompt-card p-5 text-center">
+            <div style="width: 64px; height: 64px; background: rgba(245, 166, 35, 0.15); border: 1px solid rgba(245, 166, 35, 0.35); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 1.5rem auto;">
+                <i class="fa-solid fa-wand-magic-sparkles" style="color: #F5A623; font-size: 26px;"></i>
             </div>
+            <h3 style="color: #F8FAFC; font-weight: 700; margin-bottom: 0.5rem;">No Saved Prompts Yet</h3>
+            <p style="color: #CBD5E1; max-width: 500px; margin: 0 auto 1.5rem auto; font-size: 0.95rem;">
+                When you create or refine prompts in the Studio or Dashboard, save them to your vault for quick access and reuse anytime.
+            </p>
+            <a href="{{ url_for('main.create') }}" class="btn btn-gold px-4 py-2" style="font-weight: 700;">
+                <i class="fa-solid fa-plus me-1"></i> Create Your First Prompt
+            </a>
         </div>
-        {% endfor %}
-
-    {% else %}
-    <div class="card p-5 text-center">
-        <h3><i class="fa-solid fa-floppy-disk"></i></h3>
-        <h4 style="color: #F5A623;">No saved prompts yet!</h4>
-        <p style="color: #C9D1D9;">Generate a prompt and save it!</p>
-        <a href="{{ url_for('main.dashboard') }}" class="btn btn-afrigen px-5">
-            Generate Now <i class="fa-solid fa-rocket"></i>
-        </a>
+        {% endif %}
     </div>
-    {% endif %}
-
 </div>
 
 <script>
-// "Generate from this": hand the saved prompt to the dashboard via sessionStorage
-// (avoids URL-length/escaping issues with long prompts), then navigate there.
-// The dashboard reads it on load, fills the right form, and selects the style.
+// Filter & Search Logic
+const searchInput = document.getElementById('vaultSearchInput');
+const filterChips = document.querySelectorAll('.vault-filter-chip');
+const promptCards = document.querySelectorAll('.prompt-item');
+
+let activeFilter = 'all';
+
+function filterPrompts() {
+    const query = (searchInput?.value || '').toLowerCase().trim();
+    promptCards.forEach(card => {
+        const type = card.dataset.type || '';
+        const text = card.dataset.text || '';
+        const matchesFilter = (activeFilter === 'all' || type.includes(activeFilter));
+        const matchesSearch = !query || text.includes(query);
+        card.style.display = (matchesFilter && matchesSearch) ? 'block' : 'none';
+    });
+}
+
+searchInput?.addEventListener('input', filterPrompts);
+
+filterChips.forEach(chip => {
+    chip.addEventListener('click', () => {
+        filterChips.forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        activeFilter = chip.dataset.filter;
+        filterPrompts();
+    });
+});
+
+// "Generate in Studio"
 document.querySelectorAll('.use-prompt-btn').forEach(function (btn) {
     btn.addEventListener('click', function () {
         sessionStorage.setItem('usePrompt', JSON.stringify({
@@ -79,16 +278,17 @@ document.querySelectorAll('.use-prompt-btn').forEach(function (btn) {
             type: btn.dataset.type || 'video',
             style: btn.dataset.style || ''
         }));
-        window.location.href = "{{ url_for('main.dashboard') }}";
+        window.location.href = "{{ url_for('main.create') }}";
     });
 });
 
+// Copy Prompt
 document.querySelectorAll('.copy-prompt-btn').forEach(function (btn) {
     btn.addEventListener('click', function () {
         navigator.clipboard.writeText(btn.dataset.refined || '').then(function () {
-            const original = btn.textContent;
-            btn.textContent = 'Copied';
-            setTimeout(function () { btn.textContent = original; }, 1500);
+            const originalHTML = btn.innerHTML;
+            btn.innerHTML = '<i class="fa-solid fa-check text-success me-1"></i> Copied!';
+            setTimeout(function () { btn.innerHTML = originalHTML; }, 1500);
         });
     });
 });

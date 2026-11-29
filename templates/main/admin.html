@@ -636,55 +636,184 @@
 <!-- TAB 4: AI PROVIDERS & HEALTH               -->
 <!-- ========================================== -->
 <div id="providers" class="admin-tab-pane">
+    <!-- Architecture & Engine Routing Map -->
+    <div class="provider-hero-card">
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+            <div>
+                <h5 class="mb-1" style="color: #F8FAFC; font-weight: 700; font-size: 18px;">
+                    <i class="fa-solid fa-network-wired me-2 text-warning"></i>AI Provider Infrastructure & Live Telemetry
+                </h5>
+                <div style="color: #94A3B8; font-size: 13px;">
+                    Real-time status, automatic failover health, and credit monitoring for Afrigen's AI engines.
+                </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-warning d-inline-flex align-items-center gap-2 px-3 py-2" id="check-provider-status" style="font-weight: 600; border-radius: 8px;">
+                <i class="fa-solid fa-arrows-rotate"></i> Check All Providers Now
+            </button>
+        </div>
+
+        <div class="row g-3">
+            <!-- Free Engine Routing -->
+            <div class="col-md-4">
+                <div class="provider-routing-step">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <span class="provider-purpose-pill purpose-free">FREE IMAGE TIER</span>
+                        <span class="badge bg-dark text-muted" style="font-size: 10px;">Zero GPU Burn</span>
+                    </div>
+                    <strong style="color: #F8FAFC; font-size: 14px; display: block;">Cloudflare Workers AI</strong>
+                    <p style="color: #94A3B8; font-size: 12px; margin: 4px 0 0 0; line-height: 1.4;">
+                        Runs <code>FLUX.1 schnell</code> across up to 3 fallback accounts. Images are automatically saved to Supabase Storage.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Paid Video & High-Res Routing -->
+            <div class="col-md-4">
+                <div class="provider-routing-step">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <span class="provider-purpose-pill purpose-paid">PAID PRO TIER</span>
+                        <span class="badge bg-dark text-muted" style="font-size: 10px;">High-End GPU</span>
+                    </div>
+                    <strong style="color: #F8FAFC; font-size: 14px; display: block;">Fal.ai Dedicated GPU</strong>
+                    <p style="color: #94A3B8; font-size: 12px; margin: 4px 0 0 0; line-height: 1.4;">
+                        Powers cinema video (Wan 2.1, Kling, Minimax) and ultra-fast generation for paying Pro & Director creators.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Standby Fallback Routing -->
+            <div class="col-md-4">
+                <div class="provider-routing-step">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <span class="provider-purpose-pill purpose-standby">STANDBY BACKUP</span>
+                        <span class="badge bg-dark text-muted" style="font-size: 10px;">Fallback Reserve</span>
+                    </div>
+                    <strong style="color: #F8FAFC; font-size: 14px; display: block;">Hugging Face API</strong>
+                    <p style="color: #94A3B8; font-size: 12px; margin: 4px 0 0 0; line-height: 1.4;">
+                        Reserve fallback token cluster ready to absorb text-to-image or open-source inference traffic if primary fails.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="row g-4 mb-4">
         <!-- Live Provider Diagnostics -->
         <div class="col-md-6">
-            <div class="admin-chart-container h-100 mb-0">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h5 class="admin-chart-title mb-0"><i class="fa-solid fa-microchip me-2 text-warning"></i>Live Media Provider Balances</h5>
-                    <button type="button" class="btn btn-sm btn-outline-warning" id="check-provider-status">
-                        <i class="fa-solid fa-arrows-rotate me-1"></i> Check Now
-                    </button>
+            <!-- Cloudflare Workers AI Card -->
+            <div class="provider-card" data-provider="cloudflare" style="border-left: 3px solid #F6821F;">
+                <div class="provider-card-header">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="provider-icon-badge provider-icon-cloudflare">
+                            <i class="fa-solid fa-bolt"></i>
+                        </div>
+                        <div>
+                            <h5 class="provider-title">Cloudflare Workers AI</h5>
+                            <span class="provider-purpose-pill purpose-free">Free Image Generation (FLUX.1 schnell)</span>
+                        </div>
+                    </div>
+                    <span id="cloudflare-provider-status-badge" class="provider-status-badge badge-not_configured">
+                        <span class="health-dot warning"></span> NOT CHECKED
+                    </span>
                 </div>
-                
-                <!-- Fal AI Card -->
-                <div class="p-3 rounded mb-3" style="background: #111827; border: 1px solid #1F2937;" data-provider="fal">
+
+                <div id="cloudflare-provider-detail" class="provider-detail-box">
+                    Live status not checked. Click "Check All Providers Now" to test.
+                </div>
+
+                <div class="provider-stat-row">
+                    <span class="provider-stat-label"><i class="fa-solid fa-microchip me-1"></i> Active Model</span>
+                    <span class="provider-stat-value" id="cloudflare-provider-model">@cf/black-forest-labs/flux-1-schnell</span>
+                </div>
+                <div class="provider-stat-row">
+                    <span class="provider-stat-label"><i class="fa-solid fa-database me-1"></i> Image Persistence</span>
+                    <span class="provider-stat-value text-info" id="cloudflare-provider-storage">Supabase Storage: checking...</span>
+                </div>
+
+                <div class="mt-3 pt-2 border-top" style="border-color: #1E293B !important;">
                     <div class="d-flex justify-content-between align-items-center mb-2">
-                        <strong style="color: #F0F6FC; font-size: 15px;">Fal AI (Video & Image GPU)</strong>
-                        <span id="fal-provider-status-badge" class="admin-badge admin-badge-orange">NOT CHECKED</span>
+                        <span style="font-size: 12px; color: #94A3B8; font-weight: 600;">MULTI-ACCOUNT CLUSTER & COOLDOWNS:</span>
+                        <small style="color: #64748B; font-size: 11px;">Auto-failover enabled</small>
                     </div>
-                    <small id="fal-provider-detail" class="text-muted d-block mb-2">Live status has not been queried yet.</small>
-                    <div class="d-flex justify-content-between align-items-center pt-2 border-top" style="border-color: #1F2937 !important;">
-                        <span style="font-size: 13px; color: #9CA3AF;">Fal Credits Remaining:</span>
-                        <strong id="fal-provider-credits" style="color: #F5A623; font-size: 15px;">Unavailable</strong>
-                    </div>
-                    <small id="fal-provider-credits-detail" class="text-muted d-block mt-1" style="font-size: 11px;">Click 'Check Now' to query live balance.</small>
-                    <div class="mt-2 text-end">
-                        <a href="https://fal.ai/dashboard/billing" target="_blank" rel="noopener" class="small text-info text-decoration-none">
-                            Open Fal Billing Console &rarr;
-                        </a>
+                    <div id="cloudflare-accounts-badges" class="d-flex flex-wrap gap-2">
+                        <span class="text-muted small">Checking accounts...</span>
                     </div>
                 </div>
 
-                <!-- Hugging Face Card -->
-                <div class="p-3 rounded" style="background: #111827; border: 1px solid #1F2937;" data-provider="huggingface">
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <strong style="color: #F0F6FC; font-size: 15px;">Hugging Face (Inference API)</strong>
-                        <span id="huggingface-provider-status-badge" class="admin-badge admin-badge-orange">NOT CHECKED</span>
-                    </div>
-                    <small id="huggingface-provider-detail" class="text-muted d-block mb-1">Live status not checked.</small>
-                    <small id="huggingface-provider-model" class="text-muted d-block" style="font-size: 12px;">Model endpoint ready.</small>
+                <div class="mt-3 pt-2 d-flex justify-content-end">
+                    <a href="https://dash.cloudflare.com/" target="_blank" rel="noopener" class="small text-info text-decoration-none">
+                        Open Cloudflare AI Console <i class="fa-solid fa-arrow-up-right-from-square ms-1"></i>
+                    </a>
                 </div>
-                <!-- Cloudflare Workers AI Card -->
-                <div class="p-3 rounded mt-3" style="background: #111827; border: 1px solid #1F2937;" data-provider="cloudflare">
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <strong style="color: #F0F6FC; font-size: 15px;">Cloudflare Workers AI (Free Images)</strong>
-                        <span id="cloudflare-provider-status-badge" class="admin-badge admin-badge-orange">NOT CHECKED</span>
+            </div>
+
+            <!-- Fal AI Card -->
+            <div class="provider-card" data-provider="fal" style="border-left: 3px solid #C084FC;">
+                <div class="provider-card-header">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="provider-icon-badge provider-icon-fal">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i>
+                        </div>
+                        <div>
+                            <h5 class="provider-title">Fal AI GPU Studio</h5>
+                            <span class="provider-purpose-pill purpose-paid">Pro Creator Video & Cinema Engine</span>
+                        </div>
                     </div>
-                    <small id="cloudflare-provider-detail" class="text-muted d-block mb-1">Live status not checked.</small>
-                    <small id="cloudflare-provider-model" class="text-muted d-block" style="font-size: 12px;">FLUX.1 schnell</small>
-                    <small id="cloudflare-provider-storage" class="text-muted d-block" style="font-size: 12px;">Supabase Storage not checked.</small>
-                    <div id="cloudflare-accounts-badges" class="d-flex flex-wrap gap-1 mt-2"></div>
+                    <span id="fal-provider-status-badge" class="provider-status-badge badge-not_configured">
+                        <span class="health-dot warning"></span> NOT CHECKED
+                    </span>
+                </div>
+
+                <div id="fal-provider-detail" class="provider-detail-box">
+                    Live status not checked. Click "Check All Providers Now" to test.
+                </div>
+
+                <div class="provider-stat-row">
+                    <span class="provider-stat-label"><i class="fa-solid fa-coins me-1"></i> Available Balance</span>
+                    <strong id="fal-provider-credits" style="color: #F5A623; font-size: 15px;">Unavailable</strong>
+                </div>
+                <div class="provider-stat-row">
+                    <span class="provider-stat-label"><i class="fa-solid fa-info-circle me-1"></i> Balance Detail</span>
+                    <span id="fal-provider-credits-detail" style="font-size: 12px; color: #94A3B8;">Click 'Check All Providers Now' to query.</span>
+                </div>
+
+                <div class="mt-3 pt-2 d-flex justify-content-end">
+                    <a href="https://fal.ai/dashboard/billing" target="_blank" rel="noopener" class="small text-info text-decoration-none">
+                        Open Fal Billing Console <i class="fa-solid fa-arrow-up-right-from-square ms-1"></i>
+                    </a>
+                </div>
+            </div>
+
+            <!-- Hugging Face Card -->
+            <div class="provider-card" data-provider="huggingface" style="border-left: 3px solid #FBBF24;">
+                <div class="provider-card-header">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="provider-icon-badge provider-icon-hf">
+                            <i class="fa-solid fa-shield-halved"></i>
+                        </div>
+                        <div>
+                            <h5 class="provider-title">Hugging Face Cluster</h5>
+                            <span class="provider-purpose-pill purpose-standby">Secondary Fallback / Open Source</span>
+                        </div>
+                    </div>
+                    <span id="huggingface-provider-status-badge" class="provider-status-badge badge-not_configured">
+                        <span class="health-dot warning"></span> NOT CHECKED
+                    </span>
+                </div>
+
+                <div id="huggingface-provider-detail" class="provider-detail-box">
+                    Live status not checked.
+                </div>
+
+                <div class="provider-stat-row">
+                    <span class="provider-stat-label"><i class="fa-solid fa-cube me-1"></i> Fallback Model</span>
+                    <span class="provider-stat-value" id="huggingface-provider-model" style="font-size: 12px;">Model endpoint ready.</span>
+                </div>
+
+                <div class="mt-3 pt-2 d-flex justify-content-end">
+                    <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener" class="small text-info text-decoration-none">
+                        Open Hugging Face Access Tokens <i class="fa-solid fa-arrow-up-right-from-square ms-1"></i>
+                    </a>
                 </div>
             </div>
         </div>
@@ -693,32 +822,32 @@
         <div class="col-md-6">
             <div class="admin-chart-container h-100 mb-0">
                 <h5 class="admin-chart-title mb-3"><i class="fa-solid fa-coins me-2 text-success"></i>Revenue & AI Cost Margin</h5>
-                <div class="p-3 rounded mb-3" style="background: #111827; border: 1px solid #1F2937;">
+                <div class="p-3 rounded mb-3" style="background: #111827; border: 1px solid #222F43;">
                     <div class="d-flex justify-content-between mb-2">
-                        <span style="color: #9CA3AF;">Gross Platform Revenue</span>
-                        <strong style="color: #34D399; font-size: 16px;">₦{{ "{:,.0f}".format((total_revenue or 0) / 100) }}</strong>
+                        <span style="color: #94A3B8;">Gross Platform Revenue</span>
+                        <strong style="color: #34D399; font-size: 17px;">₦{{ "{:,.0f}".format((total_revenue or 0) / 100) }}</strong>
                     </div>
                     <div class="d-flex justify-content-between mb-2">
-                        <span style="color: #9CA3AF;">Monthly Revenue</span>
-                        <strong style="color: #F0F6FC;">₦{{ "{:,.0f}".format((monthly_revenue or 0) / 100) }}</strong>
+                        <span style="color: #94A3B8;">Monthly Revenue</span>
+                        <strong style="color: #F8FAFC; font-size: 15px;">₦{{ "{:,.0f}".format((monthly_revenue or 0) / 100) }}</strong>
                     </div>
                     <div class="d-flex justify-content-between mb-2">
-                        <span style="color: #9CA3AF;">Estimated Fal GPU Spend</span>
-                        <strong style="color: #F5A623;">${{ "{:,.3f}".format(monthly_fal_spend or 0) }}</strong>
+                        <span style="color: #94A3B8;">Estimated Fal GPU Spend</span>
+                        <strong style="color: #F5A623; font-size: 15px;">${{ "{:,.3f}".format(monthly_fal_spend or 0) }}</strong>
                     </div>
-                    <div class="d-flex justify-content-between pt-2 border-top" style="border-color: #1F2937 !important;">
-                        <span style="color: #9CA3AF;">AI Requests / Total Provider Cost</span>
-                        <strong style="color: #60A5FA;">{{ monthly_provider_request_count }} / ${{ "{:,.3f}".format(monthly_provider_cost or 0) }}</strong>
+                    <div class="d-flex justify-content-between pt-2 border-top" style="border-color: #222F43 !important;">
+                        <span style="color: #94A3B8;">AI Requests / Total Provider Cost</span>
+                        <strong style="color: #60A5FA;">{{ monthly_provider_request_count }} reqs / ${{ "{:,.3f}".format(monthly_provider_cost or 0) }}</strong>
                     </div>
                 </div>
 
                 <!-- Recent Payments Mini Table -->
                 <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="small fw-bold text-muted text-uppercase">Recent Subscriptions</span>
+                    <span class="small fw-bold text-uppercase" style="color: #94A3B8; letter-spacing: 0.5px;">Recent Subscriptions</span>
                     <a href="{{ url_for('main.export_payments_csv') }}" class="small text-info text-decoration-none">Export Payments</a>
                 </div>
                 <div class="table-responsive">
-                    <table class="admin-table" style="font-size: 12px;">
+                    <table class="admin-table" style="font-size: 13px;">
                         <thead>
                             <tr>
                                 <th>Creator</th>
@@ -730,13 +859,13 @@
                         <tbody>
                             {% for payment in recent_payments %}
                             <tr>
-                                <td style="color: white;">{{ payment.user.username }}</td>
-                                <td style="color: #34D399; font-weight: 600;">₦{{ "{:,.0f}".format((payment.amount or 0) / 100) }}</td>
-                                <td><span class="admin-badge admin-badge-orange">{{ payment.plan.upper() }}</span></td>
-                                <td style="color: #CBD5E1;">{{ payment.created_at.strftime('%b %d') }}</td>
+                                <td style="color: #F8FAFC; font-weight: 500;">{{ payment.user.username }}</td>
+                                <td style="color: #34D399; font-weight: 700;">₦{{ "{:,.0f}".format((payment.amount or 0) / 100) }}</td>
+                                <td><span class="badge" style="background: rgba(245, 166, 35, 0.15); color: #F5A623; border: 1px solid rgba(245, 166, 35, 0.3);">{{ payment.plan.upper() }}</span></td>
+                                <td style="color: #CBD5E1;">{{ payment.created_at.strftime('%b %d, %H:%M') }}</td>
                             </tr>
                             {% else %}
-                            <tr><td colspan="4" class="text-center text-muted py-2">No recent payments</td></tr>
+                            <tr><td colspan="4" class="text-center text-muted py-3">No recent payments recorded yet.</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
@@ -1224,7 +1353,7 @@
     const providerStatusButton = document.getElementById('check-provider-status');
     providerStatusButton?.addEventListener('click', async () => {
         providerStatusButton.disabled = true;
-        providerStatusButton.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i> Checking...';
+        providerStatusButton.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i> Querying Providers...';
         try {
             const response = await fetch('{{ url_for("main.admin_provider_status") }}', {
                 headers: { 'Accept': 'application/json' }
@@ -1236,8 +1365,25 @@
                 if (!provider) continue;
                 const badge = document.getElementById(`${key}-provider-status-badge`);
                 if (badge) {
-                    badge.textContent = (provider.status || '').replaceAll('_', ' ').toUpperCase();
-                    badge.className = `admin-badge ${provider.status === 'healthy' ? 'admin-badge-green' : provider.status === 'offline' ? 'admin-badge-red' : 'admin-badge-orange'}`;
+                    const statusStr = (provider.status || '').toLowerCase();
+                    let badgeClass = 'badge-not_configured';
+                    let dotClass = 'warning';
+                    let label = 'NOT CHECKED';
+                    if (statusStr === 'healthy' || statusStr === 'configured') {
+                        badgeClass = 'badge-healthy';
+                        dotClass = 'ok';
+                        label = 'ONLINE & READY';
+                    } else if (statusStr === 'offline') {
+                        badgeClass = 'badge-offline';
+                        dotClass = 'error';
+                        label = 'OFFLINE / ERROR';
+                    } else if (statusStr === 'incomplete') {
+                        badgeClass = 'badge-cooldown';
+                        dotClass = 'warning';
+                        label = 'INCOMPLETE SETUP';
+                    }
+                    badge.className = `provider-status-badge ${badgeClass}`;
+                    badge.innerHTML = `<span class="health-dot ${dotClass}"></span> ${label}`;
                 }
                 const detail = document.getElementById(`${key}-provider-detail`);
                 if (detail) detail.textContent = provider.detail;
@@ -1245,7 +1391,7 @@
             const creditsEl = document.getElementById('fal-provider-credits');
             if (creditsEl) creditsEl.textContent = providers.fal?.credits ?? 'Unavailable';
             const creditsDetailEl = document.getElementById('fal-provider-credits-detail');
-            if (creditsDetailEl) creditsDetailEl.textContent = providers.fal?.credits_detail || '';
+            if (creditsDetailEl) creditsDetailEl.textContent = providers.fal?.credits_detail || 'No direct balance URL configured.';
             const hfModelEl = document.getElementById('huggingface-provider-model');
             if (hfModelEl) hfModelEl.textContent = `Model: ${providers.huggingface?.model || 'Ready'}`;
             const cfModelEl = document.getElementById('cloudflare-provider-model');
@@ -1258,22 +1404,25 @@
                 const cfAccounts = providers.cloudflare?.accounts || [];
                 if (cfAccounts.length > 0) {
                     cfAccounts.forEach(acc => {
-                        const span = document.createElement('span');
-                        span.className = `badge ${acc.in_cooldown ? 'bg-danger' : 'bg-success'} text-white`;
-                        span.style.fontSize = '10px';
-                        span.textContent = `${acc.name} (${acc.masked_account_id}): ${acc.in_cooldown ? 'Cooldown (' + acc.cooldown_remaining + 's)' : 'Active'}`;
-                        cfBadgesEl.appendChild(span);
+                        const chip = document.createElement('div');
+                        chip.className = `account-chip ${acc.in_cooldown ? 'chip-cooldown' : 'chip-active'}`;
+                        const icon = acc.in_cooldown ? '<i class="fa-solid fa-clock-rotate-left text-warning"></i>' : '<i class="fa-solid fa-circle-check text-success"></i>';
+                        const statusText = acc.in_cooldown ? `<span style="color: #F87171; font-weight: 700;">Cooldown (${acc.cooldown_remaining}s)</span>` : `<span style="color: #34D399; font-weight: 700;">Active</span>`;
+                        chip.innerHTML = `${icon} <strong>${acc.name}</strong> <span style="color: #94A3B8;">(${acc.masked_account_id})</span> &mdash; ${statusText}`;
+                        cfBadgesEl.appendChild(chip);
                     });
+                } else {
+                    cfBadgesEl.innerHTML = '<span class="text-muted small">No Cloudflare accounts detected in environment.</span>';
                 }
             }
         } catch (error) {
-            for (const key of ['fal', 'huggingface']) {
+            for (const key of ['fal', 'huggingface', 'cloudflare']) {
                 const detail = document.getElementById(`${key}-provider-detail`);
-                if (detail) detail.textContent = 'Could not retrieve live status.';
+                if (detail) detail.textContent = 'Could not retrieve live status: ' + error.message;
             }
         } finally {
             providerStatusButton.disabled = false;
-            providerStatusButton.innerHTML = '<i class="fa-solid fa-arrows-rotate me-1"></i> Check Now';
+            providerStatusButton.innerHTML = '<i class="fa-solid fa-arrows-rotate me-1"></i> Check All Providers Now';
         }
     });
 
