@@ -3889,23 +3889,13 @@ def admin_youtube_automation_publish_preview(post_id):
             )
             return redirect(url_for("main.admin_youtube_automation"))
 
-        # The YouTube upload is confirmed. Delete only the generated object
-        # belonging to this configured Supabase bucket; keep publishing successful
-        # even if Storage cleanup is temporarily unavailable.
-        stored_preview_url = post.media_url
-        if stored_preview_url:
-            from services.media_storage import delete_supabase_media_object
-            if not delete_supabase_media_object(stored_preview_url):
-                logger.warning(
-                    "Published YouTube preview %s has no confirmed Storage deletion",
-                    post.id,
-                )
-
+        # Retain the source MP4 for the other approved destinations (Facebook Reels
+        # and TikTok). Cleanup must wait until every selected destination is done.
         post.status = "published"
         post.remote_post_id = result["video_id"]
         post.published_url = result.get("shorts_url") or result.get("url")
         post.published_at = datetime.now(timezone.utc)
-        post.media_url = None
+        # Keep media_url available for approved cross-post destinations.
         post.error_details = None
         db.session.commit()
 
@@ -3958,27 +3948,147 @@ def admin_youtube_automation_reconcile(post_id):
         flash("Enter a valid YouTube video ID from YouTube Studio.", "danger")
         return redirect(url_for("main.admin_youtube_automation"))
 
-    # The admin must verify the video exists on the connected channel before
-    # submitting this form. This path never calls the YouTube upload endpoint.
-    # Reconciliation means the admin independently confirmed the upload in
-    # YouTube Studio, so the preview is no longer needed either.
-    stored_preview_url = post.media_url
-    if stored_preview_url:
-        from services.media_storage import delete_supabase_media_object
-        if not delete_supabase_media_object(stored_preview_url):
-            logger.warning(
-                "Reconciled YouTube preview %s has no confirmed Storage deletion",
-                post.id,
-            )
-
+    # Keep the source asset for the other approved distribution channels.
     post.status = "published"
     post.remote_post_id = video_id
     post.published_url = f"https://www.youtube.com/shorts/{video_id}"
     post.published_at = datetime.now(timezone.utc)
-    post.media_url = None
     post.error_details = None
     db.session.commit()
     flash("The confirmed YouTube upload has been reconciled into the published archive.", "success")
+    return redirect(url_for("main.admin_youtube_automation"))
+
+
+@main.route('/admin/youtube-automation/publish-facebook/<int:post_id>', methods=['POST'])
+@admin_required
+def admin_youtube_automation_publish_facebook_reel(post_id):
+    """Publish a reviewed Short to the configured founder Facebook Page."""
+    from datetime import datetime, timezone
+    from models import SocialPost, db
+    from services.connected_accounts.adapters.facebook import FacebookAdapter
+
+    source = SocialPost.query.filter_by(
+        id=post_id, user_id=current_user.id, platform="youtube"
+    ).filter(SocialPost.status.in_(("ready", "published"))).first_or_404()
+    if not source.media_url:
+        flash("The stored video is unavailable. Generate a fresh preview before cross-posting.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    # Idempotent per source video: a retry cannot create a second Facebook post.
+    key = f"facebook-reel:source:{source.id}"
+    existing = SocialPost.query.filter_by(user_id=current_user.id, idempotency_key=key).first()
+    if existing and existing.status == "published":
+        flash("This Short has already been published to the Facebook Page.", "info")
+        return redirect(url_for("main.admin_youtube_automation"))
+    if existing and existing.status == "publishing":
+        flash("A previous Facebook upload may still be processing. Check the Page before retrying.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    if existing is None:
+        existing = SocialPost(
+            user_id=current_user.id, platform="facebook",
+            title=source.title, caption=source.caption,
+            media_url=source.media_url, media_type="video",
+            content_format="video", status="publishing",
+            idempotency_key=key,
+        )
+        db.session.add(existing)
+    else:
+        existing.status = "publishing"
+        existing.error_details = None
+    db.session.commit()
+
+    result = FacebookAdapter().publish(user_id=current_user.id, content=existing)
+    if result.get("ok"):
+        existing.status = "published"
+        existing.remote_post_id = str(result.get("post_id") or "")
+        existing.published_url = result.get("post_url")
+        existing.published_at = datetime.now(timezone.utc)
+        existing.error_details = None
+        db.session.commit()
+        flash("Your reviewed Short has been published as a Facebook Page Reel.", "success")
+    else:
+        existing.status = "failed"
+        existing.error_details = (result.get("error") or "Facebook Reel publishing failed.")[:2000]
+        db.session.commit()
+        flash("Facebook Reel publishing failed: " + existing.error_details[:250], "danger")
+    return redirect(url_for("main.admin_youtube_automation"))
+
+
+@main.route('/admin/youtube-automation/publish-tiktok/<int:post_id>', methods=['POST'])
+@admin_required
+def admin_youtube_automation_upload_tiktok(post_id):
+    """Send a reviewed Short to the connected TikTok account's inbox (not public posting)."""
+    from models import ConnectedAccount, SocialPost, db
+    from services.connected_accounts.adapters.tiktok import TiktokAdapter
+
+    source = SocialPost.query.filter_by(
+        id=post_id, user_id=current_user.id, platform="youtube"
+    ).filter(SocialPost.status.in_(("ready", "published"))).first_or_404()
+    if not source.media_url:
+        flash("The stored video is unavailable. Generate a fresh preview before uploading to TikTok.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    account = ConnectedAccount.query.filter_by(
+        user_id=current_user.id, provider="tiktok"
+    ).first()
+    if not account or not account.encrypted_access_token:
+        flash("Connect your TikTok account first. TikTok inbox upload requires the video.upload permission.", "warning")
+        return redirect(url_for("main.connected_accounts"))
+
+    key = f"tiktok-inbox:source:{source.id}"
+    existing = SocialPost.query.filter_by(user_id=current_user.id, idempotency_key=key).first()
+    if existing and existing.status in ("uploaded_to_inbox", "published"):
+        flash("This video has already been sent to TikTok. Open your TikTok inbox to finish publishing it.", "info")
+        return redirect(url_for("main.admin_youtube_automation"))
+    if existing and existing.status == "processing":
+        refreshed = TiktokAdapter().check_inbox_upload_status(
+            user_id=current_user.id, publish_id=existing.remote_post_id
+        )
+        if refreshed.get("ok"):
+            existing.status = refreshed.get("status", "processing")
+            existing.error_details = None
+            db.session.commit()
+            if existing.status == "uploaded_to_inbox":
+                flash("TikTok has delivered the video to your inbox. Open TikTok notifications to finish publishing.", "success")
+            else:
+                flash("TikTok is still processing the video. Check again shortly; do not upload it again.", "info")
+        else:
+            flash("Could not refresh TikTok status: " + (refreshed.get("error") or "Unknown error"), "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+    if existing and existing.status == "uploading":
+        flash("A previous TikTok upload may still be in progress. Check your TikTok inbox before retrying.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    if existing is None:
+        existing = SocialPost(
+            user_id=current_user.id, platform="tiktok",
+            title=source.title, caption=source.caption,
+            media_url=source.media_url, media_type="video",
+            content_format="video", status="uploading",
+            idempotency_key=key,
+        )
+        db.session.add(existing)
+    else:
+        existing.status = "uploading"
+        existing.error_details = None
+    db.session.commit()
+
+    result = TiktokAdapter().publish(user_id=current_user.id, content=existing)
+    if result.get("ok"):
+        existing.remote_post_id = str(result.get("post_id") or "")
+        existing.status = "uploaded_to_inbox" if result.get("status") == "uploaded_to_inbox" else "processing"
+        existing.error_details = None
+        db.session.commit()
+        if existing.status == "uploaded_to_inbox":
+            flash("Video sent to TikTok. Open TikTok notifications/inbox to edit the caption and finish publishing. It is not public yet.", "success")
+        else:
+            flash("TikTok accepted the upload request, but processing is not confirmed. Check the TikTok inbox before retrying.", "warning")
+    else:
+        existing.status = "failed"
+        existing.error_details = (result.get("error") or "TikTok upload failed.")[:2000]
+        db.session.commit()
+        flash("TikTok upload failed: " + existing.error_details[:250], "danger")
     return redirect(url_for("main.admin_youtube_automation"))
 
 
@@ -3992,11 +4102,11 @@ def admin_youtube_automation_run():
         payload = request.get_json() or {}
         story_id = payload.get('story_id') or None
         privacy_status = payload.get('privacy_status', 'public')
-        action = payload.get('action', 'upload')
+        action = payload.get('action', 'preview')
     else:
         story_id = request.form.get('story_id') or None
         privacy_status = request.form.get('privacy_status', 'public')
-        action = request.form.get('action', 'upload')
+        action = request.form.get('action', 'preview')
     upload_now = (action == 'upload')
 
     try:

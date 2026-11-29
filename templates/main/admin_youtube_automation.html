@@ -307,7 +307,7 @@
             <i class="fa-solid fa-clapperboard text-warning me-2"></i>Produce &amp; Publish Automated YouTube Short
         </h4>
         <p style="color: #94A3B8; font-size: 13px; margin-bottom: 1.5rem;">
-            Select a viral narrative theme engineered to highlight Afrigen's creative capabilities. The engine will synthesize script, images, speech, motion, and publish directly to YouTube.
+            Select a viral narrative theme engineered to highlight Afrigen's creative capabilities. The engine will synthesize script, images, speech, and motion, then save a preview for your approval before publishing.
         </p>
 
         <form method="POST" action="{{ url_for('main.admin_youtube_automation_run') }}" id="ytProduceForm">
@@ -346,8 +346,8 @@
                         Action
                     </label>
                     <select name="action" class="form-select bg-dark text-white border-secondary" style="border-radius: 8px; padding: 10px 14px;">
-                        <option value="upload" selected>Produce &amp; Upload to Channel</option>
-                        <option value="preview">Render Preview Video Only</option>
+                        <option value="preview" selected>Render Preview for Review</option>
+                        <option value="upload">Produce &amp; Upload to YouTube Immediately</option>
                     </select>
                 </div>
             </div>
@@ -355,7 +355,7 @@
             <div class="d-flex align-items-center gap-3">
                 <button type="submit" class="btn-youtube-launch" id="btnLaunchYT" {% if not youtube_account %}disabled title="Connect YouTube first"{% endif %}>
                     <i class="fa-brands fa-youtube"></i>
-                    <span>Produce &amp; Launch YouTube Short ($0 Cost)</span>
+                    <span>Produce Short for Review ($0 Cost)</span>
                 </button>
                 <div id="ytSpinner" style="display: none; color: #F5A623; font-size: 13px;">
                     <i class="fa-solid fa-spinner fa-spin me-2"></i> Synthesizing speech, generating scenes, and mastering video... (takes ~30-45s)
@@ -397,6 +397,18 @@
                                 <button type="submit" class="btn btn-sm btn-danger">Publish to YouTube</button>
                             </form>
                             {% endif %}
+                            {% if short.media_url %}
+                            <form method="POST" action="{{ url_for('main.admin_youtube_automation_publish_facebook_reel', post_id=short.id) }}" onsubmit="return confirm('Publish this reviewed video as a Reel on the configured Facebook Page?');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-sm btn-primary">Publish Facebook Reel</button>
+                            </form>
+                            {% if short.media_url %}
+                            <form method="POST" action="{{ url_for('main.admin_youtube_automation_upload_tiktok', post_id=short.id) }}" onsubmit="return confirm('Send this reviewed video to your connected TikTok inbox? You will finish editing and publishing inside TikTok.');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-sm btn-dark"><i class="fa-brands fa-tiktok me-1"></i> Send to TikTok</button>
+                            </form>
+                            {% endif %}
+                            {% endif %}
                         </td>
                     </tr>
                     {% else %}
@@ -408,6 +420,9 @@
     </div>
 
     <div class="yt-card">
+        <div class="alert alert-info mb-3">
+            <strong>TikTok:</strong> “Send to TikTok” uploads the video to your TikTok inbox. Open the TikTok notification to add or edit the caption and publish. Afrigen will not label it as public until TikTok confirms the final post.
+        </div>
         <div class="d-flex justify-content-between align-items-center mb-3">
             <h5 class="mb-0" style="color: #F8FAFC; font-weight: 700; font-size: 16px;">
                 <i class="fa-brands fa-youtube text-danger me-2"></i>Published YouTube Shorts
@@ -428,6 +443,18 @@
                             <a href="{{ short.published_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-danger">Watch on YouTube</a>
                             {% else %}
                             <span class="text-muted small">YouTube URL not recorded</span>
+                            {% endif %}
+                            {% if short.media_url %}
+                            <form method="POST" action="{{ url_for('main.admin_youtube_automation_publish_facebook_reel', post_id=short.id) }}" class="mt-1" onsubmit="return confirm('Publish this video as a Reel on the configured Facebook Page?');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-sm btn-primary">Publish Facebook Reel</button>
+                            </form>
+                            {% if short.media_url %}
+                            <form method="POST" action="{{ url_for('main.admin_youtube_automation_upload_tiktok', post_id=short.id) }}" onsubmit="return confirm('Send this reviewed video to your connected TikTok inbox? You will finish editing and publishing inside TikTok.');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-sm btn-dark"><i class="fa-brands fa-tiktok me-1"></i> Send to TikTok</button>
+                            </form>
+                            {% endif %}
                             {% endif %}
                         </td>
                     </tr>

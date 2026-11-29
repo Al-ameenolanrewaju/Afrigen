@@ -356,7 +356,8 @@ def test_preview_is_saved_for_review_and_can_be_published_without_regeneration(t
             assert post.remote_post_id == "yt_reviewed_123"
             assert post.published_url == "https://www.youtube.com/shorts/yt_reviewed_123"
             assert post.published_at is not None
-            assert post.media_url is None
+            # Keep the source MP4 available for the Facebook Reels and TikTok cross-post actions.
+            assert post.media_url == "https://project.supabase.co/storage/v1/object/public/generated-media/youtube/review-short.mp4"
 
 
 def test_preview_publish_lock_prevents_duplicate_youtube_upload():
@@ -428,4 +429,5 @@ def test_preview_publish_reconciliation_records_confirmed_video_without_upload()
             assert post.remote_post_id == "AbC123_xYz"
             assert post.published_url == "https://www.youtube.com/shorts/AbC123_xYz"
             assert post.published_at is not None
-            assert post.media_url is None
+            # Reconciliation must also retain the source MP4 for remaining cross-post destinations.
+            assert post.media_url == "https://project.supabase.co/storage/v1/object/public/generated-media/short.mp4"

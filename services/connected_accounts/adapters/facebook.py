@@ -1,7 +1,7 @@
 """Facebook Page native Graph API adapter for Afrigen Connected Accounts.
 
 Supports official Meta OAuth 2.0 flow for Page Access Tokens and direct Page credentials.
-Uses Meta Graph API v19.0.
+Uses Meta Graph API with a configurable version.
 """
 
 import os
@@ -18,7 +18,7 @@ from utils.encryption import decrypt_token, encrypt_token
 
 logger = logging.getLogger(__name__)
 
-GRAPH_API_VERSION = os.environ.get("FACEBOOK_GRAPH_API_VERSION", "v19.0")
+GRAPH_API_VERSION = os.environ.get("FACEBOOK_GRAPH_API_VERSION", "v27.0")
 GRAPH_BASE_URL = f"https://graph.facebook.com/{GRAPH_API_VERSION}"
 
 
@@ -297,30 +297,71 @@ class FacebookAdapter(BaseProviderAdapter):
             post_message = f"{post_message}\n\n{hashtags}"
 
         try:
-            # 1. Video Publishing
-            if media_url and ("video" in media_type or media_url.endswith((".mp4", ".mov", ".webm"))):
-                video_payload = {
-                    "file_url": media_url,
-                    "description": post_message,
-                    "access_token": token,
-                }
-                title = getattr(content, "title", None)
-                if title:
-                    video_payload["title"] = title[:255]
+            # 1. Native Facebook Page Reels publishing (START -> upload -> FINISH).
+            if media_url and ("video" in media_type or media_url.lower().split("?")[0].endswith((".mp4", ".mov"))):
+                import tempfile
+                temp_path = None
+                try:
+                    with requests.get(media_url, stream=True, timeout=(15, 180)) as download:
+                        download.raise_for_status()
+                        with tempfile.NamedTemporaryFile(delete=False, suffix=".mp4") as video_file:
+                            temp_path = video_file.name
+                            for chunk in download.iter_content(chunk_size=1024 * 1024):
+                                if chunk:
+                                    video_file.write(chunk)
+                    file_size = os.path.getsize(temp_path)
+                    if not file_size:
+                        return {"ok": False, "error": "Facebook Reel source video is empty."}
 
-                resp = requests.post(
-                    f"{GRAPH_BASE_URL}/{page_id}/videos",
-                    data=video_payload,
-                    timeout=60,
-                )
-                res_data = resp.json()
-                if resp.status_code in (200, 201) and "id" in res_data:
-                    video_id = res_data["id"]
-                    post_url = f"https://www.facebook.com/{page_id}/videos/{video_id}/"
-                    logger.info("Facebook video published successfully: %s", video_id)
+                    start = requests.post(
+                        f"{GRAPH_BASE_URL}/{page_id}/video_reels",
+                        data={"upload_phase": "start", "access_token": token},
+                        timeout=30,
+                    )
+                    start_data = start.json()
+                    if start.status_code not in (200, 201) or not start_data.get("video_id") or not start_data.get("upload_url"):
+                        return {"ok": False, "error": f"Facebook Reel upload initialization failed: {start_data.get('error', {}).get('message', start.text)}"}
+
+                    video_id = str(start_data["video_id"])
+                    with open(temp_path, "rb") as video_file:
+                        upload = requests.post(
+                            start_data["upload_url"],
+                            headers={
+                                "Authorization": f"OAuth {token}",
+                                "offset": "0",
+                                "file_size": str(file_size),
+                                "Content-Type": "application/octet-stream",
+                            },
+                            data=video_file,
+                            timeout=180,
+                        )
+                    if upload.status_code not in (200, 201):
+                        return {"ok": False, "error": f"Facebook Reel binary upload failed ({upload.status_code}): {upload.text[:400]}"}
+
+                    finish = requests.post(
+                        f"{GRAPH_BASE_URL}/{page_id}/video_reels",
+                        data={
+                            "upload_phase": "finish",
+                            "video_id": video_id,
+                            "video_state": "PUBLISHED",
+                            "description": post_message[:2200],
+                            "access_token": token,
+                        },
+                        timeout=60,
+                    )
+                    finish_data = finish.json()
+                    if finish.status_code not in (200, 201) or finish_data.get("success") is not True:
+                        return {"ok": False, "error": f"Facebook Reel publish finalization failed: {finish_data.get('error', {}).get('message', finish.text)}"}
+
+                    post_url = f"https://www.facebook.com/reel/{video_id}/"
+                    logger.info("Facebook Page Reel published successfully: %s", video_id)
                     return {"ok": True, "post_id": video_id, "post_url": post_url}
-                error_msg = res_data.get("error", {}).get("message", resp.text)
-                return {"ok": False, "error": f"Facebook video publish failed: {error_msg}"}
+                finally:
+                    if temp_path:
+                        try:
+                            os.remove(temp_path)
+                        except OSError:
+                            logger.warning("Could not remove temporary Facebook Reel upload %s", temp_path)
 
             # 2. Image / Photo Publishing
             elif media_url and any(t in media_type for t in ("image", "flyer", "photo") or media_url.endswith((".jpg", ".jpeg", ".png", ".webp"))):

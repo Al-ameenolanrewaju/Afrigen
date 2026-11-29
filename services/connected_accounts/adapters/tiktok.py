@@ -46,7 +46,7 @@ class TiktokAdapter(BaseProviderAdapter):
         ).rstrip(b"=").decode("ascii")
         session["tiktok_oauth_state"] = state
         session["tiktok_oauth_code_verifier"] = code_verifier
-        scope = os.environ.get("TIKTOK_SCOPE", "user.info.basic,video.publish")
+        scope = os.environ.get("TIKTOK_SCOPE", "user.info.basic,video.upload")
         params = {
             "client_key": client_key,
             "response_type": "code",
@@ -152,35 +152,73 @@ class TiktokAdapter(BaseProviderAdapter):
     def test_connection(self, user_id: int) -> Dict[str, Any]:
         return {"ok": True}
 
-    def publish(self, user_id: int, content: Any, preferences: Any = None) -> Dict[str, Any]:
+    def check_inbox_upload_status(self, user_id: int, publish_id: str) -> Dict[str, Any]:
+        """Refresh the TikTok inbox upload state without initiating another upload."""
         account = ConnectedAccount.query.filter_by(user_id=user_id, provider="tiktok").first()
-        if not account:
-            return {"ok": False, "error": "Not connected"}
-            
+        if not account or not account.encrypted_access_token:
+            return {"ok": False, "error": "TikTok is not connected."}
         access_token = decrypt_token(account.encrypted_access_token)
         expiry = account.token_expiry
         if expiry and expiry.tzinfo is None:
             expiry = expiry.replace(tzinfo=timezone.utc)
-        if account.encrypted_refresh_token and (
-            not expiry or expiry <= datetime.now(timezone.utc)
-        ):
+        if account.encrypted_refresh_token and (not expiry or expiry <= datetime.now(timezone.utc)):
             refreshed = self.refresh(user_id)
             if not refreshed.get("ok"):
                 return refreshed
             access_token = refreshed["access_token"]
-        video_url = getattr(content, "file_url", None) or getattr(content, "video_url", None)
+        try:
+            response = requests.post(
+                "https://open.tiktokapis.com/v2/post/publish/status/fetch/",
+                headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json; charset=UTF-8"},
+                json={"publish_id": publish_id},
+                timeout=20,
+            )
+            payload = response.json()
+            error = payload.get("error", {})
+            if response.status_code != 200 or error.get("code") not in (None, "ok"):
+                return {"ok": False, "error": error.get("message") or response.text[:400]}
+            data = payload.get("data", {})
+            status = data.get("status")
+            if status == "FAILED":
+                return {"ok": False, "status": "failed", "error": data.get("fail_reason") or "TikTok rejected the upload."}
+            if status in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"):
+                return {"ok": True, "status": "uploaded_to_inbox", "message": "Video is available in TikTok inbox. Finish editing and publishing in TikTok."}
+            return {"ok": True, "status": "processing", "message": "TikTok is still processing the video. Check again shortly."}
+        except (requests.RequestException, ValueError) as exc:
+            return {"ok": False, "error": f"Could not check TikTok upload status: {exc}"}
+
+    def publish(self, user_id: int, content: Any, preferences: Any = None) -> Dict[str, Any]:
+        """Upload a reviewed video to the creator's TikTok inbox for final editing/posting."""
+        account = ConnectedAccount.query.filter_by(user_id=user_id, provider="tiktok").first()
+        if not account or not account.encrypted_access_token:
+            return {"ok": False, "error": "TikTok is not connected. Connect the account first."}
+
+        access_token = decrypt_token(account.encrypted_access_token)
+        expiry = account.token_expiry
+        if expiry and expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        if account.encrypted_refresh_token and (not expiry or expiry <= datetime.now(timezone.utc)):
+            refreshed = self.refresh(user_id)
+            if not refreshed.get("ok"):
+                return refreshed
+            access_token = refreshed["access_token"]
+
+        # SocialPost uses media_url. Keep legacy aliases for other callers.
+        video_url = (
+            getattr(content, "media_url", None)
+            or getattr(content, "file_url", None)
+            or getattr(content, "video_url", None)
+        )
         if not video_url:
-            return {"ok": False, "error": "TikTok requires a public video URL."}
+            return {"ok": False, "error": "TikTok requires a stored video URL."}
 
         temp_path = None
         try:
-            print(f"TIKTOK publish start user_id={user_id} media_url_host={video_url.split('/')[2] if '://' in video_url else 'invalid'}")
-            with requests.get(video_url, stream=True, timeout=120) as video_response:
-                print(f"TIKTOK media download status={video_response.status_code}")
-                video_response.raise_for_status()
+            with requests.get(video_url, stream=True, timeout=(15, 180)) as response:
+                response.raise_for_status()
                 with tempfile.NamedTemporaryFile(delete=False, suffix=".mp4") as video_file:
                     temp_path = video_file.name
-                    for chunk in video_response.iter_content(chunk_size=1024 * 1024):
+                    for chunk in response.iter_content(chunk_size=1024 * 1024):
                         if chunk:
                             video_file.write(chunk)
 
@@ -188,35 +226,37 @@ class TiktokAdapter(BaseProviderAdapter):
             if video_size <= 0:
                 return {"ok": False, "error": "TikTok video download was empty."}
 
-            # TikTok requires files under 5 MB to be uploaded whole.
-            # For larger files, chunk_size must be >= 5MB and <= video_size.
-            # We cap it at 10MB to upload in chunks for very large files.
-            chunk_size = min(video_size, 10 * 1024 * 1024)
+            # TikTok inbox upload uses video.upload and does not publish directly.
+            chunk_size = video_size if video_size <= 5 * 1024 * 1024 else 10 * 1024 * 1024
             total_chunk_count = math.ceil(video_size / chunk_size)
             init_response = requests.post(
-                "https://open.tiktokapis.com/v2/post/publish/video/init/",
-                headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json; charset=UTF-8"},
+                "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/",
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "Content-Type": "application/json; charset=UTF-8",
+                },
                 json={
-                    "post_info": {
-                        "title": (getattr(content, "title", None) or "Created with Afrigen")[:150],
-                        "privacy_level": (preferences or {}).get("privacy_level", "SELF_ONLY"),
-                        "disable_duet": False,
-                        "disable_comment": False,
-                        "disable_stitch": False,
-                    },
                     "source_info": {
                         "source": "FILE_UPLOAD",
                         "video_size": video_size,
                         "chunk_size": chunk_size,
                         "total_chunk_count": total_chunk_count,
-                    },
+                    }
                 },
                 timeout=30,
             )
-            print(f"TIKTOK init status={init_response.status_code} response={init_response.text[:500]}")
-            if init_response.status_code not in (200, 201):
-                return {"ok": False, "error": f"TikTok publish failed ({init_response.status_code}): {init_response.text[:500]}"}
-            data = init_response.json().get("data", {})
+            try:
+                init_data = init_response.json()
+            except ValueError:
+                init_data = {}
+            init_error = init_data.get("error", {}) if isinstance(init_data, dict) else {}
+            data = init_data.get("data", {}) if isinstance(init_data, dict) else {}
+            if init_response.status_code != 200 or init_error.get("code") not in (None, "ok"):
+                message = init_error.get("message") or init_response.text[:500]
+                if init_error.get("code") == "scope_not_authorized":
+                    message = "TikTok permission video.upload is missing. Reconnect TikTok and approve the video upload permission."
+                return {"ok": False, "error": f"TikTok inbox upload initialization failed: {message}"}
+
             upload_url = data.get("upload_url")
             publish_id = data.get("publish_id")
             if not upload_url or not publish_id:
@@ -226,6 +266,8 @@ class TiktokAdapter(BaseProviderAdapter):
                 for chunk_number in range(total_chunk_count):
                     first_byte = chunk_number * chunk_size
                     chunk = video_file.read(chunk_size)
+                    if not chunk:
+                        return {"ok": False, "error": "TikTok upload stopped before all video bytes were sent."}
                     last_byte = first_byte + len(chunk) - 1
                     upload_response = requests.put(
                         upload_url,
@@ -235,19 +277,59 @@ class TiktokAdapter(BaseProviderAdapter):
                             "Content-Range": f"bytes {first_byte}-{last_byte}/{video_size}",
                         },
                         data=chunk,
-                        timeout=120,
-                    )
-                    print(
-                        f"TIKTOK upload chunk={chunk_number + 1}/{total_chunk_count} "
-                        f"status={upload_response.status_code} response={upload_response.text[:500]}"
+                        timeout=180,
                     )
                     if upload_response.status_code not in (200, 201, 206):
-                        return {"ok": False, "error": f"TikTok video upload failed ({upload_response.status_code}): {upload_response.text[:500]}"}
+                        return {
+                            "ok": False,
+                            "error": f"TikTok video transfer failed ({upload_response.status_code}): {upload_response.text[:400]}",
+                        }
 
-            return {"ok": True, "post_id": publish_id, "status": "processing"}
+            # Confirm TikTok accepted the upload action. It is not a published post.
+            status_response = requests.post(
+                "https://open.tiktokapis.com/v2/post/publish/status/fetch/",
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "Content-Type": "application/json; charset=UTF-8",
+                },
+                json={"publish_id": publish_id},
+                timeout=20,
+            )
+            try:
+                status_data = status_response.json()
+            except ValueError:
+                status_data = {}
+            status_error = status_data.get("error", {}) if isinstance(status_data, dict) else {}
+            status = (status_data.get("data", {}) or {}).get("status")
+            if status_response.status_code != 200 or status_error.get("code") not in (None, "ok"):
+                # Keep the publish ID so the user can investigate/reconcile instead of retrying blindly.
+                return {
+                    "ok": True,
+                    "post_id": publish_id,
+                    "status": "processing",
+                    "message": "TikTok accepted the upload. Processing status is not confirmed yet; check the TikTok inbox before retrying.",
+                }
+            if status == "FAILED":
+                return {
+                    "ok": False,
+                    "error": f"TikTok rejected the uploaded video: {(status_data.get('data') or {}).get('fail_reason', 'unknown reason')}",
+                }
+            if status not in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"):
+                return {
+                    "ok": True,
+                    "post_id": publish_id,
+                    "status": "processing",
+                    "message": "TikTok is still processing the upload. Check the TikTok inbox shortly; this is not published yet.",
+                }
+
+            return {
+                "ok": True,
+                "post_id": publish_id,
+                "status": "uploaded_to_inbox",
+                "message": "Video delivered to TikTok inbox. Open TikTok notifications/inbox to edit and publish it.",
+            }
         except requests.RequestException as exc:
-            print(f"TIKTOK publish request error type={type(exc).__name__} error={exc}")
-            return {"ok": False, "error": f"TikTok publish failed: {exc}"}
+            return {"ok": False, "error": f"TikTok inbox upload failed: {exc}"}
         finally:
             if temp_path:
                 try:
