@@ -157,7 +157,7 @@ def _build_t2v_request(prompt, style, aspect_ratio, extended, duration="5"):
     The single source of truth shared by the website's async path
     (generate_video_async) and the bot's synchronous path (generate_video), so
     both produce identical high-quality videos:
-      - anime/social  -> AnimateDiff
+      - anime/social  -> LTX-2.3 Fast (mapped to supported 6-20s durations)
       - all others    -> premium Kling AI (5s standard, 10s extended)
     """
     duration = str(duration or "5")
