@@ -3410,7 +3410,7 @@ def fal_webhook():
         if generation.status == 'failed' and user:
             if user.plan == 'free':
                 user.monthly_videos_used = (user.monthly_videos_used or 0) + 1
-            elif user.plan == 'pro':
+            elif is_paid_plan(user.plan):
                 if generation.generation_type == "image":
                     user.credits = max(0, (user.credits or 0) - generation.credit_cost)
                     from services.credits import record_credit_change
