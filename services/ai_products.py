@@ -29,7 +29,7 @@ VIDEO_MODEL_REGISTRY = {
     "text_to_video": {
         "standard": "fal-ai/kling-video/v1/standard/text-to-video",
         "professional": "fal-ai/kling-video/v1/pro/text-to-video",
-        "fast": "fal-ai/fast-animatediff/text-to-video",
+        "fast": "fal-ai/ltx-2.3/text-to-video/fast",
         "legacy_fast": "fal-ai/ltx-video",
     },
     "image_to_video": (
