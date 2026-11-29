@@ -3750,7 +3750,7 @@ def admin_youtube_automation():
 @main.route('/admin/youtube-automation/run', methods=['POST'])
 @admin_required
 def admin_youtube_automation_run():
-    from services.youtube_automation import execute_youtube_automation_pipeline
+    from services.youtube_automation import execute_youtube_automation_pipeline, dispatch_youtube_automation_alert
     from models import SocialPost, db
 
     if request.is_json:
@@ -3787,6 +3787,10 @@ def admin_youtube_automation_run():
             db.session.add(post)
             db.session.commit()
 
+            # Dispatch In-App, Telegram, and Email alerts for successful post/render
+            result['uploaded'] = upload_now
+            dispatch_youtube_automation_alert(current_user.id, True, result)
+
             if request.headers.get('Accept') == 'application/json':
                 return jsonify(result)
 
@@ -3794,12 +3798,16 @@ def admin_youtube_automation_run():
             flash(msg, 'success')
         else:
             err = result.get('error', 'Execution failed.')
+            # Dispatch alert for failure
+            dispatch_youtube_automation_alert(current_user.id, False, {"error": err, "topic": story_id or "random"})
             if request.headers.get('Accept') == 'application/json':
                 return jsonify(result), 400
             flash(f"YouTube Automation Error: {err}", 'danger')
 
     except Exception as exc:
         logger.exception("YouTube Automation error")
+        # Dispatch alert for exception
+        dispatch_youtube_automation_alert(current_user.id, False, {"error": str(exc), "topic": story_id or "random"})
         if request.headers.get('Accept') == 'application/json':
             return jsonify({"ok": False, "error": str(exc)}), 500
         flash(f"Failed to execute YouTube automation: {exc}", 'danger')

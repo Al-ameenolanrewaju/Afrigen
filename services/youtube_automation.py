@@ -15,8 +15,11 @@ import tempfile
 import asyncio
 import subprocess
 import requests
+import logging
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Viral Story Catalog Designed for Afrigen Brand Awareness
@@ -496,3 +499,113 @@ def execute_youtube_automation_pipeline(
                     os.remove(fpath)
                 except Exception:
                     pass
+
+
+def dispatch_youtube_automation_alert(admin_user_id: int, success: bool, details: dict):
+    """
+    Sends multi-channel notifications (In-App, Telegram, Email)
+    to notify the admin when a YouTube Short is successfully posted or fails.
+    """
+    title = details.get("title", "Afrigen YouTube Short")
+    topic = details.get("topic", "African Heritage & Tech")
+    error = details.get("error")
+    shorts_url = details.get("shorts_url") or details.get("video_url")
+    uploaded = details.get("uploaded", False)
+
+    # 1. In-App Notification (Database)
+    try:
+        from models import Notification, db
+        if success:
+            notif_title = "🎬 YouTube Short Published!" if uploaded else "🎬 YouTube Short Rendered (Preview)"
+            notif_msg = (
+                f'Short "{title}" was published to YouTube! Watch: {shorts_url}'
+                if uploaded
+                else f'Short "{title}" was rendered and is ready for review.'
+            )
+            notif_type = "success"
+            notif_link = shorts_url or "/admin/youtube-automation"
+        else:
+            notif_title = "⚠️ YouTube Autopilot Failed"
+            notif_msg = f'Failed to process YouTube Short ({topic}): {error or "Unknown error"}'
+            notif_type = "warning"
+            notif_link = "/admin/youtube-automation"
+
+        notif = Notification(
+            user_id=admin_user_id,
+            title=notif_title,
+            message=notif_msg,
+            link=notif_link,
+            type=notif_type,
+        )
+        db.session.add(notif)
+        db.session.commit()
+        logger.info(f"[YouTube Alert] In-app notification created for user {admin_user_id}")
+    except Exception as e:
+        logger.warning(f"[YouTube Alert] In-app notification failed: {e}")
+
+    # 2. Telegram Alert (Direct to Admin Phone)
+    try:
+        tg_token = os.environ.get("TELEGRAM_BOT_TOKEN")
+        tg_admin_chat_id = os.environ.get("TELEGRAM_ADMIN_CHAT_ID")
+        if tg_token and tg_admin_chat_id:
+            if success and uploaded:
+                tg_text = (
+                    f"🎬 <b>Afrigen YouTube Short Published!</b>\n\n"
+                    f"📌 <b>Title:</b> {title}\n"
+                    f"🌍 <b>Topic:</b> {topic}\n"
+                    f"🔗 <b>Watch:</b> {shorts_url}\n\n"
+                    f"🚀 <i>Zero-cost AI automation: Cloudflare + Edge TTS + FFmpeg</i>"
+                )
+            elif success and not uploaded:
+                tg_text = (
+                    f"🎬 <b>Afrigen YouTube Short Ready (Preview)</b>\n\n"
+                    f"📌 <b>Title:</b> {title}\n"
+                    f"🌍 <b>Topic:</b> {topic}\n"
+                    f"Short rendered successfully and waiting for admin review at /admin/youtube-automation."
+                )
+            else:
+                tg_text = (
+                    f"⚠️ <b>Afrigen YouTube Autopilot Failed</b>\n\n"
+                    f"🌍 <b>Topic:</b> {topic}\n"
+                    f"❌ <b>Error:</b> {error or 'Unknown pipeline error'}\n\n"
+                    f"Check dashboard at: /admin/youtube-automation"
+                )
+
+            requests.post(
+                f"https://api.telegram.org/bot{tg_token}/sendMessage",
+                json={
+                    "chat_id": tg_admin_chat_id,
+                    "text": tg_text,
+                    "parse_mode": "HTML",
+                    "disable_web_page_preview": False
+                },
+                timeout=5
+            )
+            logger.info(f"[YouTube Alert] Telegram alert dispatched to {tg_admin_chat_id}")
+    except Exception as e:
+        logger.warning(f"[YouTube Alert] Telegram alert failed: {e}")
+
+    # 3. Email Alert (Resend via notify_admin_alert)
+    try:
+        from services.alerts import notify_admin_alert
+        if success and uploaded:
+            email_sub = f"🎬 YouTube Short Published: {title}"
+            email_body = (
+                f"Your automated YouTube Short has been published successfully!\n\n"
+                f"Title: {title}\n"
+                f"Topic: {topic}\n"
+                f"URL: {shorts_url}\n\n"
+                f"Created with zero cost using Afrigen AI."
+            )
+            notify_admin_alert(email_sub, email_body)
+        elif not success:
+            email_sub = f"⚠️ YouTube Autopilot Failure: {topic}"
+            email_body = (
+                f"An error occurred during YouTube automation execution:\n\n"
+                f"Topic: {topic}\n"
+                f"Error: {error or 'Unknown error'}\n\n"
+                f"Please review your connected YouTube account and quotas in the admin command center."
+            )
+            notify_admin_alert(email_sub, email_body)
+    except Exception as e:
+        logger.warning(f"[YouTube Alert] Email alert failed: {e}")

@@ -2,7 +2,7 @@
 import pytest
 from unittest.mock import patch, MagicMock
 from app import app
-from models import db, User, ConnectedAccount, SocialPost
+from models import db, User, ConnectedAccount, SocialPost, Notification
 from services.youtube_automation import get_available_topics, VIRAL_AFRIGEN_STORIES
 
 
@@ -122,3 +122,50 @@ def test_admin_run_youtube_automation_pipeline_success():
                 assert latest_post is not None
                 assert latest_post.status == "published"
                 assert "mansa_musa" in latest_post.creative_instructions
+
+                # Check In-App Notification was created
+                notif = Notification.query.filter_by(user_id=admin_user.id).order_by(Notification.created_at.desc()).first()
+                assert notif is not None
+                assert "YouTube Short Published" in notif.title
+                assert notif.type == "success"
+
+
+def test_admin_run_youtube_automation_pipeline_failure():
+    """Verify admin receives failure notifications when generation or upload fails."""
+    with app.test_client() as client:
+        with app.app_context():
+            admin_user = _get_or_create_user("oadedamola07@gmail.com", "superadmin", plan="director")
+
+            with client.session_transaction() as sess:
+                sess['_user_id'] = str(admin_user.id)
+                sess['_fresh'] = True
+
+            mock_failure_result = {
+                "ok": False,
+                "error": "Cloudflare rate limit exceeded on all clusters",
+            }
+
+            with patch("routes.main.is_admin_user", return_value=True), \
+                 patch("services.youtube_automation.execute_youtube_automation_pipeline", return_value=mock_failure_result):
+
+                resp = client.post(
+                    "/admin/youtube-automation/run",
+                    data={
+                        "story_id": "queen_amina",
+                        "privacy_status": "public",
+                        "action": "upload",
+                    },
+                    headers={"Accept": "application/json"}
+                )
+
+                assert resp.status_code == 400
+                data = resp.get_json()
+                assert data["ok"] is False
+
+                # Check In-App Notification was created for failure
+                notif = Notification.query.filter_by(user_id=admin_user.id).order_by(Notification.created_at.desc()).first()
+                assert notif is not None
+                assert "Failed" in notif.title
+                assert "Cloudflare rate limit" in notif.message
+                assert notif.type == "warning"
+
