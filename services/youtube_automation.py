@@ -4,7 +4,7 @@ Fully autonomous video creation and publishing pipeline:
 1. Script & Narrative Generation (Viral African stories & Afrigen awareness)
 2. Free Photorealistic Scene Visuals (Cloudflare Workers AI FLUX.1 with 3-Account Failover)
 3. Free High-Fidelity Voiceover (Microsoft Edge TTS Neural Voices)
-4. Local Video Assembly & Motion (imageio-ffmpeg with Ken Burns zoom & branding banner)
+4. Local Low-Memory Video Assembly (480x854, 15 FPS, one encode per scene)
 5. Automated YouTube Data API v3 Upload (Zero API cost)
 """
 
@@ -307,6 +307,7 @@ def render_short_video(scene_paths: List[str], audio_path: str) -> str:
     os.close(fd_out)
     temp_clips = []
     list_path = None
+    completed = False
     ffmpeg_limits = ["-threads", "1", "-filter_threads", "1", "-filter_complex_threads", "1"]
 
     try:
@@ -386,10 +387,16 @@ def render_short_video(scene_paths: List[str], audio_path: str) -> str:
             raise RuntimeError(f"Final YouTube Short muxing failed: {detail}")
 
         if os.path.exists(output_mp4) and os.path.getsize(output_mp4) > 10000:
+            completed = True
             return output_mp4
         raise RuntimeError("Final rendered YouTube Short MP4 is empty or corrupted.")
 
     finally:
+        if not completed and os.path.exists(output_mp4):
+            try:
+                os.remove(output_mp4)
+            except OSError:
+                pass
         if list_path and os.path.exists(list_path):
             try:
                 os.remove(list_path)
