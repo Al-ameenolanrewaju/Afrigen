@@ -4061,9 +4061,16 @@ def admin_youtube_automation_upload_tiktok(post_id):
             user_id=current_user.id, publish_id=existing.remote_post_id
         )
         if refreshed.get("ok"):
+            previous_status = existing.status
             existing.status = refreshed.get("status", "processing")
             existing.error_details = None
             db.session.commit()
+            if existing.status in ("uploaded_to_inbox", "failed") and existing.status != previous_status:
+                from services.youtube_automation import dispatch_shorts_platform_alert
+                dispatch_shorts_platform_alert(current_user.id, "tiktok", existing.status, {
+                    "title": source.title, "topic": source.creative_instructions,
+                    "error": refreshed.get("error"),
+                })
             if existing.status == "uploaded_to_inbox":
                 flash("TikTok has delivered the video to your inbox. Open TikTok notifications to finish publishing.", "success")
             else:
