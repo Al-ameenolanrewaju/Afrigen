@@ -1,0 +1,296 @@
+{% extends "admin_base.html" %}
+{% block title %}Admin — Autonomous YouTube Marketing Engine{% endblock %}
+
+{% block content %}
+<style>
+    .yt-hero-card {
+        background: linear-gradient(135deg, #111827 0%, #1A1D2E 100%);
+        border: 1px solid #FF0000;
+        border-radius: 16px;
+        padding: 2rem;
+        margin-bottom: 2rem;
+        box-shadow: 0 4px 25px rgba(255, 0, 0, 0.15);
+    }
+
+    .yt-card {
+        background: #111827;
+        border: 1px solid #222F43;
+        border-radius: 14px;
+        padding: 1.75rem;
+        margin-bottom: 1.5rem;
+        transition: border-color 0.2s ease;
+    }
+
+    .yt-card:hover {
+        border-color: #3B82F6;
+    }
+
+    .pipeline-step-box {
+        background: #0B0F19;
+        border: 1px solid #1E293B;
+        border-radius: 10px;
+        padding: 1rem 1.25rem;
+        height: 100%;
+    }
+
+    .btn-youtube-launch {
+        background: linear-gradient(135deg, #FF0000 0%, #CC0000 100%);
+        color: #FFFFFF;
+        font-weight: 700;
+        border: none;
+        border-radius: 10px;
+        padding: 0.85rem 1.75rem;
+        font-size: 1rem;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.65rem;
+        box-shadow: 0 4px 20px rgba(255, 0, 0, 0.4);
+        transition: all 0.2s ease;
+    }
+
+    .btn-youtube-launch:hover:not(:disabled) {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 25px rgba(255, 0, 0, 0.6);
+        color: #FFFFFF;
+    }
+</style>
+
+<div class="container-fluid p-0">
+    <!-- Executive Header -->
+    <div class="yt-hero-card">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <span class="badge" style="background: rgba(255, 0, 0, 0.2); color: #FF4D4D; border: 1px solid rgba(255, 0, 0, 0.4); font-size: 11px; font-weight: 700; letter-spacing: 0.5px;">
+                        <i class="fa-brands fa-youtube me-1"></i> ADMIN-EXCLUSIVE &bull; ZERO-COST MARKETING PIPELINE
+                    </span>
+                    <span class="badge bg-dark text-muted" style="font-size: 11px;">Autopilot Awareness</span>
+                </div>
+                <h1 style="color: #F8FAFC; font-weight: 800; font-size: 1.85rem; margin: 0 0 0.4rem 0;">
+                    Afrigen YouTube Automation Engine
+                </h1>
+                <p style="color: #CBD5E1; font-size: 0.95rem; margin: 0; max-width: 800px; line-height: 1.6;">
+                    Autonomous video production engine designed to create organic viral awareness for Afrigen on YouTube Shorts at <strong>zero financial cost ($0.00)</strong>.
+                </p>
+            </div>
+            <div>
+                <a href="{{ url_for('main.connected_accounts') }}" class="btn btn-sm btn-outline-light d-inline-flex align-items-center gap-2 px-3 py-2" style="border-radius: 8px;">
+                    <i class="fa-solid fa-plug"></i> Connected Accounts
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Architecture & Channel Status Grid -->
+    <div class="row g-4 mb-4">
+        <!-- Connected Channel Status -->
+        <div class="col-lg-5">
+            <div class="yt-card h-100 mb-0">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="mb-0" style="color: #F8FAFC; font-weight: 700; font-size: 16px;">
+                        <i class="fa-brands fa-youtube text-danger me-2"></i>Destination YouTube Channel
+                    </h5>
+                    {% if youtube_account %}
+                    <span class="badge bg-success text-white" style="font-size: 11px;">● Connected</span>
+                    {% else %}
+                    <span class="badge bg-danger text-white" style="font-size: 11px;">● Not Connected</span>
+                    {% endif %}
+                </div>
+
+                {% if youtube_account %}
+                <div class="p-3 rounded mb-3" style="background: #0B0F19; border: 1px solid #1E293B;">
+                    <div class="d-flex align-items-center gap-3">
+                        <div style="width: 44px; height: 44px; border-radius: 50%; background: rgba(255, 0, 0, 0.15); border: 1px solid rgba(255, 0, 0, 0.35); display: flex; align-items: center; justify-content: center; font-size: 20px; color: #FF4D4D;">
+                            <i class="fa-brands fa-youtube"></i>
+                        </div>
+                        <div>
+                            <strong style="color: #F8FAFC; font-size: 15px; display: block;">{{ youtube_account.account_name or 'YouTube Channel' }}</strong>
+                            <small style="color: #94A3B8; font-size: 12px;">ID: {{ youtube_account.account_identifier or 'Channel Linked' }}</small>
+                        </div>
+                    </div>
+                </div>
+                <div class="d-flex justify-content-between align-items-center pt-2 border-top" style="border-color: #222F43 !important;">
+                    <small style="color: #94A3B8;">Connected since {{ youtube_account.connected_at.strftime('%b %d, %Y') if youtube_account.connected_at else 'Active' }}</small>
+                    <a href="{{ url_for('main.connected_accounts') }}" class="small text-info text-decoration-none">Change Channel &rarr;</a>
+                </div>
+                {% else %}
+                <div class="p-3 rounded text-center mb-3" style="background: #0B0F19; border: 1px solid #1E293B;">
+                    <p style="color: #CBD5E1; font-size: 13px; margin-bottom: 12px;">
+                        Connect your brand's YouTube channel once via Google OAuth to enable automated zero-cost publishing.
+                    </p>
+                    <a href="{{ url_for('main.connected_accounts') }}" class="btn btn-sm btn-danger px-3 py-2 fw-bold">
+                        <i class="fa-brands fa-youtube me-1"></i> Connect YouTube Channel
+                    </a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Zero-Cost Pipeline Architecture -->
+        <div class="col-lg-7">
+            <div class="yt-card h-100 mb-0">
+                <h5 class="mb-3" style="color: #F8FAFC; font-weight: 700; font-size: 16px;">
+                    <i class="fa-solid fa-microchip text-warning me-2"></i>100% Zero-Cost Execution Pipeline
+                </h5>
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <div class="pipeline-step-box">
+                            <span class="badge bg-dark text-warning mb-1" style="font-size: 10px;">STAGE 1: VISUALS</span>
+                            <strong style="color: #F8FAFC; font-size: 13px; display: block;">Cloudflare FLUX.1</strong>
+                            <p style="color: #94A3B8; font-size: 11px; margin: 2px 0 0 0;">3-account fallback cluster generates 4 vertical scenes ($0.00).</p>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="pipeline-step-box">
+                            <span class="badge bg-dark text-success mb-1" style="font-size: 10px;">STAGE 2: SPEECH</span>
+                            <strong style="color: #F8FAFC; font-size: 13px; display: block;">Edge TTS Neural</strong>
+                            <p style="color: #94A3B8; font-size: 11px; margin: 2px 0 0 0;">Native Nigerian voice (Abeo/Ezinne) with human cadence ($0.00).</p>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="pipeline-step-box">
+                            <span class="badge bg-dark text-info mb-1" style="font-size: 10px;">STAGE 3: VIDEO &amp; API</span>
+                            <strong style="color: #F8FAFC; font-size: 13px; display: block;">FFmpeg &amp; YouTube API</strong>
+                            <p style="color: #94A3B8; font-size: 11px; margin: 2px 0 0 0;">Ken Burns zoom + Afrigen watermark + 10k free daily quota ($0.00).</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Production Launcher Form -->
+    <div class="yt-card mb-4">
+        <h4 style="color: #F8FAFC; font-weight: 700; margin-bottom: 0.5rem;">
+            <i class="fa-solid fa-clapperboard text-warning me-2"></i>Produce &amp; Publish Automated YouTube Short
+        </h4>
+        <p style="color: #94A3B8; font-size: 13px; margin-bottom: 1.5rem;">
+            Select a viral narrative theme engineered to highlight Afrigen's creative capabilities. The engine will synthesize script, images, speech, motion, and publish directly to YouTube.
+        </p>
+
+        <form method="POST" action="{{ url_for('main.admin_youtube_automation_run') }}" id="ytProduceForm">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div class="row g-3 mb-4">
+                <!-- Theme / Topic -->
+                <div class="col-md-6">
+                    <label class="form-label text-uppercase fw-bold" style="color: #CBD5E1; font-size: 12px; letter-spacing: 0.5px;">
+                        Awareness Narrative Topic
+                    </label>
+                    <select name="story_id" class="form-select bg-dark text-white border-secondary" style="border-radius: 8px; padding: 10px 14px;">
+                        <option value="">🎲 Random High-Performing Viral Story</option>
+                        {% for t in topics %}
+                        <option value="{{ t.id }}">{{ t.topic }} &mdash; {{ t.title }}</option>
+                        {% endfor %}
+                    </select>
+                    <small style="color: #64748B; font-size: 11px;">Each story includes an authentic call-to-action driving viewers to <code>afrigen.com.ng</code>.</small>
+                </div>
+
+                <!-- Visibility / Privacy -->
+                <div class="col-md-3">
+                    <label class="form-label text-uppercase fw-bold" style="color: #CBD5E1; font-size: 12px; letter-spacing: 0.5px;">
+                        YouTube Visibility
+                    </label>
+                    <select name="privacy_status" class="form-select bg-dark text-white border-secondary" style="border-radius: 8px; padding: 10px 14px;">
+                        <option value="public" selected>Public (Immediate Live Reach)</option>
+                        <option value="unlisted">Unlisted (Review Link First)</option>
+                        <option value="private">Private (Channel Archive)</option>
+                    </select>
+                </div>
+
+                <!-- Action Mode -->
+                <div class="col-md-3">
+                    <label class="form-label text-uppercase fw-bold" style="color: #CBD5E1; font-size: 12px; letter-spacing: 0.5px;">
+                        Action
+                    </label>
+                    <select name="action" class="form-select bg-dark text-white border-secondary" style="border-radius: 8px; padding: 10px 14px;">
+                        <option value="upload" selected>Produce &amp; Upload to Channel</option>
+                        <option value="preview">Render Preview Video Only</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="d-flex align-items-center gap-3">
+                <button type="submit" class="btn-youtube-launch" id="btnLaunchYT" {% if not youtube_account %}disabled title="Connect YouTube first"{% endif %}>
+                    <i class="fa-brands fa-youtube"></i>
+                    <span>Produce &amp; Launch YouTube Short ($0 Cost)</span>
+                </button>
+                <div id="ytSpinner" style="display: none; color: #F5A623; font-size: 13px;">
+                    <i class="fa-solid fa-spinner fa-spin me-2"></i> Synthesizing speech, generating scenes, and mastering video... (takes ~30-45s)
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- Recent Published Shorts History -->
+    <div class="yt-card">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h5 class="mb-0" style="color: #F8FAFC; font-weight: 700; font-size: 16px;">
+                <i class="fa-solid fa-clock-rotate-left text-warning me-2"></i>Published Automated Shorts Archive
+            </h5>
+            <span class="badge bg-dark text-muted">{{ recent_shorts|length }} Logged</span>
+        </div>
+
+        <div class="table-responsive">
+            <table class="admin-table" style="font-size: 13px;">
+                <thead>
+                    <tr>
+                        <th>Video Title</th>
+                        <th>Format</th>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for short in recent_shorts %}
+                    <tr>
+                        <td style="color: #F8FAFC; font-weight: 600; max-width: 380px;">
+                            <i class="fa-brands fa-youtube text-danger me-2"></i>{{ short.title or short.caption }}
+                        </td>
+                        <td><span class="badge bg-dark text-info">YouTube Short (9:16)</span></td>
+                        <td>
+                            {% if short.status == 'published' %}
+                            <span class="badge bg-success text-white">Published Live</span>
+                            {% else %}
+                            <span class="badge bg-secondary text-white">{{ short.status|title }}</span>
+                            {% endif %}
+                        </td>
+                        <td style="color: #94A3B8;">{{ short.created_at.strftime('%b %d, %Y &bull; %H:%M') if short.created_at else '—' }}</td>
+                        <td>
+                            {% if short.published_url %}
+                            <a href="{{ short.published_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-danger py-1 px-2" style="font-size: 11px;">
+                                <i class="fa-solid fa-play me-1"></i> Watch on YouTube &rarr;
+                            </a>
+                            {% else %}
+                            <span class="text-muted small">No URL</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="5" class="text-center text-muted py-4">
+                            No automated YouTube Shorts generated yet. Click "Produce &amp; Launch YouTube Short" above to create your first video!
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+document.getElementById('ytProduceForm')?.addEventListener('submit', function() {
+    const btn = document.getElementById('btnLaunchYT');
+    const spinner = document.getElementById('ytSpinner');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-2"></i> Producing Short Video...';
+    }
+    if (spinner) {
+        spinner.style.display = 'block';
+    }
+});
+</script>
+{% endblock %}

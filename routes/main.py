@@ -2541,6 +2541,7 @@ def blog():
 
 @main.route('/blog/<slug>')
 def blog_post(slug):
+
     if not slug or slug.strip().lower() == 'null':
         return redirect(url_for('main.blog'))
     from services.blog import get_post
@@ -3718,6 +3719,92 @@ def admin_marketing_campaign_launch(id):
             flash('Email campaign queued, but social publishing failed. Review the delivery status below.', 'warning')
     flash(f'Campaign launched. Email delivery will process in batches for {campaign.total_audience} opted-in recipients.', 'success')
     return redirect(url_for('main.admin_marketing_campaigns'))
+
+
+# ---------- Admin Zero-Cost YouTube Automation ----------
+
+@main.route('/admin/youtube-automation', methods=['GET'])
+@admin_required
+def admin_youtube_automation():
+    from models import ConnectedAccount, SocialPost
+    from services.youtube_automation import get_available_topics
+
+    youtube_account = ConnectedAccount.query.filter_by(user_id=current_user.id, provider="youtube").first()
+    topics = get_available_topics()
+    
+    recent_shorts = (
+        SocialPost.query.filter_by(user_id=current_user.id, platform="youtube")
+        .order_by(SocialPost.created_at.desc())
+        .limit(20)
+        .all()
+    )
+    
+    return render_template(
+        'main/admin_youtube_automation.html',
+        youtube_account=youtube_account,
+        topics=topics,
+        recent_shorts=recent_shorts,
+    )
+
+
+@main.route('/admin/youtube-automation/run', methods=['POST'])
+@admin_required
+def admin_youtube_automation_run():
+    from services.youtube_automation import execute_youtube_automation_pipeline
+    from models import SocialPost, db
+
+    if request.is_json:
+        payload = request.get_json() or {}
+        story_id = payload.get('story_id') or None
+        privacy_status = payload.get('privacy_status', 'public')
+        action = payload.get('action', 'upload')
+    else:
+        story_id = request.form.get('story_id') or None
+        privacy_status = request.form.get('privacy_status', 'public')
+        action = request.form.get('action', 'upload')
+    upload_now = (action == 'upload')
+
+    try:
+        result = execute_youtube_automation_pipeline(
+            admin_user_id=current_user.id,
+            story_id=story_id,
+            privacy_status=privacy_status,
+            upload_now=upload_now,
+        )
+
+        if result.get('ok'):
+            post = SocialPost(
+                user_id=current_user.id,
+                platform="youtube",
+                title=result.get("title"),
+                caption=result.get("title"),
+                status="published" if upload_now else "ready",
+                published_url=result.get("shorts_url") or result.get("video_url"),
+                published_at=datetime.now(timezone.utc) if upload_now else None,
+                media_type="video",
+                creative_instructions=f"Autonomous zero-cost YouTube Short ({result.get('topic')})",
+            )
+            db.session.add(post)
+            db.session.commit()
+
+            if request.headers.get('Accept') == 'application/json':
+                return jsonify(result)
+
+            msg = f"YouTube Short successfully produced and published: {result.get('shorts_url') or result.get('video_url')}" if upload_now else "Preview Short rendered successfully."
+            flash(msg, 'success')
+        else:
+            err = result.get('error', 'Execution failed.')
+            if request.headers.get('Accept') == 'application/json':
+                return jsonify(result), 400
+            flash(f"YouTube Automation Error: {err}", 'danger')
+
+    except Exception as exc:
+        logger.exception("YouTube Automation error")
+        if request.headers.get('Accept') == 'application/json':
+            return jsonify({"ok": False, "error": str(exc)}), 500
+        flash(f"Failed to execute YouTube automation: {exc}", 'danger')
+
+    return redirect(url_for('main.admin_youtube_automation'))
 
 
 @main.route('/admin/newsletter/campaigns')

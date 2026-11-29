@@ -23,6 +23,9 @@
         <a href="{{ url_for('main.admin_command_centre') }}" class="btn btn-sm d-inline-flex align-items-center gap-2" style="background: rgba(245, 166, 35, 0.15); color: #F5A623; border: 1px solid rgba(245, 166, 35, 0.4); font-weight: 700; border-radius: 6px; padding: 7px 14px; text-decoration: none;">
             <i class="fa-solid fa-gauge-high"></i> Command Centre
         </a>
+        <a href="{{ url_for('main.admin_youtube_automation') }}" class="btn btn-sm d-inline-flex align-items-center gap-2" style="background: rgba(239, 68, 68, 0.15); color: #F87171; border: 1px solid rgba(239, 68, 68, 0.4); font-weight: 700; border-radius: 6px; padding: 7px 14px; text-decoration: none;">
+            <i class="fa-brands fa-youtube" style="color: #FF4444;"></i> YouTube Autopilot
+        </a>
         <a href="{{ url_for('main.admin_promo_campaigns') }}" class="btn btn-sm d-inline-flex align-items-center gap-2" style="background: #F5A623; color: #0B0F19; font-weight: 700; border-radius: 6px; padding: 7px 14px; text-decoration: none;">
             <i class="fa-solid fa-bullhorn"></i> Blast Promo Campaign
         </a>
@@ -924,6 +927,18 @@
             <div class="admin-chart-container h-100 mb-0">
                 <h5 class="admin-chart-title mb-3"><i class="fa-solid fa-rocket me-2 text-warning"></i>Growth Engine Launchpad</h5>
                 <div class="d-flex flex-column gap-3">
+                    <div class="p-3 rounded d-flex justify-content-between align-items-center" style="background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.25);">
+                        <div>
+                            <div class="d-flex align-items-center gap-2">
+                                <strong style="color: #F87171;"><i class="fa-brands fa-youtube me-1"></i> YouTube Autopilot (Zero Cost)</strong>
+                                <span class="badge" style="background: rgba(16, 185, 129, 0.2); color: #34D399; font-size: 10px;">Free Tier AI</span>
+                            </div>
+                            <div class="small text-muted">Generate viral African history/tech Shorts with Cloudflare + Edge-TTS + local FFmpeg & publish directly to YouTube</div>
+                        </div>
+                        <a href="{{ url_for('main.admin_youtube_automation') }}" class="btn-admin text-decoration-none" style="color: #F87171; border-color: rgba(239, 68, 68, 0.4);">
+                            Launch &rarr;
+                        </a>
+                    </div>
                     <div class="p-3 rounded d-flex justify-content-between align-items-center" style="background: #111827; border: 1px solid #1F2937;">
                         <div>
                             <strong style="color: #F0F6FC;">Promotional Campaigns</strong>

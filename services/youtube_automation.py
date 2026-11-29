@@ -1,0 +1,498 @@
+"""Zero-Cost YouTube Shorts Automation Engine for Afrigen.
+
+Fully autonomous video creation and publishing pipeline:
+1. Script & Narrative Generation (Viral African stories & Afrigen awareness)
+2. Free Photorealistic Scene Visuals (Cloudflare Workers AI FLUX.1 with 3-Account Failover)
+3. Free High-Fidelity Voiceover (Microsoft Edge TTS Neural Voices)
+4. Local Video Assembly & Motion (imageio-ffmpeg with Ken Burns zoom & branding banner)
+5. Automated YouTube Data API v3 Upload (Zero API cost)
+"""
+
+import os
+import json
+import random
+import tempfile
+import asyncio
+import subprocess
+import requests
+from typing import Dict, Any, List, Optional
+from datetime import datetime, timezone
+
+# ---------------------------------------------------------------------------
+# Viral Story Catalog Designed for Afrigen Brand Awareness
+# ---------------------------------------------------------------------------
+VIRAL_AFRIGEN_STORIES = [
+    {
+        "id": "mansa_musa",
+        "topic": "The Richest Man in Human History",
+        "title": "The Richest Man to Ever Live Was African 👑 #Shorts #Afrigen",
+        "hook": "You think Elon Musk or Jeff Bezos are rich? History's wealthiest human made them look like amateurs.",
+        "narration": (
+            "You think Elon Musk or Jeff Bezos are rich? History's wealthiest human made them look like amateurs. "
+            "In 1324, Emperor Mansa Musa of Mali traveled across the Sahara with sixty thousand men and literal caravans of pure gold. "
+            "He gave away so much gold in Cairo that he collapsed the regional gold market for over a decade. "
+            "His empire controlled over half of the entire Old World's gold and salt supply. "
+            "This video was generated 100% with AI on Afrigen. Bring your own African stories to life for free at afrigen.com.ng."
+        ),
+        "visual_prompts": [
+            "Hyperrealistic portrait of Emperor Mansa Musa in opulent 14th century gold-threaded robes, wearing majestic crown, holding golden scepter, golden hour lighting, cinematic 35mm photography, vertical 9:16 framing",
+            "Massive royal royal caravan of 60000 soldiers and camels carrying gleaming chests of gold crossing the golden Sahara desert dunes at sunset, epic scale, cinematic depth of field, vertical 9:16",
+            "Mansa Musa distributing glowing gold coins to crowds in ancient grand Cairo market, opulent sandstone architecture, volumetric light rays, vertical 9:16",
+            "Futuristic modern African storyteller looking at glowing holographic film screens, ultra-modern studio background, warm cinematic amber glow, high-end 8k render, vertical 9:16"
+        ],
+        "tags": ["Shorts", "Afrigen", "AfricanHistory", "MansaMusa", "RichHistory", "AIArt", "AIAnimation"],
+        "description": (
+            "The untold story of Mansa Musa — the wealthiest human in history.\n\n"
+            "✨ Produced entirely with Afrigen Creative Intelligence.\n"
+            "🚀 Create your own AI videos, images, and cinema stories for free: https://www.afrigen.com.ng\n\n"
+            "#Shorts #Afrigen #MansaMusa #AfricanHistory #AIArt #Storytelling"
+        )
+    },
+    {
+        "id": "queen_amina",
+        "topic": "The Warrior Queen Who Built Fortress Cities",
+        "title": "The 16th-Century Warrior Queen of Zaria ⚔️ #Shorts #Afrigen",
+        "hook": "Before modern military tacticians, a 16th-century African queen dominated thirty-four years of battlefield warfare.",
+        "narration": (
+            "Before modern military tacticians, a 16th-century African queen dominated thirty-four years of battlefield warfare without a single defeat. "
+            "Queen Amina of Zazzau led twenty thousand cavalrymen into combat, expanding her kingdom across West Africa. "
+            "She personally engineered massive earthen defensive walls that still stand today in modern Nigeria. "
+            "Her bravery inspired generations of warriors across the continent. "
+            "Directed and rendered with Afrigen AI. Create stunning African cinema and visuals at afrigen.com.ng."
+        ),
+        "visual_prompts": [
+            "Fierce and regal portrait of Queen Amina of Zaria in leather battle armor and royal headwrap, holding steel battle spear, intense gaze, cinematic dramatic rim lighting, vertical 9:16",
+            "Queen Amina leading a massive Hausa cavalry charge on horseback across the savanna plains, dust rising, dramatic motion blur, 8k cinematic shot, vertical 9:16",
+            "Ancient monumental earthen mud ramparts and fortified watchtowers of ancient Zaria glowing under a starry night sky with torches, vertical 9:16",
+            "Cinematic film director chair looking at an interactive AI visual monitor showcasing Queen Amina, modern dark studio aesthetic, vertical 9:16"
+        ],
+        "tags": ["Shorts", "Afrigen", "QueenAmina", "AfricanWarriors", "NigeriaHistory", "WomenInHistory", "AIArt"],
+        "description": (
+            "Meet Queen Amina of Zazzau — the warrior queen who built legendary fortress cities.\n\n"
+            "🎬 Directed and generated with Afrigen Creative Intelligence.\n"
+            "👉 Try Afrigen for free: https://www.afrigen.com.ng\n\n"
+            "#Shorts #Afrigen #QueenAmina #AfricanHistory #WomenWarriors"
+        )
+    },
+    {
+        "id": "lagos_2050",
+        "topic": "Lagos in the Year 2050 — Cyberpunk Megacity",
+        "title": "What Will Lagos Look Like in 2050? 🏙️⚡ #Shorts #Afrigen",
+        "hook": "By 2050, Lagos will be the world's most populous megacity. Here is what it will look like.",
+        "narration": (
+            "By 2050, Lagos is projected to become the world's most populous megacity with over thirty million residents. "
+            "Imagine high-speed maglev transit gliding over Lekki Lagoon, while solar-glass skyscrapers tower into the Atlantic clouds. "
+            "Afrobeats and holographic fashion bazaars illuminate the bustling night markets from Marina to Ikeja. "
+            "African innovation is accelerating at lightspeed. "
+            "This entire cinematic vision was designed using Afrigen AI. Build your own future stories at afrigen.com.ng."
+        ),
+        "visual_prompts": [
+            "Hyperfuturistic Lagos Nigeria in 2050, sleek solar-glass skyscrapers towering over Lekki lagoon, glowing neon bridges, flying sky-transit, vertical 9:16",
+            "Futuristic young Nigerian woman in glowing holographic Ankara streetwear walking through a cyberpunk night market in Marina Lagos, neon reflections, vertical 9:16",
+            "High-speed solar maglev train speeding across modern architectural suspension bridge over ocean waters at sunset, vertical 9:16",
+            "Creative tech designer wearing smart AR glasses visualizing African megacities, sleek amber glow, vertical 9:16"
+        ],
+        "tags": ["Shorts", "Afrigen", "Lagos2050", "Afrofuturism", "Cyberpunk", "FutureAfrica", "AIAnimation"],
+        "description": (
+            "A cinematic glimpse into Lagos, Nigeria in the year 2050.\n\n"
+            "⚡ Visualized and rendered with Afrigen Creative Intelligence.\n"
+            "🔥 Start creating AI videos & images: https://www.afrigen.com.ng\n\n"
+            "#Shorts #Afrigen #Lagos2050 #Afrofuturism #TechInAfrica"
+        )
+    },
+    {
+        "id": "benin_bronzes",
+        "topic": "The Lost Mathematical City of Benin",
+        "title": "The African City Built on Fractal Mathematics 📐🏛️ #Shorts #Afrigen",
+        "hook": "Did you know that in the 13th century, an African empire built city walls four times longer than the Great Wall of China?",
+        "narration": (
+            "In the 13th century, the Kingdom of Benin engineered earthworks four times longer than the Great Wall of China. "
+            "Guinness World Records called it the largest earthworks ever constructed prior to the mechanical era. "
+            "The city was designed with mathematical fractal precision and lit by streetlights centuries before European cities. "
+            "Ancient African engineering was centuries ahead of its time. "
+            "Discover and direct the greatest stories of our heritage with Afrigen AI at afrigen.com.ng."
+        ),
+        "visual_prompts": [
+            "Ancient Kingdom of Benin royal palace with towering wooden turrets, bronze relief plaques on pillars, royal courtiers in coral beads, volumetric lighting, vertical 9:16",
+            "Aerial cinematic panoramic view of the ancient Great Walls of Benin stretching infinitely across green rain forests, ancient earthwork architecture, vertical 9:16",
+            "Intricate glowing ancient Benin bronze sculptured mask with master craftsmanship and coral bead crown, museum dramatic spotlight, vertical 9:16",
+            "African digital creator editing high-definition historical documentary on a laptop in modern studio, warm ambient light, vertical 9:16"
+        ],
+        "tags": ["Shorts", "Afrigen", "BeninEmpire", "AfricanHistory", "AncientEngineering", "AIArt"],
+        "description": (
+            "The forgotten mathematical architecture of the ancient Benin Kingdom.\n\n"
+            "🏛️ Produced with Afrigen Creative Intelligence.\n"
+            "✨ Generate your own African cinematic media: https://www.afrigen.com.ng\n\n"
+            "#Shorts #Afrigen #BeninKingdom #HistoryFacts #AfricanExcellence"
+        )
+    }
+]
+
+
+def get_available_topics() -> List[Dict[str, Any]]:
+    """Return catalog of awareness stories."""
+    return [
+        {"id": s["id"], "topic": s["topic"], "title": s["title"]}
+        for s in VIRAL_AFRIGEN_STORIES
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Zero-Cost Voiceover Synthesis (Edge TTS)
+# ---------------------------------------------------------------------------
+async def _synthesize_edge_tts(script: str, voice: str, out_path: str):
+    import edge_tts
+    communicate = edge_tts.Communicate(script, voice)
+    await communicate.save(out_path)
+
+
+def generate_short_voiceover(script: str, voice: str = "en-NG-AbeoNeural") -> str:
+    """Synthesize voiceover using Microsoft Edge TTS (100% free, natural neural voices)."""
+    fd, tmp_audio = tempfile.mkstemp(suffix=".mp3")
+    os.close(fd)
+    try:
+        asyncio.run(_synthesize_edge_tts(script, voice, tmp_audio))
+        if os.path.exists(tmp_audio) and os.path.getsize(tmp_audio) > 1000:
+            return tmp_audio
+        raise RuntimeError("Generated audio file is empty")
+    except Exception as exc:
+        if os.path.exists(tmp_audio):
+            try:
+                os.remove(tmp_audio)
+            except Exception:
+                pass
+        raise RuntimeError(f"Edge TTS synthesis error: {exc}")
+
+
+# ---------------------------------------------------------------------------
+# Zero-Cost Visual Generation (Cloudflare Workers AI FLUX.1 Schnell)
+# ---------------------------------------------------------------------------
+def generate_short_scenes(visual_prompts: List[str]) -> List[str]:
+    """Generate vertical 9:16 images for each scene using Cloudflare Workers AI with 3-account fallback."""
+    from services.cloudflare_ai import generate_cloudflare_image
+    scene_image_paths = []
+
+    for idx, prompt in enumerate(visual_prompts):
+        try:
+            result = generate_cloudflare_image(
+                prompt=prompt,
+                aspect_ratio="9:16",
+                account_user_id=1,
+            )
+            image_bytes = result.get("image_bytes")
+            if not image_bytes and result.get("image_url"):
+                resp = requests.get(result["image_url"], timeout=30)
+                if resp.ok:
+                    image_bytes = resp.content
+
+            if image_bytes:
+                fd, img_path = tempfile.mkstemp(suffix=f"_scene_{idx}.jpg")
+                os.close(fd)
+                with open(img_path, "wb") as f:
+                    f.write(image_bytes)
+                scene_image_paths.append(img_path)
+            else:
+                print(f"[YouTube Automation] Scene {idx} failed to return bytes: {result.get('error')}")
+        except Exception as exc:
+            print(f"[YouTube Automation] Error generating scene {idx}: {exc}")
+
+    if not scene_image_paths:
+        raise RuntimeError("Could not generate any scene images from Cloudflare Workers AI.")
+    return scene_image_paths
+
+
+# ---------------------------------------------------------------------------
+# Zero-Cost Video Rendering & Motion (imageio-ffmpeg)
+# ---------------------------------------------------------------------------
+def get_audio_duration(audio_path: str, ffmpeg_exe: str) -> float:
+    """Determine audio duration using ffprobe or ffmpeg stdout."""
+    try:
+        cmd = [ffmpeg_exe, "-i", audio_path]
+        res = subprocess.run(cmd, stderr=subprocess.PIPE, stdout=subprocess.PIPE, text=True, timeout=15)
+        # Parse Duration: 00:00:34.50
+        for line in res.stderr.splitlines():
+            if "Duration:" in line:
+                part = line.split("Duration:")[1].split(",")[0].strip()
+                h, m, s = part.split(":")
+                return float(h) * 3600 + float(m) * 60 + float(s)
+    except Exception:
+        pass
+    return 35.0  # Fallback default duration in seconds
+
+
+def render_short_video(scene_paths: List[str], audio_path: str) -> str:
+    """Stitch scenes with Ken Burns motion, overlay voiceover audio & Afrigen branding into an MP4."""
+    import imageio_ffmpeg
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+
+    total_duration = get_audio_duration(audio_path, ffmpeg_exe)
+    num_scenes = max(1, len(scene_paths))
+    scene_duration = total_duration / num_scenes
+
+    fd_out, output_mp4 = tempfile.mkstemp(suffix="_youtube_short.mp4")
+    os.close(fd_out)
+
+    temp_clips = []
+    try:
+        for idx, img_path in enumerate(scene_paths):
+            fd_clip, clip_path = tempfile.mkstemp(suffix=f"_clip_{idx}.mp4")
+            os.close(fd_clip)
+            temp_clips.append(clip_path)
+
+            # Ken Burns zoom animation: slow zoom-in from 1.0 to 1.15
+            fps = 25
+            total_frames = int(scene_duration * fps)
+            zoom_filter = (
+                f"zoompan=z='min(zoom+0.0012,1.15)':d={total_frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                f"s=1080x1920:fps={fps}"
+            )
+
+            cmd = [
+                ffmpeg_exe, "-y",
+                "-loop", "1",
+                "-i", img_path,
+                "-t", str(scene_duration),
+                "-vf", zoom_filter,
+                "-c:v", "libx264",
+                "-pix_fmt", "yuv420p",
+                "-preset", "veryfast",
+                clip_path
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            if proc.returncode != 0:
+                print(f"[FFmpeg Zoom Error] Scene {idx}: {proc.stderr[:300]}")
+
+        # Concat text list
+        fd_list, list_path = tempfile.mkstemp(suffix="_concat.txt")
+        os.close(fd_list)
+        with open(list_path, "w", encoding="utf-8") as f:
+            for cp in temp_clips:
+                f.write(f"file '{cp.replace(os.sep, '/')}'\n")
+
+        # Concat and overlay voiceover audio + Afrigen branding banner
+        # Draw bottom brand pill: "Created with Afrigen AI • afrigen.com.ng"
+        branding_filter = (
+            "drawbox=y=ih-120:color=black@0.7:width=iw:height=70:t=fill,"
+            "drawtext=text='Created with Afrigen AI  |  afrigen.com.ng':fontcolor=white:fontsize=32:"
+            "x=(w-text_w)/2:y=h-85"
+        )
+
+        final_cmd = [
+            ffmpeg_exe, "-y",
+            "-f", "concat",
+            "-safe", "0",
+            "-i", list_path,
+            "-i", audio_path,
+            "-vf", branding_filter,
+            "-c:v", "libx264",
+            "-c:a", "aac",
+            "-b:a", "192k",
+            "-shortest",
+            "-pix_fmt", "yuv420p",
+            "-preset", "fast",
+            output_mp4
+        ]
+
+        final_proc = subprocess.run(final_cmd, capture_output=True, text=True, timeout=180)
+        if final_proc.returncode != 0:
+            # Fallback without drawtext if font isn't available
+            simple_cmd = [
+                ffmpeg_exe, "-y",
+                "-f", "concat",
+                "-safe", "0",
+                "-i", list_path,
+                "-i", audio_path,
+                "-c:v", "libx264",
+                "-c:a", "aac",
+                "-shortest",
+                "-pix_fmt", "yuv420p",
+                "-preset", "fast",
+                output_mp4
+            ]
+            subprocess.run(simple_cmd, capture_output=True, text=True, timeout=180)
+
+        if os.path.exists(list_path):
+            os.remove(list_path)
+
+        if os.path.exists(output_mp4) and os.path.getsize(output_mp4) > 10000:
+            return output_mp4
+        raise RuntimeError("Final rendered YouTube short MP4 is empty or corrupted.")
+
+    finally:
+        for cp in temp_clips:
+            if os.path.exists(cp):
+                try:
+                    os.remove(cp)
+                except Exception:
+                    pass
+
+
+# ---------------------------------------------------------------------------
+# YouTube API Upload (Zero Cost via Google Data API v3)
+# ---------------------------------------------------------------------------
+def upload_short_to_youtube(
+    admin_user_id: int,
+    video_path: str,
+    title: str,
+    description: str,
+    privacy_status: str = "public"
+) -> Dict[str, Any]:
+    """Upload MP4 video to connected YouTube channel using YoutubeAdapter."""
+    from services.connected_accounts.adapters.youtube import YoutubeAdapter
+    from models import ConnectedAccount
+    from utils.encryption import decrypt_token
+
+    account = ConnectedAccount.query.filter_by(user_id=admin_user_id, provider="youtube").first()
+    if not account:
+        return {
+            "ok": False,
+            "error": "No YouTube channel connected for admin. Connect your YouTube channel first in Connected Accounts."
+        }
+
+    adapter = YoutubeAdapter()
+    expiry = account.token_expiry
+    if expiry and expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+    if account.encrypted_refresh_token and (not expiry or expiry <= datetime.now(timezone.utc)):
+        refreshed = adapter.refresh(admin_user_id)
+        if not refreshed.get("ok"):
+            return refreshed
+        access_token = refreshed["access_token"]
+    else:
+        access_token = decrypt_token(account.encrypted_access_token)
+
+    try:
+        video_size = os.path.getsize(video_path)
+        with open(video_path, "rb") as f:
+            video_bytes = f.read()
+
+        metadata = {
+            "snippet": {
+                "title": title[:100],
+                "description": description[:5000],
+                "categoryId": "27",  # Education
+            },
+            "status": {
+                "privacyStatus": privacy_status,
+                "selfDeclaredMadeForKids": False
+            }
+        }
+
+        # Resumable upload initialization
+        init_res = requests.post(
+            "https://www.googleapis.com/upload/youtube/v3/videos",
+            params={"part": "snippet,status", "uploadType": "resumable"},
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "X-Upload-Content-Type": "video/mp4",
+                "X-Upload-Content-Length": str(video_size),
+                "Content-Type": "application/json",
+            },
+            data=json.dumps(metadata),
+            timeout=120,
+        )
+
+        if init_res.status_code not in (200, 201):
+            return {"ok": False, "error": f"YouTube upload initialization failed: {init_res.text[:300]}"}
+
+        upload_url = init_res.headers.get("Location")
+        if not upload_url:
+            return {"ok": False, "error": "YouTube did not return an upload location URL."}
+
+        upload_res = requests.put(
+            upload_url,
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "video/mp4",
+            },
+            data=video_bytes,
+            timeout=360,
+        )
+
+        if upload_res.status_code not in (200, 201):
+            return {"ok": False, "error": f"YouTube video upload failed: {upload_res.text[:300]}"}
+
+        data = upload_res.json()
+        video_id = data.get("id")
+        return {
+            "ok": True,
+            "video_id": video_id,
+            "url": f"https://youtu.be/{video_id}",
+            "shorts_url": f"https://www.youtube.com/shorts/{video_id}"
+        }
+
+    except requests.RequestException as exc:
+        return {"ok": False, "error": f"YouTube network error: {exc}"}
+
+
+# ---------------------------------------------------------------------------
+# Master Autonomous Pipeline Execution
+# ---------------------------------------------------------------------------
+def execute_youtube_automation_pipeline(
+    admin_user_id: int,
+    story_id: Optional[str] = None,
+    privacy_status: str = "public",
+    upload_now: bool = True
+) -> Dict[str, Any]:
+    """Execute complete zero-cost YouTube Short generation & upload."""
+    story = None
+    if story_id:
+        for s in VIRAL_AFRIGEN_STORIES:
+            if s["id"] == story_id:
+                story = s
+                break
+    if not story:
+        story = random.choice(VIRAL_AFRIGEN_STORIES)
+
+    temp_files = []
+    try:
+        # 1. Voiceover
+        print(f"[YouTube Automation] Generating neural voiceover for: {story['title']}")
+        voiceover_file = generate_short_voiceover(story["narration"])
+        temp_files.append(voiceover_file)
+
+        # 2. Visuals
+        print(f"[YouTube Automation] Generating {len(story['visual_prompts'])} vertical scene images via Cloudflare Workers AI...")
+        scene_files = generate_short_scenes(story["visual_prompts"])
+        temp_files.extend(scene_files)
+
+        # 3. Video Rendering
+        print("[YouTube Automation] Assembling Short MP4 with Ken Burns zoom & branding...")
+        video_file = render_short_video(scene_files, voiceover_file)
+        temp_files.append(video_file)
+
+        # 4. Upload or return preview
+        if upload_now:
+            print("[YouTube Automation] Uploading Short to YouTube channel...")
+            upload_result = upload_short_to_youtube(
+                admin_user_id=admin_user_id,
+                video_path=video_file,
+                title=story["title"],
+                description=story["description"],
+                privacy_status=privacy_status
+            )
+            return {
+                "ok": upload_result.get("ok", False),
+                "title": story["title"],
+                "topic": story["topic"],
+                "video_url": upload_result.get("url"),
+                "shorts_url": upload_result.get("shorts_url"),
+                "error": upload_result.get("error")
+            }
+        else:
+            return {
+                "ok": True,
+                "title": story["title"],
+                "topic": story["topic"],
+                "local_video_path": video_file,
+                "message": "Rendered video preview successfully."
+            }
+
+    finally:
+        # Cleanup temporary files (except the returned output video if not uploaded)
+        for fpath in temp_files:
+            if upload_now and os.path.exists(fpath):
+                try:
+                    os.remove(fpath)
+                except Exception:
+                    pass

@@ -1,0 +1,124 @@
+"""Tests for Admin YouTube Automation & Awareness Engine."""
+import pytest
+from unittest.mock import patch, MagicMock
+from app import app
+from models import db, User, ConnectedAccount, SocialPost
+from services.youtube_automation import get_available_topics, VIRAL_AFRIGEN_STORIES
+
+
+@pytest.fixture(autouse=True)
+def setup_db():
+    app.config["WTF_CSRF_ENABLED"] = False
+    with app.app_context():
+        db.create_all()
+        yield
+        db.session.rollback()
+
+
+def _get_or_create_user(email, username, plan="free"):
+    user = User.query.filter_by(email=email).first()
+    if not user:
+        user = User(
+            email=email,
+            username=username,
+            password="testpassword",
+            plan=plan,
+        )
+        db.session.add(user)
+        db.session.commit()
+    return user
+
+
+def test_available_topics():
+    """Verify built-in viral African story topics are defined."""
+    topics = get_available_topics()
+    assert len(topics) >= 4
+    topic_ids = [t["id"] for t in topics]
+    assert "mansa_musa" in topic_ids
+    assert "queen_amina" in topic_ids
+    assert "lagos_2050" in topic_ids
+
+
+def test_non_admin_cannot_access_youtube_automation():
+    """Verify regular non-admin user is blocked from YouTube automation dashboard."""
+    with app.test_client() as client:
+        with app.app_context():
+            regular_user = _get_or_create_user("creator_yt@afrigen.com", "creator_yt", plan="creator")
+
+            with client.session_transaction() as sess:
+                sess['_user_id'] = str(regular_user.id)
+                sess['_fresh'] = True
+
+            with patch("routes.main.is_admin_user", return_value=False):
+                # Try GET dashboard
+                resp = client.get("/admin/youtube-automation", follow_redirects=False)
+                assert resp.status_code in (302, 403)
+
+                # Try POST trigger
+                resp_run = client.post("/admin/youtube-automation/run", data={"action": "preview"}, follow_redirects=False)
+                assert resp_run.status_code in (302, 403)
+
+
+def test_admin_can_view_youtube_dashboard():
+    """Verify admin can view the YouTube automation dashboard."""
+    with app.test_client() as client:
+        with app.app_context():
+            admin_user = _get_or_create_user("oadedamola07@gmail.com", "superadmin", plan="director")
+
+            with client.session_transaction() as sess:
+                sess['_user_id'] = str(admin_user.id)
+                sess['_fresh'] = True
+
+            with patch("routes.main.is_admin_user", return_value=True):
+                resp = client.get("/admin/youtube-automation")
+                assert resp.status_code == 200
+                html = resp.get_data(as_text=True)
+                assert "YouTube Autopilot" in html
+                assert "Afrigen Awareness" in html or "Awareness" in html
+
+
+def test_admin_run_youtube_automation_pipeline_success():
+    """Verify admin can trigger a zero-cost Short generation and record in SocialPost."""
+    with app.test_client() as client:
+        with app.app_context():
+            admin_user = _get_or_create_user("oadedamola07@gmail.com", "superadmin", plan="director")
+
+            with client.session_transaction() as sess:
+                sess['_user_id'] = str(admin_user.id)
+                sess['_fresh'] = True
+
+            mock_pipeline_result = {
+                "ok": True,
+                "topic": "mansa_musa",
+                "title": "Mansa Musa's Golden Pilgrimage #Shorts",
+                "description": "How Mansa Musa put Africa on the map. Created with Afrigen AI https://www.afrigen.com.ng",
+                "video_url": "/static/uploads/youtube_shorts/mansa_musa_test.mp4",
+                "video_id": "yt_mock_12345",
+                "shorts_url": "https://youtube.com/shorts/yt_mock_12345",
+                "uploaded": True,
+            }
+
+            with patch("routes.main.is_admin_user", return_value=True), \
+                 patch("services.youtube_automation.execute_youtube_automation_pipeline", return_value=mock_pipeline_result):
+
+                resp = client.post(
+                    "/admin/youtube-automation/run",
+                    data={
+                        "story_id": "mansa_musa",
+                        "privacy_status": "public",
+                        "action": "upload",
+                    },
+                    headers={"Accept": "application/json"}
+                )
+
+                assert resp.status_code == 200
+                data = resp.get_json()
+                assert data["ok"] is True
+                assert data["video_id"] == "yt_mock_12345"
+                assert "shorts/yt_mock_12345" in data["shorts_url"]
+
+                # Check SocialPost entry was created
+                latest_post = SocialPost.query.filter_by(user_id=admin_user.id, platform="youtube").order_by(SocialPost.created_at.desc()).first()
+                assert latest_post is not None
+                assert latest_post.status == "published"
+                assert "mansa_musa" in latest_post.creative_instructions
