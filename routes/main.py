@@ -4025,11 +4025,11 @@ def admin_youtube_automation_run():
         payload = request.get_json() or {}
         story_id = payload.get('story_id') or None
         privacy_status = payload.get('privacy_status', 'public')
-        action = payload.get('action', 'upload')
+        action = payload.get('action', 'preview')
     else:
         story_id = request.form.get('story_id') or None
         privacy_status = request.form.get('privacy_status', 'public')
-        action = request.form.get('action', 'upload')
+        action = request.form.get('action', 'preview')
     upload_now = (action == 'upload')
 
     try:
