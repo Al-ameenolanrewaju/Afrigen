@@ -281,3 +281,66 @@ def test_youtube_upload_survives_social_post_database_failure():
             assert data["record_saved"] is False
             assert "Do not generate it again" in data["warning"]
             alert.assert_not_called()
+
+
+def test_preview_is_saved_for_review_and_can_be_published_without_regeneration(tmp_path):
+    """A rendered preview stays pending until the admin explicitly uploads it."""
+    preview_file = tmp_path / "review-short.mp4"
+    preview_file.write_bytes(b"test-video-bytes")
+
+    with app.test_client() as client:
+        with app.app_context():
+            admin_user = _get_or_create_user("youtube_review@afrigen.com", "youtube_review", plan="director")
+            with client.session_transaction() as sess:
+                sess["_user_id"] = str(admin_user.id)
+                sess["_fresh"] = True
+
+            preview_result = {
+                "ok": True,
+                "topic": "benin_city",
+                "title": "The African City Built on Fractal Mathematics",
+                "local_video_path": str(preview_file),
+            }
+            with patch("routes.main.is_admin_user", return_value=True), \
+                 patch("services.youtube_automation.execute_youtube_automation_pipeline", return_value=preview_result):
+                response = client.post(
+                    "/admin/youtube-automation/run",
+                    data={"story_id": "benin_city", "action": "preview"},
+                    headers={"Accept": "application/json"},
+                )
+
+            assert response.status_code == 200
+            post = SocialPost.query.filter_by(
+                user_id=admin_user.id, platform="youtube", status="ready"
+            ).order_by(SocialPost.created_at.desc()).first()
+            assert post is not None
+            assert post.media_url == str(preview_file)
+            assert post.published_url is None
+            assert post.published_at is None
+
+            preview_response = client.get(f"/admin/youtube-automation/preview/{post.id}")
+            assert preview_response.status_code == 200
+            assert preview_response.mimetype == "video/mp4"
+
+            upload_result = {
+                "ok": True,
+                "video_id": "yt_reviewed_123",
+                "url": "https://youtu.be/yt_reviewed_123",
+                "shorts_url": "https://www.youtube.com/shorts/yt_reviewed_123",
+            }
+            with patch("routes.main.is_admin_user", return_value=True), \
+                 patch("services.youtube_automation.upload_short_to_youtube", return_value=upload_result), \
+                 patch("services.youtube_automation.dispatch_youtube_automation_alert"):
+                publish_response = client.post(
+                    f"/admin/youtube-automation/publish/{post.id}",
+                    data={"privacy_status": "public"},
+                    follow_redirects=False,
+                )
+
+            assert publish_response.status_code == 302
+            db.session.refresh(post)
+            assert post.status == "published"
+            assert post.remote_post_id == "yt_reviewed_123"
+            assert post.published_url == "https://www.youtube.com/shorts/yt_reviewed_123"
+            assert post.published_at is not None
+            assert post.media_url is None
