@@ -16,10 +16,12 @@ import asyncio
 import subprocess
 import requests
 import logging
+import threading
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
+_YOUTUBE_AUTOMATION_LOCK = threading.Lock()
 
 # ---------------------------------------------------------------------------
 # Viral Story Catalog Designed for Afrigen Brand Awareness
@@ -520,6 +522,12 @@ def execute_youtube_automation_pipeline(
     upload_now: bool = True
 ) -> Dict[str, Any]:
     """Execute complete zero-cost YouTube Short generation & upload."""
+    # A single 512 MiB Render instance must never render two Shorts concurrently.
+    if not _YOUTUBE_AUTOMATION_LOCK.acquire(blocking=False):
+        return {
+            "ok": False,
+            "error": "A YouTube Short is already being generated. Wait for it to finish before starting another.",
+        }
     story = None
     if story_id:
         for s in VIRAL_AFRIGEN_STORIES:
@@ -585,6 +593,7 @@ def execute_youtube_automation_pipeline(
                     os.remove(fpath)
                 except OSError:
                     logger.warning("[YouTube Automation] Could not remove temporary file: %s", fpath)
+        _YOUTUBE_AUTOMATION_LOCK.release()
 
 
 def dispatch_youtube_automation_alert(admin_user_id: int, success: bool, details: dict):
