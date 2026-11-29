@@ -170,22 +170,20 @@ def test_admin_run_youtube_automation_pipeline_failure():
                 assert notif.type == "warning"
 
 def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
-    """Scene generation must use the public Cloudflare image function signature."""
+    """Cloudflare scenes are downscaled to 480x854 before being kept on disk."""
     import os
+    from io import BytesIO
+    from PIL import Image
     from services.youtube_automation import generate_short_scenes
 
+    image_buffer = BytesIO()
+    Image.new("RGB", (1024, 1792), "navy").save(image_buffer, format="PNG")
+    image_bytes = image_buffer.getvalue()
+
     def fake_generate_image(prompt, aspect_ratio="1:1"):
-        return {
-            "success": True,
-            "image_url": f"https://images.example/{prompt}.png",
-        }
+        return {"success": True, "image_bytes": image_bytes}
 
-    mock_response = MagicMock()
-    mock_response.ok = True
-    mock_response.content = b"test-image-bytes"
-
-    with patch("services.cloudflare_ai.generate_cloudflare_image", side_effect=fake_generate_image) as generate, \
-         patch("services.youtube_automation.requests.get", return_value=mock_response):
+    with patch("services.cloudflare_ai.generate_cloudflare_image", side_effect=fake_generate_image) as generate:
         paths = generate_short_scenes(["scene-one", "scene-two"])
 
     try:
@@ -194,14 +192,18 @@ def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
             {"prompt": "scene-one", "aspect_ratio": "9:16"},
             {"prompt": "scene-two", "aspect_ratio": "9:16"},
         ]
-        assert all(os.path.getsize(path) > 0 for path in paths)
+        for path in paths:
+            with Image.open(path) as image:
+                assert image.size == (480, 840)
+                assert image.format == "JPEG"
+            assert os.path.getsize(path) < len(image_bytes)
     finally:
         for path in paths:
             if os.path.exists(path):
                 os.remove(path)
 
 def test_render_short_video_uses_low_memory_ffmpeg_settings(tmp_path):
-    """The Short renderer must cap threads and encode at mobile-friendly 720p."""
+    """Render each scene once at 480x854/15fps and stream-copy the final concat."""
     import os
     from services.youtube_automation import render_short_video
 
@@ -225,14 +227,16 @@ def test_render_short_video_uses_low_memory_ffmpeg_settings(tmp_path):
 
     try:
         assert os.path.getsize(rendered) > 10000
-        assert len(commands) == 2
-        for command in commands:
-            assert "-threads" in command
-            assert command[command.index("-threads") + 1] == "1"
-            assert "-preset" in command
-            assert command[command.index("-preset") + 1] == "ultrafast"
-        assert "s=720x1280" in " ".join(commands[0])
-        assert "-filter_threads" in commands[0]
+        assert len(commands) == 2  # one scene encode + final audio mux
+        scene_command, mux_command = commands
+        assert "-threads" in scene_command
+        assert scene_command[scene_command.index("-threads") + 1] == "1"
+        assert scene_command[scene_command.index("-preset") + 1] == "ultrafast"
+        assert "s=480x854:fps=15" in " ".join(scene_command)
+        assert "-filter_complex_threads" in scene_command
+        assert "-c:v" in mux_command
+        assert mux_command[mux_command.index("-c:v") + 1] == "copy"
+        assert "-c:a" in mux_command
     finally:
         if os.path.exists(rendered):
             os.remove(rendered)
