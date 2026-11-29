@@ -267,7 +267,7 @@ def test_youtube_upload_survives_social_post_database_failure():
             with patch("routes.main.is_admin_user", return_value=True), \
                  patch("services.youtube_automation.execute_youtube_automation_pipeline", return_value=uploaded_result), \
                  patch("routes.main.db.session.commit", side_effect=OperationalError("INSERT", {}, Exception("SSL SYSCALL error: EOF detected"))), \
-                 patch("routes.main.dispatch_youtube_automation_alert") as alert:
+                 patch("services.youtube_automation.dispatch_youtube_automation_alert") as alert:
                 response = client.post(
                     "/admin/youtube-automation/run",
                     data={"story_id": "lagos_2050", "action": "upload"},
