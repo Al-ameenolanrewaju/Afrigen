@@ -46,7 +46,15 @@ class TiktokAdapter(BaseProviderAdapter):
         ).rstrip(b"=").decode("ascii")
         session["tiktok_oauth_state"] = state
         session["tiktok_oauth_code_verifier"] = code_verifier
-        scope = os.environ.get("TIKTOK_SCOPE", "user.info.basic,video.upload")
+        configured_scopes = {
+            item.strip() for item in os.environ.get(
+                "TIKTOK_SCOPE", "user.info.basic,video.upload"
+            ).split(",") if item.strip()
+        }
+        # Inbox uploads require video.upload; do not let an older Render
+        # environment override omit it from the OAuth consent screen.
+        configured_scopes.update({"user.info.basic", "video.upload"})
+        scope = ",".join(sorted(configured_scopes))
         params = {
             "client_key": client_key,
             "response_type": "code",
@@ -93,6 +101,12 @@ class TiktokAdapter(BaseProviderAdapter):
 
             token_data = response.json()
             access_token = token_data.get("access_token")
+            requested_scopes = {
+                item.strip() for item in os.environ.get(
+                    "TIKTOK_SCOPE", "user.info.basic,video.upload"
+                ).split(",") if item.strip()
+            }
+            requested_scopes.update({"user.info.basic", "video.upload"})
             open_id = token_data.get("open_id")
             account_name = "TikTok User"
             if access_token:
@@ -112,6 +126,10 @@ class TiktokAdapter(BaseProviderAdapter):
                 "expires_in": token_data.get("expires_in"),
                 "account_identifier": open_id,
                 "account_name": account_name,
+                "metadata": {
+                    "granted_scopes": token_data.get("scope", ""),
+                    "requested_scopes": ",".join(sorted(requested_scopes)),
+                },
             }
         except requests.RequestException as exc:
             return {"ok": False, "error": str(exc)}
