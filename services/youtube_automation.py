@@ -134,11 +134,65 @@ VIRAL_AFRIGEN_STORIES = [
 ]
 
 
+# Additional evergreen African stories, technology, culture and future-facing ideas.
+EXTRA_SHORT_TOPICS = [
+    ("great_zimbabwe", "Great Zimbabwe: The Stone City That Defied Time", "How did builders create a vast stone city without mortar?"),
+    ("timbuktu", "Timbuktu: The Library City of the Sahara", "A desert city became one of the world's great centres of learning."),
+    ("yoruba_cosmology", "The Yoruba Universe: A World of Orishas and Meaning", "Explore the layered universe in Yoruba traditional thought."),
+    ("nok_culture", "The Nok Civilization: Africa's Ancient Terracotta Mystery", "Centuries-old terracotta art reveals a remarkable early culture."),
+    ("swahili_trade", "The Swahili Coast: Africa's Ocean Trading Cities", "How coastal cities connected Africa with the wider world."),
+    ("benin_bronze", "The Benin Bronzes: Masterpieces of Lost-Wax Casting", "The extraordinary craft behind the famous royal artworks."),
+    ("kente", "Kente: The Meaning Woven Into Every Pattern", "The colours and patterns of Ghana's iconic woven cloth."),
+    ("adinkra", "Adinkra Symbols: A Visual Language of Wisdom", "Symbols that carry proverbs, values and ideas."),
+    ("african_drum", "How African Rhythms Travelled Around the World", "Trace the influence of African rhythm across global music."),
+    ("mali_empire", "The Mali Empire: A West African Superpower", "A powerful empire shaped trade, scholarship and culture."),
+    ("sankore", "Sankore University: The Scholars of Timbuktu", "Meet the scholars and manuscripts of a historic learning centre."),
+    ("osun_osogbo", "Osun-Osogbo: The Sacred Forest of Yoruba Heritage", "A living cultural landscape recognised around the world."),
+    ("alagomeji", "The Ancient Walls of Kano: A City Within Defences", "The story of the historic walls that once surrounded Kano."),
+    ("lake_chad", "Lake Chad: The Changing Lifeline of the Sahel", "Why this lake matters to millions across the region."),
+    ("afrobeats", "Afrobeats: From Lagos Streets to Global Stages", "How a sound from West Africa reached audiences worldwide."),
+    ("nollywood", "Nollywood: How Nigeria Built a Film Powerhouse", "The creative system behind one of the world's largest film industries."),
+    ("mobile_money", "How Mobile Money Changed African Commerce", "Digital payments reshaped everyday business across the continent."),
+    ("solar_africa", "Solar Power: The Opportunity Across Africa", "Why distributed solar could transform energy access."),
+    ("african_startups", "African Startups Solving Local Problems", "Innovators building practical products for African markets."),
+    ("lagos_transport", "The Future of Transport in Lagos", "Imagine cleaner, faster ways to move through a megacity."),
+    ("african_architecture", "African Architecture That Inspires the Future", "From earthen design to modern sustainable buildings."),
+    ("sahel_great_green_wall", "The Great Green Wall: A Continental Restoration Project", "The ambitious effort to restore land across the Sahel."),
+    ("ethiopian_coffee", "Coffee's Ethiopian Roots", "The story of coffee's origins and its journey around the world."),
+    ("swahili_language", "Swahili: A Language Connecting East Africa", "How a coastal language became a bridge across borders."),
+]
+
+def get_story_catalog() -> List[Dict[str, Any]]:
+    """Return the built-in stories plus additional structured topics."""
+    stories = list(VIRAL_AFRIGEN_STORIES)
+    for topic_id, title, hook in EXTRA_SHORT_TOPICS:
+        stories.append({
+            "id": topic_id,
+            "topic": title,
+            "title": f"{title} | African Stories #Shorts #Afrigen",
+            "hook": hook,
+            "narration": (
+                f"{hook} This story is part of Africa's rich history, culture and innovation. "
+                "There is much more to discover when we look beyond the headlines. "
+                "Explore and create cinematic African stories with Afrigen at afrigen.com.ng."
+            ),
+            "visual_prompts": [
+                f"Cinematic documentary establishing shot illustrating {title}, historically respectful, photorealistic, vertical 9:16",
+                f"Detailed cinematic scene showing the central subject of {title}, rich natural textures, dramatic lighting, vertical 9:16",
+                f"Wide cinematic environment connected to {title}, authentic African setting, atmospheric light, vertical 9:16",
+                "Modern African creative studio with a filmmaker reviewing a cinematic documentary on a large screen, vertical 9:16",
+            ],
+            "tags": ["Shorts", "Afrigen", "Africa", "AfricanStories", "Culture", "History"],
+            "description": f"{title}\n\nCreated with Afrigen AI. Explore more at https://afrigen.com.ng",
+        })
+    return stories
+
+
 def get_available_topics() -> List[Dict[str, Any]]:
-    """Return catalog of awareness stories."""
+    """Return the complete catalog of available Shorts topics."""
     return [
         {"id": s["id"], "topic": s["topic"], "title": s["title"]}
-        for s in VIRAL_AFRIGEN_STORIES
+        for s in get_story_catalog()
     ]
 
 
@@ -529,13 +583,14 @@ def execute_youtube_automation_pipeline(
             "error": "A YouTube Short is already being generated. Wait for it to finish before starting another.",
         }
     story = None
+    story_catalog = get_story_catalog()
     if story_id:
-        for s in VIRAL_AFRIGEN_STORIES:
+        for s in story_catalog:
             if s["id"] == story_id:
                 story = s
                 break
     if not story:
-        story = random.choice(VIRAL_AFRIGEN_STORIES)
+        story = random.choice(story_catalog)
 
     temp_files = []
     video_file = None
