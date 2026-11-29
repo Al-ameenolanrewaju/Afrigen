@@ -141,7 +141,7 @@ def get_available_topics() -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-# Zero-Cost Voiceover Synthesis (Edge TTS)
+# Zero-Cost Voiceover Synthesis (Edge TTS + Google TTS Fallback)
 # ---------------------------------------------------------------------------
 async def _synthesize_edge_tts(script: str, voice: str, out_path: str):
     import edge_tts
@@ -149,14 +149,64 @@ async def _synthesize_edge_tts(script: str, voice: str, out_path: str):
     await communicate.save(out_path)
 
 
+def _synthesize_fallback_tts(text: str, out_path: str) -> bool:
+    """Zero-cost fallback speech synthesis via Google TTS when Edge TTS encounters 403 or network errors."""
+    import re
+    import urllib.parse
+
+    sentences = re.split(r'([.?!,;:\n]+)', text)
+    chunks = []
+    current = ""
+    for part in sentences:
+        if len(current) + len(part) < 140:
+            current += part
+        else:
+            if current.strip():
+                chunks.append(current.strip())
+            current = part
+    if current.strip():
+        chunks.append(current.strip())
+
+    audio_bytes = bytearray()
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    }
+    for chunk in chunks:
+        if not chunk.strip():
+            continue
+        encoded_q = urllib.parse.quote(chunk)
+        url = f"https://translate.google.com/translate_tts?ie=UTF-8&q={encoded_q}&tl=en&client=tw-ob"
+        try:
+            resp = requests.get(url, headers=headers, timeout=12)
+            if resp.status_code == 200 and resp.content:
+                audio_bytes.extend(resp.content)
+        except Exception as e:
+            logger.warning(f"[TTS Fallback] Chunk synthesis warning: {e}")
+
+    if len(audio_bytes) > 1000:
+        with open(out_path, "wb") as f:
+            f.write(audio_bytes)
+        return True
+    return False
+
+
 def generate_short_voiceover(script: str, voice: str = "en-NG-AbeoNeural") -> str:
-    """Synthesize voiceover using Microsoft Edge TTS (100% free, natural neural voices)."""
+    """Synthesize voiceover using Microsoft Edge TTS with automatic Google TTS fallback (100% free)."""
     fd, tmp_audio = tempfile.mkstemp(suffix=".mp3")
     os.close(fd)
     try:
-        asyncio.run(_synthesize_edge_tts(script, voice, tmp_audio))
-        if os.path.exists(tmp_audio) and os.path.getsize(tmp_audio) > 1000:
-            return tmp_audio
+        try:
+            asyncio.run(_synthesize_edge_tts(script, voice, tmp_audio))
+            if os.path.exists(tmp_audio) and os.path.getsize(tmp_audio) > 1000:
+                return tmp_audio
+        except Exception as edge_err:
+            logger.warning(f"[Voiceover] Edge TTS error ({edge_err}), engaging zero-cost Google TTS fallback...")
+            if _synthesize_fallback_tts(script, tmp_audio):
+                if os.path.exists(tmp_audio) and os.path.getsize(tmp_audio) > 1000:
+                    logger.info("[Voiceover] Fallback TTS successfully generated audio.")
+                    return tmp_audio
+            raise RuntimeError(f"Edge TTS ({edge_err}) and fallback synthesis failed.")
+
         raise RuntimeError("Generated audio file is empty")
     except Exception as exc:
         if os.path.exists(tmp_audio):
@@ -164,7 +214,7 @@ def generate_short_voiceover(script: str, voice: str = "en-NG-AbeoNeural") -> st
                 os.remove(tmp_audio)
             except Exception:
                 pass
-        raise RuntimeError(f"Edge TTS synthesis error: {exc}")
+        raise RuntimeError(f"Voiceover synthesis error: {exc}")
 
 
 # ---------------------------------------------------------------------------

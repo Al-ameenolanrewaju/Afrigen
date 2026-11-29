@@ -8,6 +8,42 @@ import requests
 VOICEOVER_VOICE = os.environ.get("VOICEOVER_VOICE", "en-NG-AbeoNeural")
 
 
+def _fallback_google_tts(text, out_path):
+    """Zero-cost fallback TTS using Google Translate TTS."""
+    import re
+    import urllib.parse
+    sentences = re.split(r'([.?!,;:\n]+)', text)
+    chunks = []
+    current = ""
+    for part in sentences:
+        if len(current) + len(part) < 140:
+            current += part
+        else:
+            if current.strip():
+                chunks.append(current.strip())
+            current = part
+    if current.strip():
+        chunks.append(current.strip())
+
+    audio_bytes = bytearray()
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    for chunk in chunks:
+        if not chunk.strip():
+            continue
+        url = f"https://translate.google.com/translate_tts?ie=UTF-8&q={urllib.parse.quote(chunk)}&tl=en&client=tw-ob"
+        try:
+            resp = requests.get(url, headers=headers, timeout=10)
+            if resp.status_code == 200 and resp.content:
+                audio_bytes.extend(resp.content)
+        except Exception:
+            pass
+    if len(audio_bytes) > 500:
+        with open(out_path, "wb") as f:
+            f.write(audio_bytes)
+        return True
+    return False
+
+
 def generate_speech_audio(script, voice=VOICEOVER_VOICE):
     """Synthesize speech with a selected Nigerian English neural voice and upload it."""
     tmp_path = os.path.join(tempfile.gettempdir(), f"speech_{os.urandom(8).hex()}.mp3")
@@ -19,7 +55,12 @@ def generate_speech_audio(script, voice=VOICEOVER_VOICE):
             communicate = edge_tts.Communicate(script, voice)
             await communicate.save(tmp_path)
 
-        asyncio.run(_synthesize())
+        try:
+            asyncio.run(_synthesize())
+        except Exception as e:
+            print(f"Edge TTS error in generate_speech_audio ({e}), falling back to Google TTS...")
+            _fallback_google_tts(script, tmp_path)
+
         audio_url = fal_client.upload_file(tmp_path)
         if not audio_url:
             raise RuntimeError("No audio URL returned from upload")
