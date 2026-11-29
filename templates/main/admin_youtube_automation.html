@@ -402,6 +402,12 @@
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="btn btn-sm btn-primary">Publish Facebook Reel</button>
                             </form>
+                            {% if short.media_url %}
+                            <form method="POST" action="{{ url_for('main.admin_youtube_automation_upload_tiktok', post_id=short.id) }}" onsubmit="return confirm('Send this reviewed video to your connected TikTok inbox? You will finish editing and publishing inside TikTok.');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-sm btn-dark"><i class="fa-brands fa-tiktok me-1"></i> Send to TikTok</button>
+                            </form>
+                            {% endif %}
                             {% endif %}
                         </td>
                     </tr>
@@ -414,6 +420,9 @@
     </div>
 
     <div class="yt-card">
+        <div class="alert alert-info mb-3">
+            <strong>TikTok:</strong> “Send to TikTok” uploads the video to your TikTok inbox. Open the TikTok notification to add or edit the caption and publish. Afrigen will not label it as public until TikTok confirms the final post.
+        </div>
         <div class="d-flex justify-content-between align-items-center mb-3">
             <h5 class="mb-0" style="color: #F8FAFC; font-weight: 700; font-size: 16px;">
                 <i class="fa-brands fa-youtube text-danger me-2"></i>Published YouTube Shorts
@@ -440,6 +449,12 @@
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="btn btn-sm btn-primary">Publish Facebook Reel</button>
                             </form>
+                            {% if short.media_url %}
+                            <form method="POST" action="{{ url_for('main.admin_youtube_automation_upload_tiktok', post_id=short.id) }}" onsubmit="return confirm('Send this reviewed video to your connected TikTok inbox? You will finish editing and publishing inside TikTok.');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-sm btn-dark"><i class="fa-brands fa-tiktok me-1"></i> Send to TikTok</button>
+                            </form>
+                            {% endif %}
                             {% endif %}
                         </td>
                     </tr>
