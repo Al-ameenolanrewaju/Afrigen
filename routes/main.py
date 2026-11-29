@@ -4015,6 +4015,68 @@ def admin_youtube_automation_publish_facebook_reel(post_id):
     return redirect(url_for("main.admin_youtube_automation"))
 
 
+@main.route('/admin/youtube-automation/publish-tiktok/<int:post_id>', methods=['POST'])
+@admin_required
+def admin_youtube_automation_upload_tiktok(post_id):
+    """Send a reviewed Short to the connected TikTok account's inbox (not public posting)."""
+    from models import ConnectedAccount, SocialPost, db
+    from services.connected_accounts.adapters.tiktok import TiktokAdapter
+
+    source = SocialPost.query.filter_by(
+        id=post_id, user_id=current_user.id, platform="youtube"
+    ).filter(SocialPost.status.in_(("ready", "published"))).first_or_404()
+    if not source.media_url:
+        flash("The stored video is unavailable. Generate a fresh preview before uploading to TikTok.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    account = ConnectedAccount.query.filter_by(
+        user_id=current_user.id, provider="tiktok"
+    ).first()
+    if not account or not account.encrypted_access_token:
+        flash("Connect your TikTok account first. TikTok inbox upload requires the video.upload permission.", "warning")
+        return redirect(url_for("main.connected_accounts"))
+
+    key = f"tiktok-inbox:source:{source.id}"
+    existing = SocialPost.query.filter_by(user_id=current_user.id, idempotency_key=key).first()
+    if existing and existing.status in ("uploaded_to_inbox", "processing", "published"):
+        flash("This video has already been sent to TikTok or is still processing. Check your TikTok inbox before trying again.", "info")
+        return redirect(url_for("main.admin_youtube_automation"))
+    if existing and existing.status == "uploading":
+        flash("A previous TikTok upload may still be in progress. Check your TikTok inbox before retrying.", "warning")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    if existing is None:
+        existing = SocialPost(
+            user_id=current_user.id, platform="tiktok",
+            title=source.title, caption=source.caption,
+            media_url=source.media_url, media_type="video",
+            content_format="video", status="uploading",
+            idempotency_key=key,
+        )
+        db.session.add(existing)
+    else:
+        existing.status = "uploading"
+        existing.error_details = None
+    db.session.commit()
+
+    result = TiktokAdapter().publish(user_id=current_user.id, content=existing)
+    if result.get("ok"):
+        existing.remote_post_id = str(result.get("post_id") or "")
+        existing.status = "uploaded_to_inbox" if result.get("status") == "uploaded_to_inbox" else "processing"
+        existing.error_details = None
+        db.session.commit()
+        if existing.status == "uploaded_to_inbox":
+            flash("Video sent to TikTok. Open TikTok notifications/inbox to edit the caption and finish publishing. It is not public yet.", "success")
+        else:
+            flash("TikTok accepted the upload request, but processing is not confirmed. Check the TikTok inbox before retrying.", "warning")
+    else:
+        existing.status = "failed"
+        existing.error_details = (result.get("error") or "TikTok upload failed.")[:2000]
+        db.session.commit()
+        flash("TikTok upload failed: " + existing.error_details[:250], "danger")
+    return redirect(url_for("main.admin_youtube_automation"))
+
+
 @main.route('/admin/youtube-automation/run', methods=['POST'])
 @admin_required
 def admin_youtube_automation_run():
