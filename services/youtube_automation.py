@@ -714,7 +714,7 @@ def dispatch_shorts_platform_alert(admin_user_id: int, platform: str, status: st
             lines.append(f'🔗 <a href="{html.escape(str(url), quote=True)}">Open post</a>')
         response = requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": chat_id, "text": "\\n".join(lines),
+            json={"chat_id": chat_id, "text": "\n".join(lines),
                   "parse_mode": "HTML", "disable_web_page_preview": True},
             timeout=10,
         )
