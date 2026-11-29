@@ -318,7 +318,8 @@ def test_preview_is_saved_for_review_and_can_be_published_without_regeneration(t
             assert post.published_url is None
             assert post.published_at is None
 
-            preview_response = client.get(f"/admin/youtube-automation/preview/{post.id}")
+            with patch("routes.main.is_admin_user", return_value=True):
+                preview_response = client.get(f"/admin/youtube-automation/preview/{post.id}")
             assert preview_response.status_code == 200
             assert preview_response.mimetype == "video/mp4"
 
