@@ -569,6 +569,7 @@ def execute_youtube_automation_pipeline(
                 "ok": upload_result.get("ok", False),
                 "title": story["title"],
                 "topic": story["topic"],
+                "video_id": upload_result.get("video_id"),
                 "video_url": upload_result.get("url"),
                 "shorts_url": upload_result.get("shorts_url"),
                 "error": upload_result.get("error")
