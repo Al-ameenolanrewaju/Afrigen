@@ -1,406 +1,172 @@
 {% extends "base.html" %}
-
-{% block title %}Afrigen — Creative Intelligence{% endblock %}
-
-{% block meta_description %}Create cinematic videos, AI images, Nigerian voiceovers, marketing campaigns, and complete episodic AI dramas with recurring characters. The creative production platform built for Africa and beyond.{% endblock %}
-
+{% block title %}Afrigen — Make Your Ideas Move{% endblock %}
+{% block meta_description %}Create cinematic AI videos, distinctive images, Nigerian voiceovers and complete film projects in one creative studio.{% endblock %}
 {% block content %}
-
-<!-- 1. PREMIUM CINEMATIC HERO -->
-<section class="hero-section">
-    <div class="hero-glow"></div>
-    <div class="hero-content">
-        <div class="hero-badge">
-            <span class="badge-gold">
-                <i class="fa-solid fa-sparkles text-warning me-1"></i> NEXT-GEN AFRICAN CREATIVE AI &bull; FLUX.1 &amp; CINEMA VIDEO
-            </span>
+<style>
+.af-home{--home-bg:#07111f;--home-panel:#0d1a2b;--home-panel2:#12243a;--home-line:rgba(173,193,218,.16);--home-gold:#f5b82e;--home-muted:#a7b6c9;color:#f4f7fb;margin:-1.5rem calc((100vw - 100%)/-2) 0;overflow:hidden;background:radial-gradient(ellipse at 78% 4%,rgba(30,76,122,.32),transparent 34%),var(--home-bg);font-family:Inter, sans-serif}
+.af-home *{box-sizing:border-box}.af-home a{text-decoration:none}.af-home .home-wrap{width:min(1180px,calc(100% - 48px));margin:auto}
+.af-home .home-nav{display:flex;align-items:center;justify-content:space-between;padding:22px 0;border-bottom:1px solid var(--home-line)}
+.af-home .home-brand{font:800 20px Sora,sans-serif;letter-spacing:-.8px;color:#fff}.af-home .home-brand span{color:var(--home-gold)}
+.af-home .home-navlinks{display:flex;align-items:center;gap:28px;color:#b9c7d8;font-size:13px}.af-home .home-navlinks a{color:inherit}.af-home .home-navlinks a:hover{color:#fff}
+.af-home .home-navcta{display:flex;gap:10px;align-items:center}
+.af-home .home-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;border-radius:9px;padding:12px 18px;font-size:13px;font-weight:700;transition:.2s ease}
+.af-home .home-btn-gold{background:var(--home-gold);color:#17130a;box-shadow:0 8px 28px rgba(245,184,46,.18)}.af-home .home-btn-gold:hover{transform:translateY(-2px);background:#ffd16a;color:#17130a}
+.af-home .home-btn-quiet{border:1px solid var(--home-line);color:#e6edf6;background:rgba(255,255,255,.035)}.af-home .home-btn-quiet:hover{border-color:rgba(245,184,46,.55);color:#fff}
+.af-home .hero{display:grid;grid-template-columns:1.02fr .98fr;gap:54px;align-items:center;padding:82px 0 76px;min-height:610px}
+.af-home .eyebrow{display:inline-flex;align-items:center;gap:9px;color:#f5cb70;font-size:11px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase}
+.af-home .eyebrow:before{content:"";width:24px;height:1px;background:var(--home-gold)}
+.af-home h1{font:800 clamp(42px,5.3vw,68px)/1.04 Sora,Inter,sans-serif;letter-spacing:-3.8px;margin:20px 0 22px;color:#f7f9fc}
+.af-home h1 em{font-style:normal;color:var(--home-gold)}
+.af-home .hero-copy{max-width:550px;color:#adbdcf;font-size:16px;line-height:1.8;margin-bottom:28px}
+.af-home .hero-actions{display:flex;gap:12px;flex-wrap:wrap}.af-home .hero-proof{display:flex;align-items:center;gap:16px;margin-top:34px;color:#8fa2b9;font-size:11px}
+.af-home .proof-dot{width:6px;height:6px;border-radius:50%;background:#43d6a0;display:inline-block;margin-right:6px}
+.af-home .hero-art{position:relative;min-height:420px;display:flex;align-items:center;justify-content:center}
+.af-home .art-halo{position:absolute;width:360px;height:360px;border-radius:50%;background:radial-gradient(circle,rgba(245,184,46,.16),rgba(28,95,153,.12) 48%,transparent 70%);filter:blur(8px)}
+.af-home .studio-window{position:relative;width:min(100%,490px);padding:14px;border-radius:18px;background:linear-gradient(145deg,rgba(29,54,81,.96),rgba(8,19,33,.98));border:1px solid rgba(194,213,239,.22);box-shadow:0 35px 90px rgba(0,0,0,.42);transform:rotate(1.5deg)}
+.af-home .window-top{display:flex;align-items:center;justify-content:space-between;padding:4px 5px 13px;color:#9fb0c4;font-size:10px}
+.af-home .window-dots{display:flex;gap:5px}.af-home .window-dots i{width:6px;height:6px;border-radius:50%;background:#71839a}
+.af-home .preview-image{height:260px;border-radius:11px;overflow:hidden;position:relative;background:linear-gradient(135deg,rgba(7,17,31,.1),rgba(7,17,31,.1)),radial-gradient(ellipse at 70% 30%,#e6a85b 0 4%,transparent 25%),linear-gradient(145deg,#273f5c 0%,#a45f47 44%,#1a263c 75%,#090f1a 100%)}
+.af-home .preview-image:before{content:"";position:absolute;width:145px;height:205px;left:42%;bottom:-28px;border-radius:48% 48% 10% 10%;background:linear-gradient(90deg,#241d23,#89513c 48%,#171a25);box-shadow:0 -28px 0 -12px #1b1821}
+.af-home .preview-image:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(4,11,20,.72),transparent 55%),repeating-linear-gradient(110deg,transparent 0 42px,rgba(255,255,255,.04) 43px 44px)}
+.af-home .preview-caption{position:absolute;z-index:1;bottom:15px;left:16px}.af-home .preview-caption strong{display:block;font:700 14px Sora}.af-home .preview-caption small{color:#c0ccda;font-size:9px}
+.af-home .window-bottom{display:flex;justify-content:space-between;align-items:center;padding:13px 3px 2px;color:#aabbd0;font-size:10px}.af-home .window-bottom b{color:#f5c65f}
+.af-home .floating-chip{position:absolute;z-index:2;background:#10243a;border:1px solid rgba(214,229,246,.2);padding:11px 14px;border-radius:10px;box-shadow:0 15px 30px rgba(0,0,0,.25);font-size:10px;color:#dce7f4}
+.af-home .floating-chip strong{display:block;font-size:12px;color:#fff;margin-top:3px}.af-home .chip-one{top:42px;right:-8px}.af-home .chip-two{bottom:45px;left:-18px}
+.af-home .trust-strip{border-top:1px solid var(--home-line);border-bottom:1px solid var(--home-line);background:rgba(255,255,255,.018)}
+.af-home .trust-inner{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:22px 0;color:#8396ad;font-size:11px}
+.af-home .trust-inner strong{color:#dce5ef;font-size:12px;letter-spacing:.4px}
+.af-home .home-section{padding:86px 0}.af-home .section-intro{max-width:650px;margin-bottom:34px}.af-home .section-intro.center{text-align:center;margin:0 auto 42px}
+.af-home .section-intro h2{font:750 clamp(28px,3.4vw,42px)/1.15 Sora;letter-spacing:-1.8px;margin:14px 0;color:#f5f7fa}
+.af-home .section-intro p{color:var(--home-muted);line-height:1.75;font-size:14px;margin:0}
+.af-home .capability-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.af-home .cap-card{padding:25px;border:1px solid var(--home-line);border-radius:14px;background:linear-gradient(145deg,rgba(20,41,65,.76),rgba(10,24,40,.8));min-height:210px;transition:.2s}
+.af-home .cap-card:hover{transform:translateY(-4px);border-color:rgba(245,184,46,.42)}
+.af-home .cap-icon{width:42px;height:42px;border-radius:11px;display:grid;place-items:center;color:var(--home-gold);background:rgba(245,184,46,.1);font-size:17px;margin-bottom:20px}
+.af-home .cap-card h3{font:700 16px Sora;margin:0 0 10px;color:#f3f6fa}.af-home .cap-card p{color:#9eafc4;font-size:12px;line-height:1.75;margin:0 0 16px}
+.af-home .cap-card a{font-size:11px;color:#f4c45e;font-weight:700}
+.af-home .showcase-band{background:linear-gradient(110deg,#10243a,#0b192b);border-top:1px solid var(--home-line);border-bottom:1px solid var(--home-line)}
+.af-home .showcase-layout{display:grid;grid-template-columns:.85fr 1.15fr;gap:48px;align-items:center}
+.af-home .showcase-list{display:grid;gap:12px}.af-home .showcase-item{display:flex;gap:14px;padding:16px;border:1px solid var(--home-line);border-radius:11px;background:rgba(255,255,255,.025)}
+.af-home .showcase-item i{color:var(--home-gold);font-size:16px;margin-top:3px}.af-home .showcase-item strong{display:block;color:#f4f7fb;font-size:13px;margin-bottom:4px}.af-home .showcase-item span{color:#9aacc1;font-size:11px;line-height:1.6}
+.af-home .prompt-demo{border:1px solid rgba(201,218,240,.18);border-radius:16px;padding:24px;background:#091726;box-shadow:0 25px 60px rgba(0,0,0,.2)}
+.af-home .prompt-demo label{display:block;color:#c5d2e1;font-size:11px;font-weight:700;margin-bottom:8px}.af-home .prompt-demo input{width:100%;border-radius:8px;padding:13px;background:#101f31;border:1px solid #2c4058;color:#fff;font-size:12px}
+.af-home .prompt-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 18px}.af-home .prompt-actions button{border:1px solid #30455e;background:#14263b;color:#c6d3e1;border-radius:7px;padding:8px 11px;font-size:10px}.af-home .prompt-actions button:first-child{background:var(--home-gold);color:#17130a;border-color:var(--home-gold)}
+.af-home .prompt-output{border:1px solid rgba(245,184,46,.25);background:rgba(245,184,46,.055);border-radius:9px;padding:15px;color:#d8e2ed;font-size:11px;line-height:1.8;min-height:82px}
+.af-home .pricing-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:13px;align-items:stretch}
+.af-home .plan-card{padding:22px;border:1px solid var(--home-line);border-radius:14px;background:linear-gradient(160deg,#102239,#0a1727);display:flex;flex-direction:column;position:relative}
+.af-home .plan-card.featured{border-color:rgba(245,184,46,.72);box-shadow:0 15px 45px rgba(245,184,46,.08);background:linear-gradient(160deg,#1b2b3d,#101a28)}
+.af-home .plan-name{font:700 15px Sora;color:#f5f7fa}.af-home .plan-desc{color:#91a3b8;font-size:10px;margin:7px 0 19px}
+.af-home .plan-price{font:800 27px Sora;color:#fff;letter-spacing:-1px}.af-home .plan-price small{font:400 10px Inter;color:#8fa2b8;letter-spacing:0}
+.af-home .plan-card ul{list-style:none;padding:0;margin:20px 0 24px;display:grid;gap:11px;flex:1}.af-home .plan-card li{color:#b5c3d2;font-size:10px;line-height:1.5}.af-home .plan-card li i{color:#eebc4f;margin-right:7px}
+.af-home .plan-card .home-btn{width:100%;font-size:11px;padding:11px 9px}
+.af-home .testimonial-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.af-home .quote-card{padding:22px;border:1px solid var(--home-line);border-radius:12px;background:rgba(255,255,255,.025)}
+.af-home .quote-card p{color:#c2cedc;font-size:12px;line-height:1.8;margin:0 0 18px}.af-home .quote-card strong{display:block;color:#f4f7fb;font-size:11px}.af-home .quote-card small{color:#8fa1b6;font-size:10px}
+.af-home .faq-list{max-width:780px;margin:auto}.af-home .faq-list .accordion-item{background:#0d1b2c;border:1px solid var(--home-line);margin-bottom:10px;border-radius:9px;overflow:hidden}
+.af-home .faq-list .accordion-button{background:#0d1b2c;color:#edf2f8;font-size:13px;font-weight:650;box-shadow:none}.af-home .faq-list .accordion-button:after{filter:brightness(0) invert(1)}.af-home .faq-list .accordion-body{color:#a9b8c9;font-size:12px;line-height:1.8}
+.af-home .closing-cta{padding:66px 28px;text-align:center;border:1px solid rgba(245,184,46,.24);border-radius:18px;background:radial-gradient(ellipse at 50% 0%,rgba(245,184,46,.14),transparent 58%),linear-gradient(140deg,#142941,#0b192a)}
+.af-home .closing-cta h2{font:750 clamp(28px,4vw,42px) Sora;letter-spacing:-1.8px;color:#fff;margin:12px 0}.af-home .closing-cta p{color:#a8b8ca;font-size:13px;margin:0 0 23px}
+@media(max-width:900px){.af-home .hero{grid-template-columns:1fr;gap:20px;padding:64px 0}.af-home .hero-art{min-height:360px}.af-home .showcase-layout{grid-template-columns:1fr;gap:28px}.af-home .pricing-grid{grid-template-columns:repeat(2,1fr)}.af-home .capability-grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:620px){.af-home{margin-top:-.5rem}.af-home .home-wrap{width:min(100% - 32px,1180px)}.af-home .home-nav{padding:16px 0}.af-home .home-navlinks{display:none}.af-home .home-navcta .home-btn-quiet{display:none}.af-home .home-navcta .home-btn{padding:10px 13px;font-size:11px}.af-home .hero{padding:54px 0 46px;min-height:0}.af-home h1{font-size:43px;letter-spacing:-2.5px}.af-home .hero-copy{font-size:14px}.af-home .hero-art{min-height:300px}.af-home .studio-window{padding:10px}.af-home .preview-image{height:205px}.af-home .chip-one{right:-3px;top:15px}.af-home .chip-two{left:-4px;bottom:14px}.af-home .trust-inner{flex-wrap:wrap;justify-content:center;text-align:center}.af-home .home-section{padding:60px 0}.af-home .capability-grid,.af-home .pricing-grid,.af-home .testimonial-grid{grid-template-columns:1fr}.af-home .cap-card{min-height:0}.af-home .section-intro.center{text-align:left}.af-home .closing-cta{padding:44px 20px}}
+</style>
+<div class="af-home">
+  <div class="home-wrap">
+    <nav class="home-nav" aria-label="Main navigation">
+      <a class="home-brand" href="{{ url_for('main.index') }}">afri<span>gen</span><small style="font:500 9px Inter;color:#8ea1b8;letter-spacing:1px;margin-left:7px">AI STUDIO</small></a>
+      <div class="home-navlinks"><a href="#capabilities">Capabilities</a><a href="#workflow">How it works</a><a href="#pricing">Pricing</a><a href="#stories">Creators</a></div>
+      <div class="home-navcta">
+        <a class="home-btn home-btn-quiet" href="{{ url_for('auth.login') }}">Log in</a>
+        {% if current_user.is_authenticated %}
+          <a class="home-btn home-btn-gold" href="{{ url_for('main.dashboard') }}">Open studio <i class="fa-solid fa-arrow-right"></i></a>
+        {% else %}
+          <a class="home-btn home-btn-gold" href="{{ url_for('auth.register') }}">Start creating <i class="fa-solid fa-arrow-right"></i></a>
+        {% endif %}
+      </div>
+    </nav>
+    <section class="hero">
+      <div>
+        <div class="eyebrow">Creative intelligence, made for storytellers</div>
+        <h1>Turn the idea in your head into <em>something real.</em></h1>
+        <p class="hero-copy">One creative workspace for cinematic AI video, expressive images, Nigerian voiceovers and story-led campaigns. From your first prompt to a finished production.</p>
+        <div class="hero-actions">
+          {% if current_user.is_authenticated %}
+            <a class="home-btn home-btn-gold" href="{{ url_for('main.dashboard') }}">Launch your workspace <i class="fa-solid fa-arrow-right"></i></a>
+            <a class="home-btn home-btn-quiet" href="{{ url_for('movie_studio.index') }}"><i class="fa-solid fa-film"></i> Explore Movie Studio</a>
+          {% else %}
+            <a class="home-btn home-btn-gold" href="{{ url_for('auth.register') }}">Create your first project <i class="fa-solid fa-arrow-right"></i></a>
+            <a class="home-btn home-btn-quiet" href="#capabilities">Explore the studio</a>
+          {% endif %}
         </div>
-        
-        <h1 class="hero-headline">
-            Your Imagination.<br>
-            <span class="gradient-text">Our Creative Intelligence.</span>
-        </h1>
-        
-        <p class="hero-subtext" style="color: #CBD5E1; font-size: 1.15rem; line-height: 1.7; max-width: 820px; margin: 0 auto 2rem auto;">
-            Direct cinematic videos, photorealistic AI images, authentic Nigerian voiceovers, marketing campaigns, and complete episodic AI drama series with recurring characters. Built from the ground up for African storytellers, creators, and agencies.
-        </p>
-
-        <div class="hero-cta-group">
-            {% if current_user.is_authenticated %}
-            <a href="{{ url_for('main.dashboard') }}" class="btn btn-gold btn-lg">
-                <i class="fa-solid fa-clapperboard me-2"></i> Launch Dashboard
-            </a>
-            <a href="{{ url_for('movie_studio.index') }}" class="btn btn-surface btn-lg">
-                <i class="fa-solid fa-film text-warning me-2"></i> Movie Studio
-            </a>
-            {% else %}
-            <a href="{{ url_for('auth.register') }}" class="btn btn-gold btn-lg">
-                <span>Start Creating</span>
-                <i class="fa-solid fa-arrow-right ms-2" style="font-size: 0.85rem;"></i>
-            </a>
-            <a href="#showcase" class="btn btn-surface btn-lg">
-                <span>Explore Afrigen</span>
-                <i class="fa-solid fa-chevron-down ms-2" style="font-size: 0.85rem;"></i>
-            </a>
-            {% endif %}
+        <div class="hero-proof"><span><i class="proof-dot"></i> One connected creative workspace</span><span><i class="fa-solid fa-wand-magic-sparkles" style="color:#efbd55;margin-right:5px"></i> Built for bold ideas</span></div>
+      </div>
+      <div class="hero-art" aria-label="Illustration of a creative production workspace">
+        <div class="art-halo"></div>
+        <div class="floating-chip chip-one"><i class="fa-solid fa-film" style="color:#f5c65f"></i> AI FILM WORKFLOW<strong>Scenes · Story · Sound</strong></div>
+        <div class="studio-window">
+          <div class="window-top"><span class="window-dots"><i></i><i></i><i></i></span><span>AFRIGEN / CREATIVE STUDIO</span><span><i class="fa-solid fa-ellipsis"></i></span></div>
+          <div class="preview-image"><div class="preview-caption"><strong>Stories deserve a big screen.</strong><small>VISUAL CONCEPT · CINEMATIC FRAME</small></div></div>
+          <div class="window-bottom"><span><i class="fa-solid fa-sliders" style="color:#f4c45e;margin-right:6px"></i> Director controls</span><b><i class="fa-solid fa-circle-play"></i> Preview concept</b></div>
         </div>
+        <div class="floating-chip chip-two"><i class="fa-solid fa-wand-magic-sparkles" style="color:#f5c65f"></i> CREATIVE INTELLIGENCE<strong>Prompt → Production</strong></div>
+      </div>
+    </section>
+  </div>
+  <div class="trust-strip"><div class="home-wrap trust-inner"><strong>ONE STUDIO. MANY WAYS TO CREATE.</strong><span>AI VIDEO</span><span>IMAGE GENERATION</span><span>VOICEOVERS</span><span>FILM PRODUCTION</span><span>CAMPAIGNS</span></div></div>
+  <section id="capabilities" class="home-section"><div class="home-wrap">
+    <div class="section-intro center"><div class="eyebrow">Your creative toolkit</div><h2>Everything you need to bring a concept to life.</h2><p>Move between formats without moving between disconnected tools. Create, refine and produce from one place.</p></div>
+    <div class="capability-grid">
+      <article class="cap-card"><div class="cap-icon"><i class="fa-solid fa-video"></i></div><h3>AI Video Studio</h3><p>Turn prompts and visual ideas into cinematic clips with motion, atmosphere and deliberate direction.</p><a href="{{ url_for('main.create') }}?mode=video">Create video <i class="fa-solid fa-arrow-right"></i></a></article>
+      <article class="cap-card"><div class="cap-icon"><i class="fa-solid fa-image"></i></div><h3>Image Studio</h3><p>Build striking portraits, product visuals, fashion concepts and social creatives with rich visual detail.</p><a href="{{ url_for('main.create') }}?mode=image">Create images <i class="fa-solid fa-arrow-right"></i></a></article>
+      <article class="cap-card"><div class="cap-icon"><i class="fa-solid fa-film"></i></div><h3>Movie Studio <span style="font:700 9px Inter;color:#f5c65f">· DIRECTOR</span></h3><p>Develop screenplays, recurring characters, storyboards, shot sequences, dialogue and rendered films.</p><a href="{{ url_for('movie_studio.index') }}">Enter Movie Studio <i class="fa-solid fa-arrow-right"></i></a></article>
+      <article class="cap-card"><div class="cap-icon"><i class="fa-solid fa-microphone-lines"></i></div><h3>Nigerian Voiceovers</h3><p>Add natural Nigerian English narration to explainers, adverts, stories and branded content.</p><a href="{{ url_for('main.create') }}?mode=voice">Create voiceover <i class="fa-solid fa-arrow-right"></i></a></article>
+      <article class="cap-card"><div class="cap-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div><h3>Prompt Lab</h3><p>Shape rough ideas into clearer creative direction with camera, lighting and style details.</p><a href="{{ url_for('main.saved_prompts') }}">Refine an idea <i class="fa-solid fa-arrow-right"></i></a></article>
+      <article class="cap-card"><div class="cap-icon"><i class="fa-solid fa-bullhorn"></i></div><h3>Campaign Studio</h3><p>Prepare content, blogs, newsletters and coordinated marketing campaigns from a single brief.</p><a href="{{ url_for('main.campaigns') }}">Build a campaign <i class="fa-solid fa-arrow-right"></i></a></article>
     </div>
-
-</section>
-
-<!-- 2. PRODUCT SUITE SHOWCASE -->
-<section id="showcase" class="section-wrapper">
-    <div class="section-header">
-        <div class="section-kicker">Unified Production Environment</div>
-        <h2 class="section-title">Everything You Need to Direct &amp; Scale</h2>
-        <p class="section-desc">From solo African creators to high-volume marketing agencies and film directors.</p>
+  </div></section>
+  <section id="workflow" class="home-section showcase-band"><div class="home-wrap showcase-layout">
+    <div class="section-intro"><div class="eyebrow">From thought to finished work</div><h2>Less tool-switching. More making.</h2><p>Start with a simple idea, give it direction, then take it into the format your project needs. Afrigen brings the creative steps together.</p></div>
+    <div class="showcase-list">
+      <div class="showcase-item"><i class="fa-solid fa-lightbulb"></i><div><strong>01 · Start with an idea</strong><span>Describe the scene, product, story or campaign you want to create.</span></div></div>
+      <div class="showcase-item"><i class="fa-solid fa-sliders"></i><div><strong>02 · Shape the direction</strong><span>Refine the prompt, choose a format and guide the creative output.</span></div></div>
+      <div class="showcase-item"><i class="fa-solid fa-clapperboard"></i><div><strong>03 · Create and produce</strong><span>Generate your media or develop a larger production in the studio.</span></div></div>
     </div>
-
-    <div class="feature-grid-3">
-        <!-- AI Video -->
-        <div class="feature-card">
-            <div class="feature-icon-box"><i class="fa-solid fa-video"></i></div>
-            <h4 class="text-white mb-2">AI Video Generator</h4>
-            <p class="text-secondary small mb-3">Turn creative prompts into cinematic video clips with deliberate motion and camera direction.</p>
-            <a href="{{ url_for('main.create') }}?mode=video" class="btn btn-sm btn-outline-gold">Direct Video &rarr;</a>
-        </div>
-
-        <!-- AI Image -->
-        <div class="feature-card">
-            <div class="feature-icon-box"><i class="fa-solid fa-image"></i></div>
-            <h4 class="text-white mb-2">Photorealistic Image Studio</h4>
-            <p class="text-secondary small mb-3">Create detailed African-inspired photography, portraiture, Ankara fashion, and vibrant social media visuals.</p>
-            <a href="{{ url_for('main.create') }}?mode=image" class="btn btn-sm btn-outline-gold">Generate Photos &rarr;</a>
-        </div>
-
-        <!-- Movie Studio -->
-        <div class="feature-card" style="border-color: var(--af-gold-border);">
-            <div class="feature-icon-box" style="background: var(--af-gold-muted);"><i class="fa-solid fa-film text-warning"></i></div>
-            <div class="d-flex align-items-center gap-2 mb-1">
-                <h4 class="text-white mb-0">Movie Studio</h4>
-                <span class="badge-director" style="font-size: 9px;">NEW</span>
-            </div>
-            <p class="text-secondary small mb-3">Create complete films and episodic drama series: AI screenplays, recurring character profiles and portraits, storyboards, shot-by-shot video generation, Nigerian Pidgin dialogue, voice tracks, and automated master rendering. Director members can produce up to 30 drama episodes per month.</p>
-            <a href="{{ url_for('movie_studio.index') }}" class="btn btn-sm btn-gold">Enter Studio &rarr;</a>
-        </div>
-
-        <!-- Voiceover -->
-        <div class="feature-card">
-            <div class="feature-icon-box"><i class="fa-solid fa-microphone-lines"></i></div>
-            <h4 class="text-white mb-2">Nigerian Voiceover Studio</h4>
-            <p class="text-secondary small mb-3">High-speed Neural TTS with authentic Nigerian English voices (Abeo &amp; Ezinne). Perfect for narration and ad copy.</p>
-            <a href="{{ url_for('main.create') }}?mode=voice" class="btn btn-sm btn-outline-gold">Synthesize Audio &rarr;</a>
-        </div>
-
-        <!-- Prompt Refiner -->
-        <div class="feature-card">
-            <div class="feature-icon-box"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
-            <h4 class="text-white mb-2">Prompt Lab</h4>
-            <p class="text-secondary small mb-3">Afrigen Intelligence enhances raw concepts with camera direction, lighting, and cultural fidelity.</p>
-            <a href="{{ url_for('main.saved_prompts') }}" class="btn btn-sm btn-outline-gold">Refine Ideas &rarr;</a>
-        </div>
-
-        <!-- Marketing & Campaigns -->
-        <div class="feature-card">
-            <div class="feature-icon-box"><i class="fa-solid fa-bullhorn"></i></div>
-            <h4 class="text-white mb-2">Campaigns &amp; Automations</h4>
-            <p class="text-secondary small mb-3">Generate cross-platform marketing campaigns, blogs, newsletters, and social distribution schedules automatically.</p>
-            <a href="{{ url_for('main.campaigns') }}" class="btn btn-sm btn-outline-gold">Build Campaigns &rarr;</a>
-        </div>
+  </div></section>
+  <section class="home-section"><div class="home-wrap">
+    <div class="section-intro center"><div class="eyebrow">Try the prompt lab</div><h2>Give a rough idea a director’s touch.</h2><p>Experiment with the prompt refiner before you start your own project.</p></div>
+    <div class="prompt-demo"><label for="demoPromptInput">YOUR STARTING IDEA</label><input id="demoPromptInput" value="An African woman in an Ankara gown walking through a futuristic Lagos market" placeholder="Describe what you imagine...">
+      <div class="prompt-actions"><button type="button" onclick="refineDemoPrompt('cinematic')">✦ Cinematic</button><button type="button" onclick="refineDemoPrompt('realistic')">Realistic</button><button type="button" onclick="refineDemoPrompt('african')">African cultural</button><button type="button" onclick="refineDemoPrompt('social')">Social campaign</button></div>
+      <div id="demoRefinedOutput" class="prompt-output" aria-live="polite">A cinematic tracking shot through a vibrant Lagos market, with expressive natural light, rich fabric detail and a strong sense of place.</div>
     </div>
-</section>
-
-<!-- 3. INTERACTIVE PROMPT PLAYGROUND -->
-<section class="section-wrapper" style="background: var(--af-charcoal); border-top: 1px solid var(--af-border); border-bottom: 1px solid var(--af-border);">
-    <div class="section-header">
-        <div class="section-kicker">Interactive Prompt Playground</div>
-        <h2 class="section-title">See How Afrigen Enhances Your Ideas</h2>
-        <p class="section-desc">Type any simple concept and watch our prompt intelligence transform it into a director's brief.</p>
-    </div>
-
-    <div class="row justify-content-center">
-        <div class="col-lg-8">
-            <div class="card-surface p-4">
-                <div class="mb-3">
-                    <label class="form-label">Your Rough Idea</label>
-                    <input type="text" id="demoPromptInput" class="form-control" value="An African woman in an Ankara gown walking through futuristic Lagos market" placeholder="Enter your prompt idea...">
-                </div>
-
-                <div class="d-flex flex-wrap gap-2 mb-4">
-                    <button class="btn btn-sm btn-gold" onclick="refineDemoPrompt('cinematic')"><i class="fa-solid fa-wand-magic-sparkles me-1"></i> Cinematic</button>
-                    <button class="btn btn-sm btn-surface" onclick="refineDemoPrompt('realistic')">🌍 Realistic</button>
-                    <button class="btn btn-sm btn-surface" onclick="refineDemoPrompt('african')">👑 African Cultural</button>
-                    <button class="btn btn-sm btn-surface" onclick="refineDemoPrompt('social')">📱 TikTok Viral</button>
-                </div>
-
-                <div class="p-3 rounded" style="background: var(--af-surface); border: 1px solid var(--af-border);">
-                    <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
-                        <small class="text-muted text-uppercase fw-bold" style="font-size: 11px;">Refined Output (Director Prompt):</small>
-                        <button type="button" id="copyDemoPromptButton" class="btn btn-sm btn-outline-warning" onclick="copyDemoPrompt()">
-                            <i class="fa-regular fa-copy me-1"></i> Copy prompt
-                        </button>
-                    </div>
-                    <p id="demoRefinedOutput" class="text-white mb-0 small" style="font-family: monospace; line-height: 1.6;">
-                        A cinematic slow tracking shot of a Nigerian woman in a vibrant Ankara gown walking through a futuristic Lagos night market. Neon reflections shimmer across rain-slicked pavement as warm golden light and atmospheric mist create a vivid, immersive mood.
-                    </p>
-                </div>
-            </div>
-        </div>
-    </div>
-</section>
-
-<!-- 4. SUBSCRIPTION PLANS -->
-<section id="pricing" class="section-wrapper">
-    <div class="section-header">
-        <div class="section-kicker">Transparent Pricing</div>
-        <h2 class="section-title">Plans for Every Stage of Production</h2>
-        <p class="section-desc">From our free Spark tier to the full Director production suite.</p>
-    </div>
-
+  </div></section>
+  <section id="pricing" class="home-section" style="background:rgba(255,255,255,.018);border-top:1px solid var(--home-line);border-bottom:1px solid var(--home-line)"><div class="home-wrap">
+    <div class="section-intro center"><div class="eyebrow">Choose your production level</div><h2>A plan for the work you want to make.</h2><p>Start free and move up when your creative workload grows.</p></div>
     <div class="pricing-grid">
-        <!-- Spark -->
-        <div class="pricing-card">
-            <div class="pricing-plan-name">Spark</div>
-            <p class="text-muted small">For testing the waters</p>
-            <div class="pricing-price">
-                <span>₦0</span>
-                <span class="pricing-period">/ month</span>
-            </div>
-            <ul class="pricing-features-list">
-                <li><i class="fa-solid fa-check"></i> 2 free AI images per day</li>
-                <li><i class="fa-solid fa-check"></i> 1 free video token</li>
-                <li><i class="fa-solid fa-check"></i> Telegram bot access</li>
-                <li><i class="fa-solid fa-check"></i> AI prompt refiner</li>
-            </ul>
-            <a href="{{ url_for('auth.register') }}" class="btn btn-surface w-100">Start Free</a>
-        </div>
-
-        <!-- Creator -->
-        <div class="pricing-card">
-            <div class="pricing-plan-name">Creator</div>
-            <p class="text-muted small">For solo digital creators</p>
-            <div class="pricing-price">
-                <span>₦{{ '{:,.0f}'.format(subscription_prices.creator_monthly_kobo) }}</span>
-                <span class="pricing-period">/ month</span>
-            </div>
-            <ul class="pricing-features-list">
-                <li><i class="fa-solid fa-check"></i> 100 monthly credits</li>
-                <li><i class="fa-solid fa-check"></i> Cinematic video generation</li>
-                <li><i class="fa-solid fa-check"></i> Unlimited image generation</li>
-                <li><i class="fa-solid fa-check"></i> Free Nigerian AI voiceovers</li>
-                <li><i class="fa-solid fa-check"></i> Full commercial license</li>
-            </ul>
-            <a href="{{ url_for('main.upgrade') }}" class="btn btn-surface w-100">Upgrade to Creator</a>
-        </div>
-
-        <!-- Studio -->
-        <div class="pricing-card">
-            <div class="pricing-plan-name">Studio</div>
-            <p class="text-muted small">For agencies and media teams</p>
-            <div class="pricing-price">
-                <span>₦{{ '{:,.0f}'.format(subscription_prices.studio_monthly_kobo) }}</span>
-                <span class="pricing-period">/ month</span>
-            </div>
-            <ul class="pricing-features-list">
-                <li><i class="fa-solid fa-check"></i> 300 monthly credits</li>
-                <li><i class="fa-solid fa-check"></i> Image-to-Video unlocked</li>
-                <li><i class="fa-solid fa-check"></i> Marketing campaign automation</li>
-                <li><i class="fa-solid fa-check"></i> Priority rendering queue</li>
-                <li><i class="fa-solid fa-check"></i> Brand Kit integration</li>
-            </ul>
-            <a href="{{ url_for('main.upgrade') }}" class="btn btn-surface w-100">Upgrade to Studio</a>
-        </div>
-
-        <!-- Director -->
-        <div class="pricing-card featured">
-            <div class="position-absolute top-0 end-0 m-3">
-                <span class="badge-director"><i class="fa-solid fa-crown me-1"></i> FLAGSHIP</span>
-            </div>
-            <div class="pricing-plan-name text-warning">Director</div>
-            <p class="text-muted small">Full AI Film Production Suite</p>
-            <div class="pricing-price">
-                <span>₦{{ '{:,.0f}'.format(subscription_prices.director_monthly_kobo) }}</span>
-                <span class="pricing-period">/ month</span>
-            </div>
-            <ul class="pricing-features-list">
-                <li><i class="fa-solid fa-check text-warning"></i> <strong>Full Movie Studio Access</strong></li>
-                <li><i class="fa-solid fa-check text-warning"></i> <strong>1,000 monthly credits</strong></li>
-                <li><i class="fa-solid fa-check"></i> Premium cinematic scene generation</li>
-                <li><i class="fa-solid fa-check"></i> AI Screenplay &amp; Character dossiers</li>
-                <li><i class="fa-solid fa-check"></i> Multi-shot FFmpeg master rendering</li>
-                <li><i class="fa-solid fa-check"></i> Dedicated account director</li>
-            </ul>
-            <a href="{{ url_for('main.upgrade') }}" class="btn btn-gold w-100">Join as Director</a>
-        </div>
+      <article class="plan-card"><div class="plan-name">Spark</div><div class="plan-desc">Explore and experiment</div><div class="plan-price">₦0 <small>/ month</small></div><ul><li><i class="fa-solid fa-check"></i> 2 free AI images per day</li><li><i class="fa-solid fa-check"></i> 1 free video token</li><li><i class="fa-solid fa-check"></i> Telegram bot access</li><li><i class="fa-solid fa-check"></i> AI prompt refiner</li></ul><a class="home-btn home-btn-quiet" href="{{ url_for('auth.register') }}">Start free</a></article>
+      <article class="plan-card"><div class="plan-name">Creator</div><div class="plan-desc">For independent creators</div><div class="plan-price">₦{{ '{:,.0f}'.format(subscription_prices.creator_monthly_kobo) }} <small>/ month</small></div><ul><li><i class="fa-solid fa-check"></i> 100 monthly credits</li><li><i class="fa-solid fa-check"></i> Cinematic video generation</li><li><i class="fa-solid fa-check"></i> Image generation</li><li><i class="fa-solid fa-check"></i> Nigerian AI voiceovers</li><li><i class="fa-solid fa-check"></i> Commercial license</li></ul><a class="home-btn home-btn-quiet" href="{{ url_for('main.upgrade') }}">Choose Creator</a></article>
+      <article class="plan-card"><div class="plan-name">Studio</div><div class="plan-desc">For teams and agencies</div><div class="plan-price">₦{{ '{:,.0f}'.format(subscription_prices.studio_monthly_kobo) }} <small>/ month</small></div><ul><li><i class="fa-solid fa-check"></i> 300 monthly credits</li><li><i class="fa-solid fa-check"></i> Image-to-video</li><li><i class="fa-solid fa-check"></i> Campaign automation</li><li><i class="fa-solid fa-check"></i> Priority rendering</li><li><i class="fa-solid fa-check"></i> Brand Kit integration</li></ul><a class="home-btn home-btn-quiet" href="{{ url_for('main.upgrade') }}">Choose Studio</a></article>
+      <article class="plan-card featured"><div class="plan-name">Director <span style="font:700 9px Inter;color:#f5c65f">· FLAGSHIP</span></div><div class="plan-desc">Full AI film production suite</div><div class="plan-price">₦{{ '{:,.0f}'.format(subscription_prices.director_monthly_kobo) }} <small>/ month</small></div><ul><li><i class="fa-solid fa-check"></i> Full Movie Studio access</li><li><i class="fa-solid fa-check"></i> 1,000 monthly credits</li><li><i class="fa-solid fa-check"></i> Premium scene generation</li><li><i class="fa-solid fa-check"></i> Screenplays and character dossiers</li><li><i class="fa-solid fa-check"></i> Multi-shot master rendering</li></ul><a class="home-btn home-btn-gold" href="{{ url_for('main.upgrade') }}">Choose Director</a></article>
     </div>
-</section>
-
-<!-- 5. AUTHENTIC CREATOR TESTIMONIALS -->
-<section class="section-wrapper" style="background: var(--af-charcoal);">
-    <div class="section-header">
-        <div class="section-kicker">Community Stories</div>
-        <h2 class="section-title">Directed by Creators Like You</h2>
+  </div></section>
+  <section id="stories" class="home-section"><div class="home-wrap">
+    <div class="section-intro center"><div class="eyebrow">Made for ambitious creators</div><h2>Your next idea deserves a proper studio.</h2><p>Whether you’re creating a short clip, a campaign or a full story, start with the tools to take it further.</p></div>
+    <div class="testimonial-grid"><div class="quote-card"><p>“I produced a 60-second animated teaser for my Nigerian comic book in under two hours. The visual consistency and melanin tones are world class.”</p><strong>Adebayo O.</strong><small>Graphic Novelist · Lagos</small></div><div class="quote-card"><p>“The Nigerian AI voiceovers saved us hundreds of thousands in studio time. Our clients love the authenticity of our social ads.”</p><strong>Chioma N.</strong><small>Agency Lead · Abuja</small></div><div class="quote-card"><p>“Having a Telegram bot that lets me record voice notes and receive short videos directly in chat is unmatched.”</p><strong>Kwame A.</strong><small>Digital Creator · Accra</small></div></div>
+  </div></section>
+  <section class="home-section"><div class="home-wrap"><div class="section-intro center"><div class="eyebrow">Good to know</div><h2>Questions, answered.</h2></div>
+    <div class="faq-list accordion" id="faqAccordion">
+      <div class="accordion-item"><h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq1">What can I create with Afrigen?</button></h3><div id="faq1" class="accordion-collapse collapse" data-bs-parent="#faqAccordion"><div class="accordion-body">Create AI videos, images, Nigerian voiceovers, written content and marketing campaigns. Movie Studio supports screenplay, character, storyboard, shot and film production workflows.</div></div></div>
+      <div class="accordion-item"><h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq2">Who can use Movie Studio?</button></h3><div id="faq2" class="accordion-collapse collapse" data-bs-parent="#faqAccordion"><div class="accordion-body">Movie Studio is available through the Director plan, with tools for screenplay writing, character dossiers, storyboards, shot direction, dialogue, voice tracks and final rendering.</div></div></div>
+      <div class="accordion-item"><h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq3">Can I use generated media commercially?</button></h3><div id="faq3" class="accordion-collapse collapse" data-bs-parent="#faqAccordion"><div class="accordion-body">Paid plans include commercial usage rights as described in the applicable plan terms.</div></div></div>
     </div>
-
-    <div class="row g-4">
-        <div class="col-md-4">
-            <div class="card-surface h-100">
-                <p class="text-secondary italic mb-3">"I produced a 60-second animated teaser for my Nigerian comic book in under two hours. The visual consistency and melanin tones are world class."</p>
-                <div class="d-flex align-items-center gap-2">
-                    <div class="user-avatar" style="width: 32px; height: 32px; font-size: 12px;">AO</div>
-                    <div>
-                        <strong class="text-white d-block small">Adebayo O.</strong>
-                        <small class="text-muted">Graphic Novelist, Lagos</small>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="card-surface h-100">
-                <p class="text-secondary italic mb-3">"The Nigerian AI voiceovers saved us hundreds of thousands in studio time. Our clients love the authenticity of our social ads."</p>
-                <div class="d-flex align-items-center gap-2">
-                    <div class="user-avatar" style="width: 32px; height: 32px; font-size: 12px; background: #10B981;">CN</div>
-                    <div>
-                        <strong class="text-white d-block small">Chioma N.</strong>
-                        <small class="text-muted">Agency Lead, Abuja</small>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="card-surface h-100">
-                <p class="text-secondary italic mb-3">"Having a Telegram bot that lets me record voice notes and receive 10-second videos directly in chat is unmatched."</p>
-                <div class="d-flex align-items-center gap-2">
-                    <div class="user-avatar" style="width: 32px; height: 32px; font-size: 12px; background: #3B82F6;">KA</div>
-                    <div>
-                        <strong class="text-white d-block small">Kwame A.</strong>
-                        <small class="text-muted">Digital Creator, Accra</small>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-</section>
-
-<!-- 6. FAQ ACCORDION -->
-<section class="section-wrapper">
-    <div class="section-header">
-        <div class="section-kicker">Frequently Asked Questions</div>
-        <h2 class="section-title">Everything You Need to Know</h2>
-    </div>
-
-    <div class="row justify-content-center">
-        <div class="col-lg-8">
-            <div class="accordion" id="faqAccordion">
-                <div class="accordion-item mb-3" style="background: var(--af-charcoal); border: 1px solid var(--af-border); border-radius: var(--radius-md); overflow: hidden;">
-                    <h2 class="accordion-header">
-                        <button class="accordion-button collapsed text-white" type="button" data-bs-toggle="collapse" data-bs-target="#faq1" style="background: var(--af-charcoal);">
-                            What makes Afrigen different from other AI generators?
-                        </button>
-                    </h2>
-                    <div id="faq1" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
-                        <div class="accordion-body text-secondary small">
-                            Afrigen is purpose-built to honor and amplify African culture, natural melanin skin tones, authentic attire, and local environments. Afrigen Intelligence and our creative engines support video, image, writing, and Nigerian voice workflows.
-                        </div>
-                    </div>
-                </div>
-
-                <div class="accordion-item mb-3" style="background: var(--af-charcoal); border: 1px solid var(--af-border); border-radius: var(--radius-md); overflow: hidden;">
-                    <h2 class="accordion-header">
-                        <button class="accordion-button collapsed text-white" type="button" data-bs-toggle="collapse" data-bs-target="#faq2" style="background: var(--af-charcoal);">
-                            What is the Movie Studio and who has access?
-                        </button>
-                    </h2>
-                    <div id="faq2" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
-                        <div class="accordion-body text-secondary small">
-                            Movie Studio is Afrigen's AI filmmaking workspace for screenplay writing, character dossiers, storyboards, shot direction, Nigerian Pidgin dialogue, voice tracks, cinematic video generation and final film rendering. Director subscribers also get AI Drama Studio for managing episodic series, reusable character profiles and consistent portraits, with an allowance of up to 30 episodes per month.
-                        </div>
-                    </div>
-                </div>
-
-                <div class="accordion-item mb-3" style="background: var(--af-charcoal); border: 1px solid var(--af-border); border-radius: var(--radius-md); overflow: hidden;">
-                    <h2 class="accordion-header">
-                        <button class="accordion-button collapsed text-white" type="button" data-bs-toggle="collapse" data-bs-target="#faqDrama" style="background: var(--af-charcoal);">
-                            What can I make with AI Drama Studio?
-                        </button>
-                    </h2>
-                    <div id="faqDrama" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
-                        <div class="accordion-body text-secondary small">
-                            Build a series, create recurring character profiles and reference portraits, then produce episodes through screenplay, storyboard, dialogue, shot video and master-render stages. Director plans include up to 30 episodes per month. Production jobs support retries if a generation stage fails.
-                        </div>
-                    </div>
-                </div>
-
-                <div class="accordion-item mb-3" style="background: var(--af-charcoal); border: 1px solid var(--af-border); border-radius: var(--radius-md); overflow: hidden;">
-                    <h2 class="accordion-header">
-                        <button class="accordion-button collapsed text-white" type="button" data-bs-toggle="collapse" data-bs-target="#faq3" style="background: var(--af-charcoal);">
-                            Can I use generated media for commercial purposes?
-                        </button>
-                    </h2>
-                    <div id="faq3" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
-                        <div class="accordion-body text-secondary small">
-                            Yes! All content generated on paid plans (Creator, Studio, Director) comes with full commercial rights for use in client projects, advertisements, social campaigns, and film releases.
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-</section>
-
-<!-- 7. FINAL CALL TO ACTION -->
-<section class="section-wrapper text-center" style="background: linear-gradient(180deg, var(--af-charcoal) 0%, var(--af-obsidian) 100%);">
-    <div class="max-w-600 mx-auto">
-        <h2 class="display-6 fw-bold text-white mb-3">Africa Creates. AI Generates.</h2>
-        <p class="text-secondary mb-4">Join thousands of creators shaping the future of African digital media.</p>
-        <a href="{{ url_for('auth.register') }}" class="btn btn-gold btn-lg">
-            <i class="fa-solid fa-wand-magic-sparkles me-2"></i> Start Directing Today
-        </a>
-    </div>
-</section>
-
+  </div></section>
+  <section class="home-section" style="padding-top:0"><div class="home-wrap"><div class="closing-cta"><div class="eyebrow">Your idea. Your direction.</div><h2>Make something worth watching.</h2><p>Bring your next creative project into Afrigen.</p>{% if current_user.is_authenticated %}<a class="home-btn home-btn-gold" href="{{ url_for('main.dashboard') }}">Open your studio <i class="fa-solid fa-arrow-right"></i></a>{% else %}<a class="home-btn home-btn-gold" href="{{ url_for('auth.register') }}">Start creating <i class="fa-solid fa-arrow-right"></i></a>{% endif %}</div></div></section>
+</div>
 <script>
-    async function refineDemoPrompt(style) {
-        const input = document.getElementById('demoPromptInput').value.trim();
-        const output = document.getElementById('demoRefinedOutput');
-        if (!input) {
-            output.innerText = "Enter a prompt idea to refine.";
-            return;
-        }
-        output.innerText = "Refining prompt with AI intelligence... ✨";
-
-        try {
-            const res = await fetch('/refine-prompt', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ prompt: input, style: style })
-            });
-            const data = await res.json();
-            if (!res.ok) {
-                throw new Error(data.error || "Could not refine prompt. Please try again.");
-            }
-            if (!data.refined_prompt) {
-                throw new Error("Could not refine prompt. Please try again.");
-            }
-            output.innerText = data.refined_prompt;
-        } catch (e) {
-            output.innerText = e.message || "Could not refine prompt. Please try again.";
-        }
-    }
-
-    async function copyDemoPrompt() {
-        const prompt = document.getElementById('demoRefinedOutput').innerText.trim();
-        const button = document.getElementById('copyDemoPromptButton');
-        if (!prompt) return;
-
-        try {
-            await navigator.clipboard.writeText(prompt);
-            const originalLabel = button.innerHTML;
-            button.innerHTML = '<i class="fa-solid fa-check me-1"></i> Copied';
-            window.setTimeout(() => { button.innerHTML = originalLabel; }, 1500);
-        } catch (e) {
-            window.showAfrigenAlert({ text: "Could not copy the prompt. Please try again.", icon: "error" });
-        }
-    }
+async function refineDemoPrompt(style){
+ const input=document.getElementById('demoPromptInput');const output=document.getElementById('demoRefinedOutput');const idea=input.value.trim();
+ if(!idea){output.textContent='Enter an idea to refine.';return;}
+ output.textContent='Refining your creative direction…';
+ try{const response=await fetch('/refine-prompt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:idea,style})});const data=await response.json();if(!response.ok||!data.refined_prompt)throw new Error(data.error||'Prompt refinement is unavailable right now.');output.textContent=data.refined_prompt;}
+ catch(error){output.textContent=error.message||'Prompt refinement failed. Please try again.';}
+}
 </script>
 {% endblock %}
