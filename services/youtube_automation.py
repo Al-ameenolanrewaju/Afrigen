@@ -327,7 +327,7 @@ def render_short_video(scene_paths: List[str], audio_path: str) -> str:
         os.close(fd_list)
         with open(list_path, "w", encoding="utf-8") as f:
             for cp in temp_clips:
-                f.write(f"file '{cp.replace(os.sep, '/')}'\\n")
+                f.write(f"file '{cp.replace(os.sep, '/')}'\n")
 
         branding_filter = (
             "drawbox=y=ih-85:color=black@0.7:width=iw:height=55:t=fill,"
