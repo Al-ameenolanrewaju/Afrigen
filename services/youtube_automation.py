@@ -457,18 +457,19 @@ def upload_short_to_youtube(
         if not upload_url:
             return {"ok": False, "error": "YouTube did not return an upload location URL."}
 
-        upload_res = requests.put(
-            upload_url,
-            headers={
-                "Authorization": f"Bearer {access_token}",
-                "Content-Type": "video/mp4",
-                "Content-Length": str(video_size),
-            },
-            # Pass the file handle so Requests streams from disk instead of
-            # loading the entire MP4 into this 512 MB web process.
-            data=open(video_path, "rb"),
-            timeout=360,
-        )
+        with open(video_path, "rb") as video_stream:
+            upload_res = requests.put(
+                upload_url,
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "Content-Type": "video/mp4",
+                    "Content-Length": str(video_size),
+                },
+                # Requests streams this file handle instead of loading the
+                # entire MP4 into the 512 MB web process.
+                data=video_stream,
+                timeout=360,
+            )
 
         if upload_res.status_code not in (200, 201):
             return {"ok": False, "error": f"YouTube video upload failed: {upload_res.text[:300]}"}
