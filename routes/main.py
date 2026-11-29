@@ -3778,16 +3778,25 @@ def admin_youtube_automation_preview(post_id):
 
     if preview_location.startswith(("https://", "http://")):
         try:
-            response = requests.get(preview_location, timeout=(10, 120))
+            response = requests.get(preview_location, stream=True, timeout=(10, 120))
             response.raise_for_status()
-            preview_stream = BytesIO(response.content)
         except requests.RequestException:
             logger.exception("Could not retrieve persistent YouTube preview %s", post.id)
             flash("The stored preview could not be retrieved. Check storage connectivity before regenerating.", "warning")
             return redirect(url_for("main.admin_youtube_automation"))
-        return send_file(
-            preview_stream, mimetype="video/mp4", as_attachment=False,
-            download_name=f"youtube-short-{post.id}.mp4", conditional=True,
+
+        from flask import Response
+        def stream_preview():
+            try:
+                for chunk in response.iter_content(chunk_size=64 * 1024):
+                    if chunk:
+                        yield chunk
+            finally:
+                response.close()
+        return Response(
+            stream_preview(),
+            mimetype="video/mp4",
+            headers={"Content-Disposition": f'inline; filename="youtube-short-{post.id}.mp4"'},
         )
 
     if not os.path.isfile(preview_location):
@@ -3831,12 +3840,16 @@ def admin_youtube_automation_publish_preview(post_id):
     temp_path = None
     try:
         if preview_location.startswith(("https://", "http://")):
-            response = requests.get(preview_location, timeout=(10, 180))
+            response = requests.get(preview_location, stream=True, timeout=(10, 180))
             response.raise_for_status()
             fd, temp_path = tempfile.mkstemp(suffix=".mp4")
-            with os.fdopen(fd, "wb") as video_file:
-                for offset in range(0, len(response.content), 1024 * 1024):
-                    video_file.write(response.content[offset:offset + 1024 * 1024])
+            try:
+                with os.fdopen(fd, "wb") as video_file:
+                    for chunk in response.iter_content(chunk_size=1024 * 1024):
+                        if chunk:
+                            video_file.write(chunk)
+            finally:
+                response.close()
             preview_path = temp_path
         else:
             preview_path = preview_location
