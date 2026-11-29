@@ -578,8 +578,23 @@ def run_daily_newsletter_cycle():
         email = (item.get("email") or "").strip().lower()
         if item.get("status") != "pending":
             continue
+
+        # Placeholder/test addresses are permanently ineligible. Leaving them
+        # pending can hold an entire cohort (and every later cohort) forever.
+        domain = email.rsplit("@", 1)[-1].strip().lower() if "@" in email else ""
+        if (
+            not email
+            or "@" not in email
+            or domain in {"example.com", "example.net", "example.org", "example"}
+            or domain.endswith((".example", ".invalid", ".test", ".localhost"))
+        ):
+            item["status"] = "suppressed"
+            item["suppression_reason"] = "placeholder_or_invalid_address"
+            continue
+
         if email not in currently_eligible:
             item["status"] = "suppressed"
+            item["suppression_reason"] = "no_longer_eligible_or_opted_out"
             continue
         pending.append(item)
 
