@@ -3916,6 +3916,35 @@ def admin_youtube_automation_publish_preview(post_id):
                 logger.warning("Could not remove temporary YouTube preview file %s", temp_path)
 
 
+@main.route('/admin/youtube-automation/reconcile/<int:post_id>', methods=['POST'])
+@admin_required
+def admin_youtube_automation_reconcile(post_id):
+    """Record an upload that an admin independently confirmed in YouTube Studio."""
+    import re
+    from datetime import datetime, timezone
+    from models import SocialPost, db
+
+    post = SocialPost.query.filter_by(
+        id=post_id, user_id=current_user.id, platform="youtube", status="publishing"
+    ).first_or_404()
+    video_id = (request.form.get("video_id") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,}", video_id):
+        flash("Enter a valid YouTube video ID from YouTube Studio.", "danger")
+        return redirect(url_for("main.admin_youtube_automation"))
+
+    # The admin must verify the video exists on the connected channel before
+    # submitting this form. This path never calls the YouTube upload endpoint.
+    post.status = "published"
+    post.remote_post_id = video_id
+    post.published_url = f"https://www.youtube.com/shorts/{video_id}"
+    post.published_at = datetime.now(timezone.utc)
+    post.media_url = None
+    post.error_details = None
+    db.session.commit()
+    flash("The confirmed YouTube upload has been reconciled into the published archive.", "success")
+    return redirect(url_for("main.admin_youtube_automation"))
+
+
 @main.route('/admin/youtube-automation/run', methods=['POST'])
 @admin_required
 def admin_youtube_automation_run():
@@ -3960,7 +3989,7 @@ def admin_youtube_automation_run():
                     from services.media_storage import upload_media_bytes_to_supabase
                     with open(local_preview_path, "rb") as preview_file:
                         preview_media_url = upload_media_bytes_to_supabase(
-                            preview_file.read(), content_type="video/mp4", extension="mp4"
+                            preview_file, content_type="video/mp4", extension="mp4"
                         )
                     # The Supabase object is durable across Render restarts/redeploys.
                     try:
