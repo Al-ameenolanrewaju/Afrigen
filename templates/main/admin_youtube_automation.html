@@ -397,6 +397,12 @@
                                 <button type="submit" class="btn btn-sm btn-danger">Publish to YouTube</button>
                             </form>
                             {% endif %}
+                            {% if short.media_url %}
+                            <form method="POST" action="{{ url_for('main.admin_youtube_automation_publish_facebook_reel', post_id=short.id) }}" onsubmit="return confirm('Publish this reviewed video as a Reel on the configured Facebook Page?');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-sm btn-primary">Publish Facebook Reel</button>
+                            </form>
+                            {% endif %}
                         </td>
                     </tr>
                     {% else %}
@@ -428,6 +434,12 @@
                             <a href="{{ short.published_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-danger">Watch on YouTube</a>
                             {% else %}
                             <span class="text-muted small">YouTube URL not recorded</span>
+                            {% endif %}
+                            {% if short.media_url %}
+                            <form method="POST" action="{{ url_for('main.admin_youtube_automation_publish_facebook_reel', post_id=short.id) }}" class="mt-1" onsubmit="return confirm('Publish this video as a Reel on the configured Facebook Page?');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-sm btn-primary">Publish Facebook Reel</button>
+                            </form>
                             {% endif %}
                         </td>
                     </tr>
