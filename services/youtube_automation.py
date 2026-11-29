@@ -349,7 +349,7 @@ def get_audio_duration(audio_path: str, ffmpeg_exe: str) -> float:
 
 
 def render_short_video(scene_paths: List[str], audio_path: str) -> str:
-    """Render a low-memory 480x854/15fps Short; encode each scene once, then stream-copy concat."""
+    """Render a low-memory 480x854/30fps Short; encode each scene once, then stream-copy concat."""
     import imageio_ffmpeg
 
     if not scene_paths:
@@ -372,7 +372,7 @@ def render_short_video(scene_paths: List[str], audio_path: str) -> str:
             os.close(fd_clip)
             temp_clips.append(clip_path)
 
-            fps = 15
+            fps = 30
             zoom_filter = (
                 "scale=500:888:force_original_aspect_ratio=increase,"
                 "crop=500:888,"
