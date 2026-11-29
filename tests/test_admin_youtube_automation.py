@@ -302,7 +302,8 @@ def test_preview_is_saved_for_review_and_can_be_published_without_regeneration(t
                 "local_video_path": str(preview_file),
             }
             with patch("routes.main.is_admin_user", return_value=True), \
-                 patch("services.youtube_automation.execute_youtube_automation_pipeline", return_value=preview_result):
+                 patch("services.youtube_automation.execute_youtube_automation_pipeline", return_value=preview_result), \
+                 patch("services.media_storage.upload_media_bytes_to_supabase", return_value="https://project.supabase.co/storage/v1/object/public/generated-media/youtube/review-short.mp4") as store_preview:
                 response = client.post(
                     "/admin/youtube-automation/run",
                     data={"story_id": "benin_city", "action": "preview"},
@@ -314,11 +315,15 @@ def test_preview_is_saved_for_review_and_can_be_published_without_regeneration(t
                 user_id=admin_user.id, platform="youtube", status="ready"
             ).order_by(SocialPost.created_at.desc()).first()
             assert post is not None
-            assert post.media_url == str(preview_file)
+            assert post.media_url == "https://project.supabase.co/storage/v1/object/public/generated-media/youtube/review-short.mp4"
+            store_preview.assert_called_once_with(b"test-video-bytes", content_type="video/mp4", extension="mp4")
             assert post.published_url is None
             assert post.published_at is None
 
-            with patch("routes.main.is_admin_user", return_value=True):
+            with patch("routes.main.is_admin_user", return_value=True), \
+                 patch("routes.main.requests.get") as fetch_preview:
+                fetch_preview.return_value.content = b"test-video-bytes"
+                fetch_preview.return_value.raise_for_status.return_value = None
                 preview_response = client.get(f"/admin/youtube-automation/preview/{post.id}")
             assert preview_response.status_code == 200
             assert preview_response.mimetype == "video/mp4"
@@ -330,8 +335,11 @@ def test_preview_is_saved_for_review_and_can_be_published_without_regeneration(t
                 "shorts_url": "https://www.youtube.com/shorts/yt_reviewed_123",
             }
             with patch("routes.main.is_admin_user", return_value=True), \
-                 patch("services.youtube_automation.upload_short_to_youtube", return_value=upload_result), \
+                 patch("routes.main.requests.get") as fetch_preview, \
+                 patch("services.youtube_automation.upload_short_to_youtube", return_value=upload_result) as upload_preview, \
                  patch("services.youtube_automation.dispatch_youtube_automation_alert"):
+                fetch_preview.return_value.content = b"test-video-bytes"
+                fetch_preview.return_value.raise_for_status.return_value = None
                 publish_response = client.post(
                     f"/admin/youtube-automation/publish/{post.id}",
                     data={"privacy_status": "public"},
@@ -339,9 +347,45 @@ def test_preview_is_saved_for_review_and_can_be_published_without_regeneration(t
                 )
 
             assert publish_response.status_code == 302
+            assert upload_preview.call_count == 1
             db.session.refresh(post)
             assert post.status == "published"
             assert post.remote_post_id == "yt_reviewed_123"
             assert post.published_url == "https://www.youtube.com/shorts/yt_reviewed_123"
             assert post.published_at is not None
             assert post.media_url is None
+
+
+def test_preview_publish_lock_prevents_duplicate_youtube_upload():
+    """An ambiguous prior upload is never retried automatically."""
+    with app.test_client() as client:
+        with app.app_context():
+            admin_user = _get_or_create_user("youtube_locked@afrigen.com", "youtube_locked", plan="director")
+            with client.session_transaction() as sess:
+                sess["_user_id"] = str(admin_user.id)
+                sess["_fresh"] = True
+
+            post = SocialPost(
+                user_id=admin_user.id,
+                platform="youtube",
+                title="Upload outcome unknown",
+                caption="Upload outcome unknown",
+                status="publishing",
+                media_url="https://project.supabase.co/storage/v1/object/public/generated-media/short.mp4",
+                media_type="video",
+            )
+            db.session.add(post)
+            db.session.commit()
+
+            with patch("routes.main.is_admin_user", return_value=True), \
+                 patch("services.youtube_automation.upload_short_to_youtube") as upload:
+                response = client.post(
+                    f"/admin/youtube-automation/publish/{post.id}",
+                    data={"privacy_status": "public"},
+                    follow_redirects=False,
+                )
+
+            assert response.status_code == 302
+            upload.assert_not_called()
+            db.session.refresh(post)
+            assert post.status == "publishing"
