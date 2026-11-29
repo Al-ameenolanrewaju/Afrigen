@@ -515,9 +515,18 @@ def run_daily_newsletter_cycle():
     )
 
     if issue is None:
-        # The editorial workflow is deliberately approval-gated. Generate a
-        # reviewable draft first; no recipient is contacted until an admin approves.
-        issue = get_current_draft()
+        # Always drain the oldest explicitly approved edition before considering
+        # newer drafts. get_current_draft() returns the newest pending issue, so
+        # using it first can let a newer draft hide an older approved edition.
+        issue = (
+            NewsletterIssue.query.filter_by(status="approved")
+            .order_by(NewsletterIssue.created_at.asc())
+            .first()
+        )
+        if issue is None:
+            # The editorial workflow is deliberately approval-gated. Generate a
+            # reviewable draft first; no recipient is contacted until an admin approves.
+            issue = get_current_draft()
         if issue is None:
             recipients = collect_recipients()
             if not recipients:
