@@ -4038,8 +4038,23 @@ def admin_youtube_automation_upload_tiktok(post_id):
 
     key = f"tiktok-inbox:source:{source.id}"
     existing = SocialPost.query.filter_by(user_id=current_user.id, idempotency_key=key).first()
-    if existing and existing.status in ("uploaded_to_inbox", "processing", "published"):
-        flash("This video has already been sent to TikTok or is still processing. Check your TikTok inbox before trying again.", "info")
+    if existing and existing.status in ("uploaded_to_inbox", "published"):
+        flash("This video has already been sent to TikTok. Open your TikTok inbox to finish publishing it.", "info")
+        return redirect(url_for("main.admin_youtube_automation"))
+    if existing and existing.status == "processing":
+        refreshed = TiktokAdapter().check_inbox_upload_status(
+            user_id=current_user.id, publish_id=existing.remote_post_id
+        )
+        if refreshed.get("ok"):
+            existing.status = refreshed.get("status", "processing")
+            existing.error_details = None
+            db.session.commit()
+            if existing.status == "uploaded_to_inbox":
+                flash("TikTok has delivered the video to your inbox. Open TikTok notifications to finish publishing.", "success")
+            else:
+                flash("TikTok is still processing the video. Check again shortly; do not upload it again.", "info")
+        else:
+            flash("Could not refresh TikTok status: " + (refreshed.get("error") or "Unknown error"), "warning")
         return redirect(url_for("main.admin_youtube_automation"))
     if existing and existing.status == "uploading":
         flash("A previous TikTok upload may still be in progress. Check your TikTok inbox before retrying.", "warning")
