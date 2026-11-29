@@ -515,9 +515,18 @@ def run_daily_newsletter_cycle():
     )
 
     if issue is None:
-        # The editorial workflow is deliberately approval-gated. Generate a
-        # reviewable draft first; no recipient is contacted until an admin approves.
-        issue = get_current_draft()
+        # Always drain the oldest explicitly approved edition before considering
+        # newer drafts. get_current_draft() returns the newest pending issue, so
+        # using it first can let a newer draft hide an older approved edition.
+        issue = (
+            NewsletterIssue.query.filter_by(status="approved")
+            .order_by(NewsletterIssue.created_at.asc())
+            .first()
+        )
+        if issue is None:
+            # The editorial workflow is deliberately approval-gated. Generate a
+            # reviewable draft first; no recipient is contacted until an admin approves.
+            issue = get_current_draft()
         if issue is None:
             recipients = collect_recipients()
             if not recipients:
@@ -578,8 +587,23 @@ def run_daily_newsletter_cycle():
         email = (item.get("email") or "").strip().lower()
         if item.get("status") != "pending":
             continue
+
+        # Placeholder/test addresses are permanently ineligible. Leaving them
+        # pending can hold an entire cohort (and every later cohort) forever.
+        domain = email.rsplit("@", 1)[-1].strip().lower() if "@" in email else ""
+        if (
+            not email
+            or "@" not in email
+            or domain in {"example.com", "example.net", "example.org", "example"}
+            or domain.endswith((".example", ".invalid", ".test", ".localhost"))
+        ):
+            item["status"] = "suppressed"
+            item["suppression_reason"] = "placeholder_or_invalid_address"
+            continue
+
         if email not in currently_eligible:
             item["status"] = "suppressed"
+            item["suppression_reason"] = "no_longer_eligible_or_opted_out"
             continue
         pending.append(item)
 
