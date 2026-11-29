@@ -3889,6 +3889,18 @@ def admin_youtube_automation_publish_preview(post_id):
             )
             return redirect(url_for("main.admin_youtube_automation"))
 
+        # The YouTube upload is confirmed. Delete only the generated object
+        # belonging to this configured Supabase bucket; keep publishing successful
+        # even if Storage cleanup is temporarily unavailable.
+        stored_preview_url = post.media_url
+        if stored_preview_url:
+            from services.media_storage import delete_supabase_media_object
+            if not delete_supabase_media_object(stored_preview_url):
+                logger.warning(
+                    "Published YouTube preview %s has no confirmed Storage deletion",
+                    post.id,
+                )
+
         post.status = "published"
         post.remote_post_id = result["video_id"]
         post.published_url = result.get("shorts_url") or result.get("url")
@@ -3948,6 +3960,17 @@ def admin_youtube_automation_reconcile(post_id):
 
     # The admin must verify the video exists on the connected channel before
     # submitting this form. This path never calls the YouTube upload endpoint.
+    # Reconciliation means the admin independently confirmed the upload in
+    # YouTube Studio, so the preview is no longer needed either.
+    stored_preview_url = post.media_url
+    if stored_preview_url:
+        from services.media_storage import delete_supabase_media_object
+        if not delete_supabase_media_object(stored_preview_url):
+            logger.warning(
+                "Reconciled YouTube preview %s has no confirmed Storage deletion",
+                post.id,
+            )
+
     post.status = "published"
     post.remote_post_id = video_id
     post.published_url = f"https://www.youtube.com/shorts/{video_id}"
