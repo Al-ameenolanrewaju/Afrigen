@@ -3803,7 +3803,7 @@ def admin_youtube_automation_publish_preview(post_id):
         admin_user_id=current_user.id,
         video_path=preview_path,
         title=post.title or post.caption or "Afrigen YouTube Short",
-        description=post.creative_instructions or "Created with Afrigen AI.",
+        description="Created with Afrigen AI. Discover Afrigen at https://afrigen.com.ng.",
         privacy_status=privacy_status,
     )
     if not result.get("ok") or not result.get("video_id"):
