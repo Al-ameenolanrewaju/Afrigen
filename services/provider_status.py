@@ -131,23 +131,51 @@ def get_provider_status() -> Dict[str, Dict[str, Any]]:
         except requests.RequestException as exc:
             hf["detail"] = str(exc)[:240]
 
-    cf_account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
-    cf_token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+    cf_accounts = []
+    try:
+        from services.cloudflare_fallback import get_cloudflare_accounts
+        cf_accounts = get_cloudflare_accounts()
+    except Exception:
+        pass
+
+    num_cf_accounts = len(cf_accounts)
+    has_cf = num_cf_accounts > 0
     supabase_storage_ready = all(os.environ.get(name, "").strip() for name in (
         "SUPABASE_URL",
         "SUPABASE_SERVICE_ROLE_KEY",
     ))
     supabase_bucket = os.environ.get("SUPABASE_STORAGE_BUCKET", "generated-media").strip()
+
+    if not has_cf:
+        cf_status = "not_configured"
+        cf_detail = "Workers AI credentials are not configured."
+    elif not supabase_storage_ready:
+        cf_status = "incomplete"
+        cf_detail = f"{num_cf_accounts} Cloudflare account(s) configured, but Supabase Storage settings are incomplete."
+    else:
+        cf_status = "configured"
+        cf_detail = (
+            f"{num_cf_accounts} Cloudflare account(s) configured. Workers AI and Supabase Storage settings are ready."
+            if num_cf_accounts > 1
+            else "Workers AI and Supabase Storage settings are configured; live connectivity has not been tested."
+        )
+
     cloudflare = {
         "name": "Cloudflare Workers AI",
-        "status": "not_configured" if not (cf_account and cf_token) else ("configured" if supabase_storage_ready else "incomplete"),
-        "detail": (
-            "Workers AI credentials are not configured."
-            if not (cf_account and cf_token)
-            else ("Workers AI and Supabase Storage settings are configured; live connectivity has not been tested." if supabase_storage_ready
-                  else "Workers AI is configured, but Supabase Storage settings are incomplete.")
-        ),
+        "status": cf_status,
+        "detail": cf_detail,
         "model": os.environ.get("CLOUDFLARE_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell"),
+        "accounts_count": num_cf_accounts,
+        "accounts": [
+            {
+                "name": a.get("name"),
+                "masked_account_id": a.get("masked_account_id"),
+                "masked_token": a.get("masked_token"),
+                "in_cooldown": a.get("in_cooldown"),
+                "cooldown_remaining": a.get("cooldown_remaining"),
+            }
+            for a in cf_accounts
+        ] if cf_accounts else [],
         "storage_status": f"configured ({supabase_bucket})" if supabase_storage_ready else "not_configured",
         "dashboard_url": "https://dash.cloudflare.com/",
     }

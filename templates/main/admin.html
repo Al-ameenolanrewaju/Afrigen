@@ -684,6 +684,7 @@
                     <small id="cloudflare-provider-detail" class="text-muted d-block mb-1">Live status not checked.</small>
                     <small id="cloudflare-provider-model" class="text-muted d-block" style="font-size: 12px;">FLUX.1 schnell</small>
                     <small id="cloudflare-provider-storage" class="text-muted d-block" style="font-size: 12px;">Supabase Storage not checked.</small>
+                    <div id="cloudflare-accounts-badges" class="d-flex flex-wrap gap-1 mt-2"></div>
                 </div>
             </div>
         </div>
@@ -1251,6 +1252,20 @@
             if (cfModelEl) cfModelEl.textContent = `Model: ${providers.cloudflare?.model || 'FLUX.1 schnell'}`;
             const cfStorageEl = document.getElementById('cloudflare-provider-storage');
             if (cfStorageEl) cfStorageEl.textContent = `Supabase Storage: ${providers.cloudflare?.storage_status || 'not configured'}`;
+            const cfBadgesEl = document.getElementById('cloudflare-accounts-badges');
+            if (cfBadgesEl) {
+                cfBadgesEl.innerHTML = '';
+                const cfAccounts = providers.cloudflare?.accounts || [];
+                if (cfAccounts.length > 0) {
+                    cfAccounts.forEach(acc => {
+                        const span = document.createElement('span');
+                        span.className = `badge ${acc.in_cooldown ? 'bg-danger' : 'bg-success'} text-white`;
+                        span.style.fontSize = '10px';
+                        span.textContent = `${acc.name} (${acc.masked_account_id}): ${acc.in_cooldown ? 'Cooldown (' + acc.cooldown_remaining + 's)' : 'Active'}`;
+                        cfBadgesEl.appendChild(span);
+                    });
+                }
+            }
         } catch (error) {
             for (const key of ['fal', 'huggingface']) {
                 const detail = document.getElementById(`${key}-provider-detail`);
