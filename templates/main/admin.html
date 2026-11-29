@@ -472,8 +472,10 @@
                         <td>
                             {% if gen.refund_applied %}
                             <span class="badge bg-success" style="font-size: 11px;">Refunded</span>
+                            {% elif not gen.fal_request_id or (gen.credit_cost or 0) <= 0 %}
+                            <span class="badge bg-info text-dark" style="font-size: 11px;">No Charge — No Refund Needed</span>
                             {% else %}
-                            <span class="badge bg-secondary" style="font-size: 11px;">Not Refunded</span>
+                            <span class="badge bg-warning text-dark" style="font-size: 11px;">Refund Available</span>
                             {% endif %}
                         </td>
                         <td>

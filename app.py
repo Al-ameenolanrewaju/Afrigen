@@ -366,10 +366,13 @@ def fail_stuck_generations():
                 return
             for gen in stuck:
                 gen.status = 'failed'
-                user = db.session.get(User, gen.user_id)
-                if user:
-                    refund_video(user, gen.credit_cost)
-                gen.refund_applied = True
+                # A provider-accepted request is charged at submission time.
+                # Only those requests can be refunded by this recovery job.
+                if gen.fal_request_id and (gen.credit_cost or 0) > 0 and not gen.refund_applied:
+                    user = db.session.get(User, gen.user_id)
+                    if user:
+                        refund_video(user, gen.credit_cost)
+                        gen.refund_applied = True
             db.session.commit()
             print(f"⏱️ Failed {len(stuck)} stuck generation(s) past the 15-min timeout.")
         except Exception as e:

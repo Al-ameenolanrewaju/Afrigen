@@ -76,10 +76,10 @@ def generate_video(
     return {"success": False, "error": customer_error("video")}
 
 
-# Text-to-video models, by length capability:
-#   LTX 2.3 clean-plate - free-user default model for short, clean video output.
-#   AnimateDiff         - frame count up to 32 @ 8fps (~4s); uses video_size, not aspect_ratio.
-#   Kling t2v pro       - real duration control: "5" or "10" seconds.
+# Text-to-video models:
+#   LTX-2.3 Fast         - fast text-to-video for anime/social styles (6-20s).
+#   Kling t2v            - standard text-to-video for cinematic/realistic styles.
+#   Kling t2v pro        - premium Movie Scene Studio generation for Studio/Director.
 LTX_MODEL = VIDEO_MODEL_REGISTRY["text_to_video"]["legacy_fast"]
 ANIMATEDIFF_MODEL = VIDEO_MODEL_REGISTRY["text_to_video"]["fast"]
 KLING_T2V_MODEL = VIDEO_MODEL_REGISTRY["text_to_video"]["standard"]
@@ -157,7 +157,7 @@ def _build_t2v_request(prompt, style, aspect_ratio, extended, duration="5"):
     The single source of truth shared by the website's async path
     (generate_video_async) and the bot's synchronous path (generate_video), so
     both produce identical high-quality videos:
-      - anime/social  -> AnimateDiff
+      - anime/social  -> LTX-2.3 Fast (mapped to supported 6-20s durations)
       - all others    -> premium Kling AI (5s standard, 10s extended)
     """
     duration = str(duration or "5")
@@ -175,16 +175,18 @@ def _build_t2v_request(prompt, style, aspect_ratio, extended, duration="5"):
 
     arguments = {"prompt": prompt}
 
-    if model in (ANIMATEDIFF_MODEL, KLING_T2V_MODEL, KLING_PRO_MODEL):
+    if model == ANIMATEDIFF_MODEL:
+        # LTX-2.3 Fast accepts 6, 8, 10, 12, 14, 16, 18, or 20 seconds.
+        # Preserve the existing UI choices by mapping 5s -> 6s and 15s -> 16s.
+        arguments["duration"] = {"5": "6", "10": "10", "15": "16", "20": "20"}[duration]
+        arguments["aspect_ratio"] = "9:16" if aspect_ratio == "9:16" else "16:9"
+    elif model in (KLING_T2V_MODEL, KLING_PRO_MODEL):
         arguments["aspect_ratio"] = aspect_ratio if aspect_ratio in ("16:9", "9:16", "1:1") else "16:9"
         arguments["duration"] = "10" if str(duration) in {"10", "15", "20"} else "5"
-        if model in (KLING_T2V_MODEL, KLING_PRO_MODEL):
-            arguments["negative_prompt"] = (
-                "blurry, distorted faces, deformed anatomy, low quality, warped, "
-                "glitch, pixelated, amateur, oversaturated, text watermark"
-            )
-    else:
-        arguments["aspect_ratio"] = aspect_ratio if aspect_ratio in ("16:9", "9:16") else "16:9"
+        arguments["negative_prompt"] = (
+            "blurry, distorted faces, deformed anatomy, low quality, warped, "
+            "glitch, pixelated, amateur, oversaturated, text watermark"
+        )
 
     return model, arguments
 

@@ -1452,11 +1452,52 @@
             return;
         }
 
-        // Mode: Video or Image (Standard Form Submit with Progress Overlay)
-        let overlayTitle = (currentMode === 'video') ? 'Directing Video...' : 'Painting Image...';
-        let overlaySub = (currentMode === 'video') ? 'Rendering 35mm frames and camera motion...' : 'Generating 8K textures and volumetric lighting...';
-        startProgressOverlay(overlayTitle, overlaySub, 20000);
+        // Video uses fetch so the browser never navigates to the raw API response.
+        if (currentMode === 'video') {
+            const btnSubmit = document.getElementById('btnSubmitGeneration');
+            if (btnSubmit) btnSubmit.disabled = true;
 
+            startProgressOverlay('Directing Video...', 'Submitting your scene to Afrigen Video Engine...', 20000);
+
+            try {
+                const formData = new FormData(targetForm);
+                const res = await fetch(targetForm.action, {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json' },
+                    body: formData
+                });
+                const data = await res.json().catch(() => ({}));
+
+                hideProgressOverlay();
+                if (res.ok && data.success) {
+                    if (window.showAfrigenAlert) {
+                        window.showAfrigenAlert({ text: 'Your video is being generated. You can follow its progress in History.', icon: 'success' });
+                    }
+                    window.location.href = "{{ url_for('main.history') }}";
+                } else {
+                    const message = data.error || 'Afrigen Video Engine could not start this generation. Please try again.';
+                    if (window.showAfrigenAlert) {
+                        window.showAfrigenAlert({ text: message, icon: 'error' });
+                    } else {
+                        alert(message);
+                    }
+                }
+            } catch (err) {
+                hideProgressOverlay();
+                const message = 'We could not connect to Afrigen Video Engine. Please try again.';
+                if (window.showAfrigenAlert) {
+                    window.showAfrigenAlert({ text: message, icon: 'error' });
+                } else {
+                    alert(message);
+                }
+            } finally {
+                if (btnSubmit) btnSubmit.disabled = false;
+            }
+            return;
+        }
+
+        // Image keeps its existing standard form-submit flow.
+        startProgressOverlay('Painting Image...', 'Generating 8K textures and volumetric lighting...', 20000);
         targetForm.submit();
     }
 

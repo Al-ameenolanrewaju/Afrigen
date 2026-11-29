@@ -492,12 +492,18 @@ def generate():
         db.session.rollback()
         error_detail = str(e) or "Unknown video generation error"
         print("VIDEO GENERATION ERROR:", error_detail)
+        # Provider submission failed before a generation was accepted.
+        # Record zero cost and no provider request so admin tools never imply
+        # that credits were charged or offer a refund for this failed attempt.
         generation = Generation(
             user_id=current_user.id,
             original_prompt=prompt,
             refined_prompt=refined,
             video_url=None,
-            status="failed"
+            status="failed",
+            credit_cost=0,
+            fal_request_id=None,
+            refund_applied=False,
         )
         db.session.add(generation)
         db.session.commit()
@@ -1791,13 +1797,22 @@ def admin_force_refund(generation_id):
     generation = db.session.get(Generation, generation_id)
     if not generation:
         abort(404)
-    if generation.generation_type == 'image' or not generation.fal_request_id:
-        flash(f'Generation #{generation.id} has no eligible Fal video charge to refund.', 'warning')
+    if (
+        generation.generation_type == 'image'
+        or not generation.fal_request_id
+        or (generation.credit_cost or 0) <= 0
+    ):
+        flash(
+            f'Generation #{generation.id} has no recorded provider charge; no refund is due.',
+            'info',
+        )
         return redirect(url_for('main.admin', _anchor='generation-queue'))
     if not generation.refund_applied:
         user = db.session.get(User, generation.user_id)
-        if user:
-            refund_video(user, generation.credit_cost)
+        if not user:
+            flash(f'Generation #{generation.id} owner was not found; no refund was issued.', 'danger')
+            return redirect(url_for('main.admin', _anchor='generation-queue'))
+        refund_video(user, generation.credit_cost)
         generation.refund_applied = True
         generation.status = 'failed'
         db.session.commit()
@@ -3410,7 +3425,7 @@ def fal_webhook():
         if generation.status == 'failed' and user:
             if user.plan == 'free':
                 user.monthly_videos_used = (user.monthly_videos_used or 0) + 1
-            elif user.plan == 'pro':
+            elif is_paid_plan(user.plan):
                 if generation.generation_type == "image":
                     user.credits = max(0, (user.credits or 0) - generation.credit_cost)
                     from services.credits import record_credit_change
