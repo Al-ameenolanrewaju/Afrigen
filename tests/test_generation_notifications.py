@@ -1,7 +1,7 @@
 from unittest.mock import patch
 
 from app import app
-from models import db, Generation, Notification, User
+from models import db, CreditLedger, Generation, Notification, User
 from routes.main import _fal_webhook_token
 
 
@@ -99,3 +99,52 @@ def test_successful_video_webhook_notifies_once_and_links_to_result():
         assert len(notifications) == 1
         assert notifications[0].title == "Your video is ready"
         assert notifications[0].link == f"/result/video?generation_id={generation_id}"
+
+def test_failed_director_video_webhook_refunds_credits_once():
+    with app.app_context():
+        user = User(
+            username="director_owner",
+            email="director-owner@example.test",
+            password="pw",
+            plan="director",
+            credits=985,
+        )
+        db.session.add(user)
+        db.session.flush()
+        generation = Generation(
+            user_id=user.id,
+            original_prompt="A cinematic city at sunset",
+            refined_prompt="A cinematic city at sunset",
+            generation_type="video",
+            status="processing",
+            credit_cost=15,
+            fal_request_id="fal-director-video-request",
+        )
+        db.session.add(generation)
+        db.session.commit()
+        user_id = user.id
+        webhook_token = _fal_webhook_token("client-director-request")
+
+    webhook_url = (
+        "/fal/webhook?client_request_id=client-director-request&token="
+        f"{webhook_token}"
+    )
+    payload = {
+        "request_id": "fal-director-video-request",
+        "status": "ERROR",
+    }
+    client = app.test_client()
+    response = client.post(webhook_url, json=payload)
+    duplicate_response = client.post(webhook_url, json=payload)
+
+    assert response.status_code == 200
+    assert duplicate_response.status_code == 200
+    with app.app_context():
+        user = db.session.get(User, user_id)
+        assert user.credits == 1000
+        refunds = CreditLedger.query.filter_by(
+            user_id=user_id,
+            delta=15,
+        ).all()
+        assert len(refunds) == 1
+
