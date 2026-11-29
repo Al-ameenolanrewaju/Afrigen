@@ -380,15 +380,19 @@
                     {% for short in pending_shorts %}
                     <tr>
                         <td style="color: #F8FAFC; font-weight: 600; max-width: 380px;">{{ short.title or short.caption }}</td>
-                        <td><span class="badge bg-warning text-dark">Ready for Review</span></td>
+                        <td>{% if short.status == 'publishing' %}<span class="badge bg-secondary text-white">Upload Needs Checking</span>{% else %}<span class="badge bg-warning text-dark">Ready for Review</span>{% endif %}</td>
                         <td style="color: #94A3B8;">{{ short.created_at.strftime('%b %d, %Y • %H:%M') if short.created_at else '—' }}</td>
                         <td class="d-flex flex-wrap gap-2">
                             <a href="{{ url_for('main.admin_youtube_automation_preview', post_id=short.id) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-info">Preview</a>
+                            {% if short.status == 'publishing' %}
+                            <button type="button" class="btn btn-sm btn-secondary" disabled>Check YouTube Studio</button>
+                            {% else %}
                             <form method="POST" action="{{ url_for('main.admin_youtube_automation_publish_preview', post_id=short.id) }}" onsubmit="return confirm('Publish this reviewed Short to YouTube?');">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <input type="hidden" name="privacy_status" value="public">
                                 <button type="submit" class="btn btn-sm btn-danger">Publish to YouTube</button>
                             </form>
+                            {% endif %}
                         </td>
                     </tr>
                     {% else %}
