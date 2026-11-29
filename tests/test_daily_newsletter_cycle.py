@@ -105,6 +105,43 @@ def test_daily_newsletter_retries_failed_recipient_before_next_fixed_cohort():
         assert NewsletterIssue.query.one().status == "sent"
 
 
+def test_placeholder_recipients_are_suppressed_so_they_cannot_block_later_cohorts():
+    with app.app_context():
+        db.session.add_all([
+            Subscriber(name="Placeholder A", email="placeholder-a@example.com", newsletter=True),
+            Subscriber(name="Placeholder B", email="placeholder-b@example.test", newsletter=True),
+        ] + [
+            Subscriber(name=f"Reader {i}", email=f"valid{i}@mail.net", newsletter=True)
+            for i in range(80)
+        ])
+        db.session.commit()
+
+        with patch("services.newsletter.generate_weekly_digest", return_value=("Daily edition", "<p>Useful content</p>", [])):
+            with patch("services.newsletter.send_newsletter", side_effect=[
+                {"attempted": 78, "sent": 78, "failed": 0, "failures": [], "test_recipient": None},
+                {"attempted": 2, "sent": 2, "failed": 0, "failures": [], "test_recipient": None},
+            ]) as sender:
+                from services.newsletter import run_daily_newsletter_cycle
+                run_daily_newsletter_cycle()
+                issue = NewsletterIssue.query.one()
+                issue.status = "approved"
+                db.session.commit()
+                first = run_daily_newsletter_cycle()
+                second = run_daily_newsletter_cycle()
+
+        assert first["sent"] == 78
+        assert first["pending"] == 2
+        assert second["sent"] == 2
+        assert second["pending"] == 0
+        assert sender.call_args_list[0].args[0][0][0] == "valid0@mail.net"
+        issue = NewsletterIssue.query.one()
+        assert issue.status == "sent"
+        state = __import__("json").loads(issue.delivery_failures)
+        suppressed = [x for x in state["audience"] if x["status"] == "suppressed"]
+        assert len(suppressed) == 2
+        assert all(x["suppression_reason"] == "placeholder_or_invalid_address" for x in suppressed)
+
+
 def test_legacy_zero_count_newsletter_metrics_are_rejected_before_approval():
     from routes.main import _contains_stale_newsletter_metrics
 
