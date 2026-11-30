@@ -468,7 +468,8 @@
         <div class="admin-nav-section mt-3">GROWTH & CAMPAIGNS</div>
         <ul class="admin-nav-list">
             <li>
-                <a href="{{ url_for('main.admin_youtube_automation') }}" class="admin-nav-item {% if request.endpoint == 'main.admin_youtube_automation' %}active{% endif %}">
+                <a href="{{ url_for('main.admin_social_analytics') }}" {% if request.endpoint == 'main.admin_social_analytics' %}aria-current="page"{% endif %}><i class="fa-solid fa-chart-line"></i>Social Analytics</a>
+            <a href="{{ url_for('main.admin_youtube_automation') }}" class="admin-nav-item {% if request.endpoint == 'main.admin_youtube_automation' %}active{% endif %}">
                     <i class="fa-brands fa-youtube" style="color: #FF4444;"></i> YouTube Autopilot
                 </a>
             </li>
