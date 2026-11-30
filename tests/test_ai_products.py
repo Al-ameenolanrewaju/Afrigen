@@ -95,6 +95,31 @@ def test_provider_labels_errors_and_media_origins_are_customer_safe():
     assert not _is_allowed_url("https://user@fal.media/file.mp4")
 
 
+
+def test_media_proxy_allows_only_configured_supabase_public_generated_objects(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://project.supabase.co")
+    monkeypatch.setenv("SUPABASE_STORAGE_BUCKET", "generated-media")
+
+    assert _is_allowed_url(
+        "https://project.supabase.co/storage/v1/object/public/generated-media/generated/image.png"
+    )
+    assert not _is_allowed_url(
+        "https://another-project.supabase.co/storage/v1/object/public/generated-media/generated/image.png"
+    )
+    assert not _is_allowed_url(
+        "https://project.supabase.co/storage/v1/object/public/private-bucket/generated/image.png"
+    )
+    assert not _is_allowed_url(
+        "https://project.supabase.co/storage/v1/object/public/generated-media/other/image.png"
+    )
+    assert not _is_allowed_url(
+        "https://project.supabase.co/storage/v1/object/sign/generated-media/generated/image.png"
+    )
+    assert not _is_allowed_url(
+        "http://project.supabase.co/storage/v1/object/public/generated-media/generated/image.png"
+    )
+
+
 def test_internal_diagnostic_redaction_hides_api_credentials(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "sensitive-test-token")
 
