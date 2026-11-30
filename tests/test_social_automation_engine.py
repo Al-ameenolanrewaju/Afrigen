@@ -265,7 +265,7 @@ def test_analyze_marketing_performance_and_self_tuning():
         # Create 2 published posts with different pillars
         p1 = SocialPost(
             user_id=user.id,
-            platform="facebook",
+            platform="youtube",
             title="Tutorial Post",
             content_pillar="education",
             content_format="video",
@@ -288,7 +288,7 @@ def test_analyze_marketing_performance_and_self_tuning():
         db.session.add_all([p1, p2])
         db.session.flush()
 
-        a1 = SocialAnalytics(user_id=user.id, post_id=p1.id, platform="facebook", engagement_rate=8.5, impressions=200)
+        a1 = SocialAnalytics(user_id=user.id, post_id=p1.id, platform="youtube", engagement_rate=8.5, impressions=200)
         a2 = SocialAnalytics(user_id=user.id, post_id=p2.id, platform="linkedin", engagement_rate=1.5, impressions=100)
         db.session.add_all([a1, a2])
         db.session.commit()

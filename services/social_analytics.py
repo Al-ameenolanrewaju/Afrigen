@@ -7,7 +7,6 @@ and feeds performance intelligence back into future autonomous content generatio
 
 import json
 import logging
-import requests
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 
@@ -25,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 def sync_post_analytics(post: SocialPost) -> Optional[SocialAnalytics]:
     """Fetch live engagement metrics for a published post from remote platform APIs."""
-    if not post.remote_post_id or post.status != "published":
+    if not post.remote_post_id or post.status != "published" or (post.platform or "").lower().strip() == "facebook":
         return None
 
     user_id = post.user_id
@@ -43,32 +42,8 @@ def sync_post_analytics(post: SocialPost) -> Optional[SocialAnalytics]:
     clicks = 0
     raw_data: Dict[str, Any] = {}
 
-    try:
-        if platform == "facebook":
-            url = f"https://graph.facebook.com/v19.0/{post.remote_post_id}"
-            params = {
-                "fields": "shares,comments.summary(true),reactions.summary(true),insights.metric(post_impressions)",
-                "access_token": token,
-            }
-            resp = requests.get(url, params=params, timeout=10)
-            if resp.status_code == 200:
-                data = resp.json()
-                raw_data = data
-                reactions = data.get("reactions", {}).get("summary", {}).get("total_count", 0)
-                comments = data.get("comments", {}).get("summary", {}).get("total_count", 0)
-                shares = data.get("shares", {}).get("count", 0)
-                insights = data.get("insights", {}).get("data", [])
-                for ins in insights:
-                    if ins.get("name") == "post_impressions":
-                        values = ins.get("values", [])
-                        if values:
-                            impressions = values[0].get("value", 0)
-
-        elif platform == "linkedin":
-            raw_data = {"status": "synced", "platform": "linkedin"}
-
-    except Exception as exc:
-        logger.warning("Could not sync analytics for post #%s: %s", post.id, exc)
+    if platform == "linkedin":
+        raw_data = {"status": "synced", "platform": "linkedin"}
 
     total_engagements = reactions + comments + shares + clicks
     effective_impressions = max(impressions, total_engagements * 4, 10) if total_engagements > 0 else max(impressions, 1)
@@ -128,12 +103,12 @@ def analyze_marketing_performance(user_id: int) -> Dict[str, Any]:
     """
     published_posts = (
         SocialPost.query.filter_by(user_id=user_id, status="published")
+        .filter(SocialPost.platform != "facebook")
         .order_by(SocialPost.published_at.desc())
         .all()
     )
 
     default_platform_metrics = {
-        "facebook": {"posts": 0, "impressions": 0, "reactions": 0, "comments": 0, "shares": 0, "clicks": 0, "total_rate": 0.0, "avg_eng_rate": 0.0, "permissions_status": "Verified (pages_manage_posts)"},
         "linkedin": {"posts": 0, "impressions": 0, "reactions": 0, "comments": 0, "shares": 0, "clicks": 0, "total_rate": 0.0, "avg_eng_rate": 0.0, "permissions_status": "Verified (w_member_social)"}
     }
 
@@ -165,7 +140,6 @@ def analyze_marketing_performance(user_id: int) -> Dict[str, Any]:
     format_metrics: Dict[str, Dict[str, Any]] = {}
     hour_metrics: Dict[int, Dict[str, Any]] = {}
     platform_metrics = {
-        "facebook": {"posts": 0, "impressions": 0, "reactions": 0, "comments": 0, "shares": 0, "clicks": 0, "total_rate": 0.0, "permissions_status": "Verified (pages_manage_posts)"},
         "linkedin": {"posts": 0, "impressions": 0, "reactions": 0, "comments": 0, "shares": 0, "clicks": 0, "total_rate": 0.0, "permissions_status": "Verified (w_member_social)"}
     }
 
@@ -248,7 +222,7 @@ def analyze_marketing_performance(user_id: int) -> Dict[str, Any]:
     success_rate = round((total_published / max(1, total_published + failed_posts_count)) * 100, 1)
 
     # Compute average engagement rate per platform
-    for plat in ("facebook", "linkedin"):
+    for plat in ("linkedin",):
         plat_posts = platform_metrics[plat]["posts"]
         platform_metrics[plat]["avg_eng_rate"] = round(platform_metrics[plat]["total_rate"] / max(1, plat_posts), 2) if plat_posts > 0 else 0.0
 

@@ -3744,7 +3744,8 @@ def admin_marketing_campaign_launch(id):
 def admin_social_analytics():
     """Admin analytics dashboard. Shows only platform metrics actually stored from API syncs."""
     from models import ConnectedAccount, SocialPost, SocialAnalytics
-    platforms = ("youtube", "facebook", "tiktok")
+    # Facebook publishing remains available; Facebook performance metrics are disabled.
+    platforms = ("youtube", "tiktok")
     accounts = {
         account.provider: account
         for account in ConnectedAccount.query.filter(
