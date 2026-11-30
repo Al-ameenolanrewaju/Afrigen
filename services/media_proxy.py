@@ -10,6 +10,7 @@ _MEDIA_HOSTS = ("fal.media",)
 _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 
 
+
 def _is_allowed_url(url):
     """Allow Fal CDN media and public objects in this app's configured Supabase bucket."""
     parsed = urlparse(url or "")
