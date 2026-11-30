@@ -104,6 +104,19 @@ def _engagement_rate(metrics):
     return round((sum(components) / impressions) * 100, 2)
 
 
+def _founder_facebook_api_token(user_id):
+    """Return the direct Page token only for the configured founder account."""
+    try:
+        founder_user_id = int(os.environ.get("FOUNDER_SOCIAL_USER_ID", "1"))
+    except (TypeError, ValueError):
+        return None
+    if user_id != founder_user_id:
+        return None
+    token = os.environ.get("FACEBOOK_PAGE_ACCESS_TOKEN", "").strip()
+    page_id = os.environ.get("FACEBOOK_PAGE_ID", "").strip()
+    return token if token and page_id else None
+
+
 def sync_one_post(post):
     """Return {ok, post_id, platform, error?}; commit only a verified API response."""
     platform = (post.platform or "").lower()
@@ -113,21 +126,8 @@ def sync_one_post(post):
         reason = "TikTok analytics requires the approved video.list scope; upload permission is insufficient." if platform == "tiktok" else "Provider is not supported by live analytics sync."
         return {"ok": False, "post_id": post.id, "platform": platform, "error": reason}
     account = ConnectedAccount.query.filter_by(user_id=post.user_id, provider=platform, status="connected").first()
-    founder_facebook_token = None
-    if platform == "facebook":
-        # Match Facebook publishing: the founder may use Render Page API credentials
-        # directly without creating a ConnectedAccount/OAuth record.
-        try:
-            founder_user_id = int(os.environ.get("FOUNDER_SOCIAL_USER_ID", "1"))
-        except (TypeError, ValueError):
-            founder_user_id = -1
-        if post.user_id == founder_user_id:
-            founder_facebook_token = os.environ.get("FACEBOOK_PAGE_ACCESS_TOKEN", "").strip() or None
-            page_id = os.environ.get("FACEBOOK_PAGE_ID", "").strip()
-            if founder_facebook_token and page_id:
-                metadata = {}
-            else:
-                founder_facebook_token = None
+    # Match Facebook publishing: founder Page credentials bypass OAuth records.
+    founder_facebook_token = _founder_facebook_api_token(post.user_id) if platform == "facebook" else None
     if not account and not founder_facebook_token:
         return {"ok": False, "post_id": post.id, "platform": platform, "error": "No connected account or configured founder Facebook API credentials"}
     try:
