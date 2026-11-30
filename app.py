@@ -187,7 +187,7 @@ if enable_scheduler:
         id="monitoring_cycle",
         func=run_monitoring_cycle_job,
         trigger="interval",
-        seconds=60,
+        seconds=300,
         replace_existing=True,
         coalesce=True,
         max_instances=1,
