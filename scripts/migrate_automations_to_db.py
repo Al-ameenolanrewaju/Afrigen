@@ -43,7 +43,6 @@ def normalize_asset_type(value):
         "generate_video": "video",
         "generate_voice": "voice",
         "ai_assistant": "assistant",
-        "generate_newsletter": "newsletter",
     }.get(value, value or "unknown")
 
 
