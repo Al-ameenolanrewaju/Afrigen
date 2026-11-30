@@ -4,7 +4,6 @@ import uuid
 import datetime
 from typing import Any, Dict, List
 
-import services.newsletter as newsletter_service
 import services.video as video_service
 import services.audio as audio_service
 import services.claude as claude_service
@@ -415,7 +414,6 @@ def _asset_type_for_node(node_type):
     normalized = _normalize_node_type(node_type)
     return {
         "generate_blog": "blog",
-        "generate_newsletter": "newsletter",
         "generate_image": "image",
         "generate_video": "video",
         "generate_voice": "voice",
@@ -429,7 +427,6 @@ def _estimate_credits(node_type):
     normalized = _normalize_node_type(node_type)
     return {
         "generate_blog": 2,
-        "generate_newsletter": 2,
         "generate_image": 1,
         "generate_video": 5,
         "generate_voice": 2,
@@ -442,7 +439,6 @@ def _provider_for_node(node_type):
     normalized = _normalize_node_type(node_type)
     return {
         "generate_blog": "BlogService",
-        "generate_newsletter": "NewsletterService",
         "generate_image": "VideoService/Image",
         "generate_video": "VideoService/Video",
         "generate_voice": "AudioService",
@@ -472,14 +468,6 @@ def _build_asset_payload(node_type, result):
             "content": getattr(result, "body", None),
             "slug": getattr(result, "slug", None),
         }
-
-    if normalized == "generate_newsletter":
-        if isinstance(result, tuple) and len(result) == 2:
-            subject, body = result
-            return {"type": "newsletter", "subject": subject, "body": body}
-        if isinstance(result, dict):
-            return {"type": "newsletter", "subject": result.get("subject"), "body": result.get("body") or result.get("content")}
-        return {"type": "newsletter", "content": result}
 
     if normalized == "generate_image":
         if isinstance(result, dict):
@@ -571,7 +559,7 @@ def _run_node(node, workflow_id: str, run_id: str, node_index: int, user_id: int
     if (workflow or {}).get('campaign'):
         campaign = workflow['campaign']
         context_parts.append(f"Campaign: {campaign.get('title', '')}; goal: {campaign.get('goal', '')}.")
-    if context_parts and node_type in {'generate_video', 'generate_image', 'generate_blog', 'generate_newsletter'}:
+    if context_parts and node_type in {'generate_video', 'generate_image', 'generate_blog'}:
         prompt = f"{prompt}\n\nContext: {' '.join(context_parts)}"
     provider = _provider_for_node(node_type)
     start_time = time.time()
@@ -586,8 +574,6 @@ def _run_node(node, workflow_id: str, run_id: str, node_index: int, user_id: int
             with app.app_context():
                 if node_type == 'generate_blog':
                     raise ValueError("Blog post generation has been removed from Afrigen.")
-                elif node_type == 'generate_newsletter':
-                    result = newsletter_service.generate_weekly_digest()
                 elif node_type == 'generate_image':
                     from models import db, User
                     owner = db.session.get(User, user_id, with_for_update=True) if user_id else None
