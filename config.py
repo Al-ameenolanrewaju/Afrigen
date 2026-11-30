@@ -62,8 +62,6 @@ class Config:
     GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID")
     GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET")
 
-    # Secret for protecting key-authorized HTTP cron endpoints.
-    CRON_SECRET = os.environ.get("CRON_SECRET")
 
 class DevelopmentConfig(Config):
     DEBUG = True
