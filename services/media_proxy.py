@@ -1,4 +1,5 @@
-from urllib.parse import urljoin, urlparse
+import os
+from urllib.parse import quote, urlparse, urljoin
 
 import requests
 from flask import Response, abort, redirect, request, stream_with_context
@@ -13,20 +14,48 @@ class MediaProxyError(RuntimeError):
     pass
 
 
+
 def _is_allowed_url(url):
-    parsed = urlparse(url)
+    """Allow Fal CDN media and public objects in this app's configured Supabase bucket."""
+    parsed = urlparse(url or "")
     hostname = (parsed.hostname or "").lower()
     try:
         port = parsed.port
     except ValueError:
         return False
-    return (
-        parsed.scheme == "https"
-        and not parsed.username
-        and not parsed.password
-        and port in (None, 443)
-        and any(hostname == host or hostname.endswith("." + host) for host in _MEDIA_HOSTS)
+
+    if (
+        parsed.scheme != "https"
+        or parsed.username
+        or parsed.password
+        or port not in (None, 443)
+        or not hostname
+    ):
+        return False
+
+    if any(hostname == host or hostname.endswith("." + host) for host in _MEDIA_HOSTS):
+        return True
+
+    # Supabase Storage is used by current image generators. Trust only the exact
+    # configured project origin and the public generated/ object path; never any
+    # arbitrary *.supabase.co URL or private bucket endpoint.
+    project_url = (os.environ.get("SUPABASE_URL") or "").strip().rstrip("/")
+    bucket = (os.environ.get("SUPABASE_STORAGE_BUCKET") or "generated-media").strip()
+    if not project_url or not bucket:
+        return False
+
+    expected = urlparse(project_url)
+    if (
+        expected.scheme != "https"
+        or not expected.netloc
+        or parsed.netloc.lower() != expected.netloc.lower()
+    ):
+        return False
+
+    public_prefix = (
+        f"/storage/v1/object/public/{quote(bucket, safe='')}/generated/"
     )
+    return parsed.path.startswith(public_prefix)
 
 
 def _allowed_local_path(url):
@@ -34,7 +63,7 @@ def _allowed_local_path(url):
         isinstance(url, str)
         and url.startswith("/static/uploads/")
         and ".." not in url.split("/")
-        and "\\" not in url
+        and "\\\\" not in url
     )
 
 
