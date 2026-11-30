@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 def sync_post_analytics(post: SocialPost) -> Optional[SocialAnalytics]:
     """Fetch live engagement metrics for a published post from remote platform APIs."""
-    if not post.remote_post_id or post.status != "published":
+    if not post.remote_post_id or post.status != "published" or (post.platform or "").lower().strip() == "facebook":
         return None
 
     user_id = post.user_id
@@ -128,12 +128,12 @@ def analyze_marketing_performance(user_id: int) -> Dict[str, Any]:
     """
     published_posts = (
         SocialPost.query.filter_by(user_id=user_id, status="published")
+        .filter(SocialPost.platform != "facebook")
         .order_by(SocialPost.published_at.desc())
         .all()
     )
 
     default_platform_metrics = {
-        "facebook": {"posts": 0, "impressions": 0, "reactions": 0, "comments": 0, "shares": 0, "clicks": 0, "total_rate": 0.0, "avg_eng_rate": 0.0, "permissions_status": "Verified (pages_manage_posts)"},
         "linkedin": {"posts": 0, "impressions": 0, "reactions": 0, "comments": 0, "shares": 0, "clicks": 0, "total_rate": 0.0, "avg_eng_rate": 0.0, "permissions_status": "Verified (w_member_social)"}
     }
 
@@ -165,7 +165,6 @@ def analyze_marketing_performance(user_id: int) -> Dict[str, Any]:
     format_metrics: Dict[str, Dict[str, Any]] = {}
     hour_metrics: Dict[int, Dict[str, Any]] = {}
     platform_metrics = {
-        "facebook": {"posts": 0, "impressions": 0, "reactions": 0, "comments": 0, "shares": 0, "clicks": 0, "total_rate": 0.0, "permissions_status": "Verified (pages_manage_posts)"},
         "linkedin": {"posts": 0, "impressions": 0, "reactions": 0, "comments": 0, "shares": 0, "clicks": 0, "total_rate": 0.0, "permissions_status": "Verified (w_member_social)"}
     }
 
@@ -248,7 +247,7 @@ def analyze_marketing_performance(user_id: int) -> Dict[str, Any]:
     success_rate = round((total_published / max(1, total_published + failed_posts_count)) * 100, 1)
 
     # Compute average engagement rate per platform
-    for plat in ("facebook", "linkedin"):
+    for plat in ("linkedin",):
         plat_posts = platform_metrics[plat]["posts"]
         platform_metrics[plat]["avg_eng_rate"] = round(platform_metrics[plat]["total_rate"] / max(1, plat_posts), 2) if plat_posts > 0 else 0.0
 
