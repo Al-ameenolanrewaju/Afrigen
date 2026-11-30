@@ -1,14 +1,14 @@
 {% extends "admin_base.html" %}
 
 {% block title %}Blog Drafts — Afrigen{% endblock %}
-{% block meta_description %}Afrigen admin — review and approve auto-generated blog drafts.{% endblock %}
+{% block meta_description %}Afrigen admin — manage and publish blog posts.{% endblock %}
 
 {% block content %}
 
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
     <div>
-        <h1 style="color: #F5A623; font-weight: 700; margin: 0; font-size: 1.6rem;">📝 Blog Drafts</h1>
-        <p style="color: var(--text-muted, #CBD5E1); margin: 0;">Auto-generated daily — or generate one yourself below. Review, then publish or discard. Drafts are invisible to the public until you publish them.</p>
+        <h1 style="color: #F5A623; font-weight: 700; margin: 0; font-size: 1.6rem;">📝 Blog Management</h1>
+        <p style="color: var(--text-muted, #CBD5E1); margin: 0;">Manage existing drafts and published posts. Publish only after review.</p>
     </div>
     <a href="{{ url_for('main.admin') }}" class="btn btn-outline-warning btn-sm">← Back to Admin</a>
 </div>
@@ -31,28 +31,12 @@
     </div>
 </div>
 
-<!-- GENERATE -->
-<div class="card p-4 mb-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <div>
-            <h5 style="color: #F0F6FC; font-weight: 700; margin: 0;">Generate a new draft</h5>
-            <p style="color: var(--text-muted, #CBD5E1); margin: 4px 0 0; font-size: 14px;">
-                Writes one fresh post with AI, grounded in this week's real headlines. It is saved as a draft below for you to review — it never publishes itself. A draft is also generated automatically every morning.
-            </p>
-        </div>
-        <div class="d-flex align-items-center gap-2">
-            <span id="genStatus" style="color: var(--text-muted, #CBD5E1);"></span>
-            <button id="generateBtn" class="btn btn-afrigen">🤖 Generate with AI + web</button>
-        </div>
-    </div>
-</div>
-
 <!-- DRAFTS -->
 <h5 style="color: #F0F6FC; font-weight: 700;" class="mb-3">Pending Drafts</h5>
 
 {% if not drafts %}
 <div class="card p-4 mb-4">
-    <p style="color: var(--text-muted, #CBD5E1); margin: 0;">No drafts right now. The daily cron job will add one each morning for you to review here.</p>
+    <p style="color: var(--text-muted, #CBD5E1); margin: 0;">No pending drafts.</p>
 </div>
 {% endif %}
 
@@ -119,37 +103,6 @@
     {% endif %}
 </div>
 
-<script>
-const generateBtn = document.getElementById('generateBtn');
-const genStatus = document.getElementById('genStatus');
 
-generateBtn.addEventListener('click', async () => {
-    generateBtn.disabled = true;
-    genStatus.style.color = '#F5A623';
-    genStatus.innerText = 'Generating with AI + web search… this can take ~30s';
-    try {
-        const res = await fetch('{{ url_for("main.admin_blog_generate") }}', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: '{}',
-        });
-        const data = await res.json().catch(() => ({ ok: false, error: 'Bad response' }));
-        if (data.ok) {
-            genStatus.style.color = '#27AE60';
-            genStatus.innerText = 'Draft generated ✓ reloading…';
-            // Reload so the new draft appears in the Pending Drafts list below.
-            window.location.reload();
-        } else {
-            genStatus.style.color = '#E74C3C';
-            genStatus.innerText = 'Generate failed: ' + (data.error || 'unknown error');
-            generateBtn.disabled = false;
-        }
-    } catch (e) {
-        genStatus.style.color = '#E74C3C';
-        genStatus.innerText = 'Generate failed: ' + e;
-        generateBtn.disabled = false;
-    }
-});
-</script>
 
 {% endblock %}
