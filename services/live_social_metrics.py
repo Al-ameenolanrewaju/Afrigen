@@ -5,7 +5,6 @@ NULL/unchanged; this service never estimates impressions or engagement rates.
 """
 import json
 import logging
-import os
 from datetime import datetime, timezone
 
 import requests
@@ -58,87 +57,6 @@ def _youtube_metrics(post, token):
     }
 
 
-def _facebook_get_json(url, params):
-    """Call Graph API without ever including query-string credentials in errors."""
-    try:
-        response = requests.get(url, params=params, timeout=20)
-    except requests.RequestException:
-        raise RuntimeError("Facebook Graph API network request failed") from None
-    try:
-        payload = response.json()
-    except (ValueError, TypeError):
-        payload = {}
-    if response.status_code >= 400:
-        error = payload.get("error") if isinstance(payload, dict) else {}
-        error = error if isinstance(error, dict) else {}
-        code = error.get("code")
-        subcode = error.get("error_subcode")
-        message = str(error.get("message") or "Meta rejected the request")
-        # Only Graph's structured error is surfaced; never log response/request URLs.
-        details = f" (code {code}" if code is not None else ""
-        if subcode is not None:
-            details += f", subcode {subcode}"
-        if details:
-            details += ")"
-        raise RuntimeError(f"Facebook Graph API{details}: {message[:220]}")
-    return payload
-
-
-def _facebook_metrics(post, token):
-    """Fetch public post interactions and current lifetime media views independently."""
-    if not post.remote_post_id:
-        raise RuntimeError("Facebook post ID is missing")
-    version = os.environ.get("FACEBOOK_GRAPH_API_VERSION", "v27.0")
-    base_url = f"https://graph.facebook.com/{version}/{post.remote_post_id}"
-    common_params = {"access_token": token}
-
-    # Keep the basic post fields separate from Insights: an unavailable Insights
-    # metric must not prevent us from saving shares, comments, and reactions.
-    data = _facebook_get_json(
-        base_url,
-        {
-            **common_params,
-            "fields": "shares,comments.limit(0).summary(true),reactions.limit(0).summary(true)",
-        },
-    )
-
-    impressions = None
-    insights_raw = None
-    try:
-        insights_raw = _facebook_get_json(
-            f"{base_url}/insights",
-            {
-                **common_params,
-                "metric": "post_media_view",
-                "period": "lifetime",
-            },
-        )
-        insight_rows = insights_raw.get("data") or []
-        media_view = next(
-            (metric for metric in insight_rows if metric.get("name") == "post_media_view"),
-            None,
-        )
-        values = (media_view or {}).get("values") or []
-        if values and values[0].get("value") is not None:
-            impressions = int(values[0]["value"])
-    except (RuntimeError, ValueError, KeyError, TypeError) as exc:
-        # Interactions remain useful even if this Page/post cannot expose Insights.
-        logger.info("Facebook post media-view metric unavailable for post %s: %s",
-                    post.id, str(exc)[:260])
-
-    comments = (data.get("comments") or {}).get("summary", {}).get("total_count")
-    reactions = (data.get("reactions") or {}).get("summary", {}).get("total_count")
-    shares = (data.get("shares") or {}).get("count")
-    return {
-        "impressions": impressions,
-        "reactions": int(reactions) if reactions is not None else None,
-        "comments": int(comments) if comments is not None else None,
-        "shares": int(shares) if shares is not None else None,
-        "clicks": None,
-        "raw": {"post": data, "insights": insights_raw, "view_metric": "post_media_view"},
-    }
-
-
 def _engagement_rate(metrics):
     """Return a rate only when every engagement component and impressions are known."""
     impressions = metrics.get("impressions")
@@ -146,19 +64,6 @@ def _engagement_rate(metrics):
     if impressions is None or impressions <= 0 or any(value is None for value in components):
         return None
     return round((sum(components) / impressions) * 100, 2)
-
-
-def _founder_facebook_api_token(user_id):
-    """Return the direct Page token only for the configured founder account."""
-    try:
-        founder_user_id = int(os.environ.get("FOUNDER_SOCIAL_USER_ID", "1"))
-    except (TypeError, ValueError):
-        return None
-    if user_id != founder_user_id:
-        return None
-    token = os.environ.get("FACEBOOK_PAGE_ACCESS_TOKEN", "").strip()
-    page_id = os.environ.get("FACEBOOK_PAGE_ID", "").strip()
-    return token if token and page_id else None
 
 
 def sync_one_post(post):
