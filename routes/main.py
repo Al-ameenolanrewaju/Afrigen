@@ -3744,9 +3744,6 @@ def admin_marketing_campaign_launch(id):
 def admin_social_analytics():
     """Admin analytics dashboard. Shows only platform metrics actually stored from API syncs."""
     from models import ConnectedAccount, SocialPost, SocialAnalytics
-    from sqlalchemy import func
-    from datetime import timedelta
-
     platforms = ("youtube", "facebook", "tiktok")
     accounts = {
         account.provider: account
