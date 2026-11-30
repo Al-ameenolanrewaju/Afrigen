@@ -128,6 +128,19 @@ def test_facebook_metrics_keeps_missing_metrics_unavailable():
     assert result["shares"] is None
 
 
+def test_facebook_sync_is_disabled_without_calling_graph_api():
+    post = SimpleNamespace(
+        id=13, user_id=1, platform="facebook", status="published",
+        remote_post_id="page-post-id",
+    )
+    with patch.object(metrics.requests, "get") as get:
+        result = metrics.sync_one_post(post)
+
+    assert result["ok"] is False
+    assert result["error"] == "Facebook analytics is disabled in Afrigen."
+    get.assert_not_called()
+
+
 def test_tiktok_sync_is_not_misrepresented_as_public_analytics():
     result = metrics.sync_one_post(SimpleNamespace(
         id=12, user_id=1, platform="tiktok", status="published",
