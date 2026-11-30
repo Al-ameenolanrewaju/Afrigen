@@ -7,7 +7,6 @@ and feeds performance intelligence back into future autonomous content generatio
 
 import json
 import logging
-import requests
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 
@@ -43,32 +42,8 @@ def sync_post_analytics(post: SocialPost) -> Optional[SocialAnalytics]:
     clicks = 0
     raw_data: Dict[str, Any] = {}
 
-    try:
-        if platform == "facebook":
-            url = f"https://graph.facebook.com/v19.0/{post.remote_post_id}"
-            params = {
-                "fields": "shares,comments.summary(true),reactions.summary(true),insights.metric(post_impressions)",
-                "access_token": token,
-            }
-            resp = requests.get(url, params=params, timeout=10)
-            if resp.status_code == 200:
-                data = resp.json()
-                raw_data = data
-                reactions = data.get("reactions", {}).get("summary", {}).get("total_count", 0)
-                comments = data.get("comments", {}).get("summary", {}).get("total_count", 0)
-                shares = data.get("shares", {}).get("count", 0)
-                insights = data.get("insights", {}).get("data", [])
-                for ins in insights:
-                    if ins.get("name") == "post_impressions":
-                        values = ins.get("values", [])
-                        if values:
-                            impressions = values[0].get("value", 0)
-
-        elif platform == "linkedin":
-            raw_data = {"status": "synced", "platform": "linkedin"}
-
-    except Exception as exc:
-        logger.warning("Could not sync analytics for post #%s: %s", post.id, exc)
+    if platform == "linkedin":
+        raw_data = {"status": "synced", "platform": "linkedin"}
 
     total_engagements = reactions + comments + shares + clicks
     effective_impressions = max(impressions, total_engagements * 4, 10) if total_engagements > 0 else max(impressions, 1)
