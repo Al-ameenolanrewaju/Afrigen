@@ -1,75 +1,398 @@
 {% extends "base.html" %}
-{% block title %}Image Result{% endblock %}
+{% block title %}Image Ready | Afrigen{% endblock %}
+
 {% block content %}
-<div class="container mt-4">
-    <div class="row justify-content-center">
-        <div class="col-md-8">
+<style>
+    #afrigen-image-result {
+        --ir-bg: #0b1220;
+        --ir-panel: #121c2b;
+        --ir-panel-soft: #172335;
+        --ir-border: rgba(148, 163, 184, .18);
+        --ir-text: #f5f7fb;
+        --ir-muted: #aab6c8;
+        --ir-gold: #ffb21c;
+        --ir-green: #36d99a;
+        color: var(--ir-text);
+        max-width: 920px;
+        margin: 0 auto;
+        padding: clamp(18px, 4vw, 38px) 14px 52px;
+    }
+    #afrigen-image-result .ir-heading {
+        text-align: center;
+        margin: 4px auto 26px;
+    }
+    #afrigen-image-result .ir-status {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        padding: 9px 15px;
+        margin-bottom: 15px;
+        border: 1px solid rgba(54, 217, 154, .3);
+        border-radius: 999px;
+        background: rgba(17, 120, 84, .13);
+        color: var(--ir-green);
+        font-size: .92rem;
+        font-weight: 700;
+    }
+    #afrigen-image-result .ir-heading h1 {
+        margin: 0;
+        color: var(--ir-text);
+        font-size: clamp(1.65rem, 5vw, 2.45rem);
+        line-height: 1.16;
+        font-weight: 800;
+        letter-spacing: -.035em;
+    }
+    #afrigen-image-result .ir-heading h1 span { color: var(--ir-gold); }
+    #afrigen-image-result .ir-subtitle {
+        margin: 10px 0 0;
+        color: var(--ir-muted);
+        font-size: clamp(.94rem, 2.4vw, 1.08rem);
+    }
+    #afrigen-image-result .ir-preview-card,
+    #afrigen-image-result .ir-details {
+        overflow: hidden;
+        border: 1px solid var(--ir-border);
+        border-radius: 22px;
+        background: linear-gradient(145deg, rgba(24, 37, 56, .96), rgba(13, 21, 34, .98));
+        box-shadow: 0 18px 48px rgba(0, 0, 0, .2);
+    }
+    #afrigen-image-result .ir-preview-wrap {
+        position: relative;
+        display: grid;
+        place-items: center;
+        min-height: 210px;
+        background:
+            radial-gradient(ellipse at 50% 45%, rgba(255, 178, 28, .08), transparent 62%),
+            #0a111d;
+    }
+    #afrigen-image-result .ir-image {
+        display: block;
+        width: 100%;
+        max-height: min(68vh, 680px);
+        min-height: 220px;
+        object-fit: contain;
+        background: #080e18;
+    }
+    #afrigen-image-result .ir-image[hidden] { display: none; }
+    #afrigen-image-result .ir-preview-loading {
+        padding: 35px 18px;
+        color: var(--ir-muted);
+        text-align: center;
+    }
+    #afrigen-image-result .ir-preview-loading[hidden] { display: none; }
+    #afrigen-image-result .ir-preview-loading i {
+        display: block;
+        margin-bottom: 12px;
+        color: var(--ir-gold);
+        font-size: 1.7rem;
+    }
+    #afrigen-image-result .ir-expand {
+        position: absolute;
+        top: 13px;
+        right: 13px;
+        display: grid;
+        place-items: center;
+        width: 42px;
+        height: 42px;
+        border: 1px solid rgba(255,255,255,.18);
+        border-radius: 13px;
+        background: rgba(7, 13, 23, .78);
+        color: #fff;
+        text-decoration: none;
+    }
+    #afrigen-image-result .ir-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        padding: 18px;
+    }
+    #afrigen-image-result .ir-btn {
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        gap: 10px;
+        min-height: 54px;
+        padding: 13px 16px;
+        border: 1px solid transparent;
+        border-radius: 15px;
+        font-weight: 750;
+        text-decoration: none;
+        text-align: center;
+        transition: transform .18s ease, filter .18s ease, background .18s ease;
+    }
+    #afrigen-image-result .ir-btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
+    #afrigen-image-result .ir-btn:focus-visible,
+    #afrigen-image-result .ir-expand:focus-visible,
+    #afrigen-image-result summary:focus-visible {
+        outline: 3px solid rgba(255, 178, 28, .55);
+        outline-offset: 3px;
+    }
+    #afrigen-image-result .ir-btn-primary {
+        grid-column: 1 / -1;
+        min-height: 62px;
+        background: linear-gradient(110deg, #ffc02e, #ff9f0a);
+        color: #17120a;
+        font-size: 1.08rem;
+        box-shadow: 0 9px 26px rgba(255, 164, 16, .16);
+    }
+    #afrigen-image-result .ir-btn-secondary {
+        border-color: rgba(148, 163, 184, .3);
+        background: rgba(148, 163, 184, .12);
+        color: var(--ir-text);
+    }
+    #afrigen-image-result .ir-btn-outline {
+        border-color: var(--ir-gold);
+        background: rgba(255, 178, 28, .06);
+        color: var(--ir-gold);
+    }
+    #afrigen-image-result .ir-btn[aria-disabled="true"] {
+        opacity: .45;
+        pointer-events: none;
+    }
+    #afrigen-image-result .ir-share {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 9px;
+        padding: 0 18px 20px;
+    }
+    #afrigen-image-result .ir-share a {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 14px;
+        border: 1px solid var(--ir-border);
+        border-radius: 12px;
+        color: var(--ir-muted);
+        text-decoration: none;
+        font-size: .9rem;
+        font-weight: 650;
+    }
+    #afrigen-image-result .ir-prompt {
+        margin-top: 18px;
+        border: 1px solid var(--ir-border);
+        border-radius: 18px;
+        background: rgba(18, 28, 43, .88);
+    }
+    #afrigen-image-result .ir-prompt summary {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 17px 18px;
+        color: var(--ir-gold);
+        font-weight: 750;
+        cursor: pointer;
+        list-style: none;
+    }
+    #afrigen-image-result .ir-prompt summary::-webkit-details-marker { display: none; }
+    #afrigen-image-result .ir-prompt summary:after {
+        content: "+";
+        margin-left: auto;
+        color: var(--ir-muted);
+        font-size: 1.35rem;
+    }
+    #afrigen-image-result .ir-prompt[open] summary:after { content: "−"; }
+    #afrigen-image-result .ir-prompt p {
+        margin: 0;
+        padding: 0 18px 18px;
+        color: var(--ir-muted);
+        line-height: 1.65;
+        overflow-wrap: anywhere;
+    }
+    #afrigen-image-result .ir-footer-actions {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 18px;
+    }
+    #afrigen-image-result .ir-error {
+        padding: 25px 20px;
+        border: 1px solid rgba(248, 113, 113, .28);
+        border-radius: 18px;
+        background: rgba(127, 29, 29, .12);
+        color: #fecaca;
+        text-align: center;
+    }
+    #afrigen-image-result .ir-error h2 { margin: 0 0 8px; font-size: 1.1rem; color: #fca5a5; }
+    #afrigen-image-result .ir-error p { margin: 0 0 16px; color: #cbd5e1; }
+    #afrigen-image-result .ir-error[hidden] { display: none; }
+    #afrigen-image-result .ir-ready-content[hidden] { display: none; }
+    @media (max-width: 575.98px) {
+        #afrigen-image-result { padding: 18px 10px 36px; }
+        #afrigen-image-result .ir-heading { margin-bottom: 20px; }
+        #afrigen-image-result .ir-preview-card,
+        #afrigen-image-result .ir-details { border-radius: 17px; }
+        #afrigen-image-result .ir-image { min-height: 190px; max-height: 58vh; }
+        #afrigen-image-result .ir-actions { gap: 9px; padding: 13px; }
+        #afrigen-image-result .ir-btn { min-height: 50px; padding: 11px 9px; font-size: .91rem; }
+        #afrigen-image-result .ir-btn-primary { min-height: 56px; font-size: 1rem; }
+        #afrigen-image-result .ir-share { padding: 0 13px 15px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        #afrigen-image-result .ir-btn { transition: none; }
+    }
+</style>
 
-            <!-- Header -->
-            <div class="card p-4 mb-4 text-center">
-                <h1 style="color: #F5A623; font-size: 1.6rem;"><i class="fa-solid fa-image"></i> Your AI Image Is Ready!</h1>
-            </div>
-
-            <!-- Image -->
-            {% if image_url %}
-            <div class="card p-4 mb-4 text-center" style="border-color: #27AE60;">
-                <h5 style="color: #27AE60;"><i class="fa-solid fa-circle-check"></i> Image Generated!</h5>
-                <img src="{{ image_url }}"
-                     class="img-fluid mt-3"
-                     style="border-radius: 8px; max-width: 100%;">
-                <div class="mt-3">
-                    <a href="{{ image_url }}"
-                       class="btn btn-afrigen px-4 me-2"
-                       download>
-                        <i class="fa-solid fa-download"></i> Download Image
-                    </a>
-                </div>
-
-                {# Prefer the per-clip share page (clip + sign-up CTA + rich preview);
-                   fall back to the site root if we didn't get a share_url. #}
-                {% set share_target = share_url or request.host_url %}
-
-                <!-- Share — each share invites a friend to make their own free -->
-                <div class="mt-4 pt-3" style="border-top: 1px solid #30363D;">
-                    <p style="color: var(--text-muted, #CBD5E1); margin-bottom: 10px;"><i class="fa-solid fa-share-nodes"></i> Share it — every share invites a friend to make their own free <i class="fa-solid fa-earth-africa"></i></p>
-                    <div class="d-flex justify-content-center gap-2 flex-wrap">
-
-                        <a href="https://twitter.com/intent/tweet?text={{ ('I made this with @AfrigenAI — one line of text became an image. Make yours free') | urlencode }}&url={{ share_target | urlencode }}"
-                           target="_blank" class="btn btn-info px-3" style="color:white;"><i class="fa-brands fa-twitter"></i> Twitter</a>
-                        <a href="https://www.facebook.com/sharer/sharer.php?u={{ share_target | urlencode }}"
-                           target="_blank" class="btn btn-primary px-3"><i class="fa-brands fa-facebook"></i> Facebook</a>
-                        {% if share_url %}
-                        <a href="{{ share_url }}" target="_blank" class="btn btn-outline-warning px-3"><i class="fa-solid fa-earth-africa"></i> Open share page</a>
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-            {% else %}
-            <div class="card p-4 mb-4 text-center">
-                <h5 style="color: #E74C3C;"><i class="fa-solid fa-xmark"></i> Image generation failed!</h5>
-                <p style="color: #C9D1D9;">Please try again!</p>
-            </div>
-            {% endif %}
-
-            <!-- Prompts -->
-            <div class="card p-4 mb-4">
-                <h5 style="color: #F5A623;"><i class="fa-solid fa-wand-magic-sparkles"></i> AI Refined Prompt:</h5>
-                <p style="color: #C9D1D9;">{{ refined }}</p>
-            </div>
-
-            <!-- Action Buttons -->
-            <div class="text-center">
-                <a href="{{ url_for('main.dashboard') }}"
-                   class="btn btn-afrigen px-4 me-2">
-                    <i class="fa-solid fa-arrows-rotate"></i> Generate Another
-                </a>
-                <a href="{{ url_for('main.history') }}"
-                   class="btn btn-outline-warning px-4">
-                    <i class="fa-solid fa-scroll"></i> View History
-                </a>
-            </div>
-
+<main id="afrigen-image-result">
+    <header class="ir-heading">
+        {% if image_url %}
+        <div class="ir-status" id="ir-status"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Image ready</div>
+        <h1>Your AI Image Is <span>Ready!</span></h1>
+        <p class="ir-subtitle">Your generated image is ready to view and download.</p>
+        {% else %}
+        <div class="ir-status" style="color:#fca5a5;border-color:rgba(248,113,113,.3);background:rgba(127,29,29,.12);">
+            <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> Image unavailable
         </div>
-    </div>
-</div>
+        <h1>Your image <span>isn't available</span></h1>
+        <p class="ir-subtitle">We couldn't find an image file for this result.</p>
+        {% endif %}
+    </header>
+
+    {% if image_url %}
+    <section class="ir-preview-card" aria-label="Generated image result">
+        <div class="ir-preview-wrap">
+            <div class="ir-preview-loading" id="ir-loading" role="status">
+                <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+                Loading your generated image…
+            </div>
+            <img
+                id="ir-image"
+                class="ir-image"
+                src="{{ image_url }}"
+                alt="Your generated AI image"
+                decoding="async"
+                fetchpriority="high"
+                onload="window.afrigenImageLoaded && window.afrigenImageLoaded()"
+                onerror="window.afrigenImageFailed && window.afrigenImageFailed()"
+            >
+            <a class="ir-expand" id="ir-expand" href="{{ image_url }}" target="_blank" rel="noopener" aria-label="Open image in a new tab" title="Open full image">
+                <i class="fa-solid fa-up-right-and-down-left-from-center" aria-hidden="true"></i>
+            </a>
+        </div>
+
+        <div class="ir-ready-content" id="ir-ready-content" hidden>
+            <div class="ir-actions">
+                <a class="ir-btn ir-btn-primary" href="{{ image_url }}?download=1" id="ir-download">
+                    <i class="fa-solid fa-download" aria-hidden="true"></i> Download Image
+                </a>
+                <button class="ir-btn ir-btn-secondary" type="button" id="ir-share">
+                    <i class="fa-solid fa-share-nodes" aria-hidden="true"></i> Share
+                </button>
+                <a class="ir-btn ir-btn-outline" href="{{ url_for('main.dashboard') }}">
+                    <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Generate Another
+                </a>
+            </div>
+            {% set share_target = share_url or request.host_url %}
+            <div class="ir-share" aria-label="Share image">
+                <a href="https://twitter.com/intent/tweet?text={{ ('I made this with @AfrigenAI — make your own AI image') | urlencode }}&url={{ share_target | urlencode }}" target="_blank" rel="noopener">
+                    <i class="fa-brands fa-x-twitter" aria-hidden="true"></i> Share on X
+                </a>
+                <a href="https://www.facebook.com/sharer/sharer.php?u={{ share_target | urlencode }}" target="_blank" rel="noopener">
+                    <i class="fa-brands fa-facebook" aria-hidden="true"></i> Facebook
+                </a>
+                {% if share_url %}
+                <a href="{{ share_url }}" target="_blank" rel="noopener">
+                    <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i> Public share page
+                </a>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+
+    <section class="ir-error mt-3" id="ir-error" role="alert" hidden>
+        <h2><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> We couldn't load your image</h2>
+        <p>Your generation result is still here, but the image file couldn't be retrieved. Try loading it again.</p>
+        <button class="ir-btn ir-btn-secondary" type="button" id="ir-retry">
+            <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Retry image
+        </button>
+    </section>
+    {% else %}
+    <section class="ir-error" role="alert">
+        <h2><i class="fa-solid fa-image" aria-hidden="true"></i> No image preview available</h2>
+        <p>This result doesn't currently have an image attached. You can return to your creations or try generating another image.</p>
+        <div class="ir-footer-actions">
+            <a class="ir-btn ir-btn-secondary" href="{{ url_for('main.history') }}">View History</a>
+            <a class="ir-btn ir-btn-outline" href="{{ url_for('main.dashboard') }}">Generate Another</a>
+        </div>
+    </section>
+    {% endif %}
+
+    {% if refined %}
+    <details class="ir-prompt">
+        <summary><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> AI Refined Prompt</summary>
+        <p>{{ refined }}</p>
+    </details>
+    {% endif %}
+
+    <nav class="ir-footer-actions" aria-label="Image result navigation">
+        <a class="ir-btn ir-btn-secondary" href="{{ url_for('main.history') }}">
+            <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> View History
+        </a>
+    </nav>
+</main>
+
+{% if image_url %}
+<script>
+(function () {
+    const image = document.getElementById('ir-image');
+    const loading = document.getElementById('ir-loading');
+    const ready = document.getElementById('ir-ready-content');
+    const error = document.getElementById('ir-error');
+    const expand = document.getElementById('ir-expand');
+
+    function showReady() {
+        loading.hidden = true;
+        error.hidden = true;
+        ready.hidden = false;
+        expand.hidden = false;
+    }
+
+    function showError() {
+        loading.hidden = true;
+        ready.hidden = true;
+        expand.hidden = true;
+        error.hidden = false;
+    }
+
+    window.afrigenImageLoaded = showReady;
+    window.afrigenImageFailed = showError;
+
+    document.getElementById('ir-retry').addEventListener('click', function () {
+        error.hidden = true;
+        loading.hidden = false;
+        image.hidden = false;
+        image.src = image.src.split('&retry=')[0].split('?retry=')[0] +
+            (image.src.includes('?') ? '&' : '?') + 'retry=' + Date.now();
+    });
+
+    document.getElementById('ir-share').addEventListener('click', async function () {
+        const shareData = {
+            title: 'My AI image made with Afrigen',
+            text: 'I made this with Afrigen. Create your own AI image.',
+            url: {{ (share_url or request.url) | tojson }}
+        };
+        if (navigator.share) {
+            try { await navigator.share(shareData); } catch (error) {
+                if (error.name !== 'AbortError') console.warn('Share unavailable', error);
+            }
+        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+            try {
+                await navigator.clipboard.writeText(shareData.url);
+                this.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Link copied';
+            } catch (error) {
+                window.prompt('Copy this link to share your image:', shareData.url);
+            }
+        } else {
+            window.prompt('Copy this link to share your image:', shareData.url);
+        }
+    });
+
+    if (image.complete) {
+        if (image.naturalWidth > 0) showReady();
+        else showError();
+    }
+})();
+</script>
+{% endif %}
 {% endblock %}
