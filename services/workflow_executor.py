@@ -248,8 +248,6 @@ class WorkflowExecutor:
             instruction = "Write a professional, insightful LinkedIn post. Focus on thought leadership, industry value, and professional networking."
         elif task.task_type == AssetType.X.value:
             instruction = "Write a concise, punchy post for X (Twitter). Include a hook, main point, and relevant hashtags. Keep it under 280 characters."
-        elif task.task_type == AssetType.NEWSLETTER.value:
-            instruction = "Draft an email newsletter. Include a compelling subject line, a personalized greeting placeholder, engaging body copy, and a clear call to action."
         elif task.task_type == AssetType.IMAGE.value:
             instruction = "Write 3 detailed image generation prompts that visually represent the campaign goal and tone."
         elif task.task_type == AssetType.VIDEO.value:
