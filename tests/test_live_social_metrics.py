@@ -47,15 +47,17 @@ def test_youtube_metrics_rejects_missing_video_instead_of_writing_zeros():
             metrics._youtube_metrics(SimpleNamespace(remote_post_id="missing"), "token")
 
 
-def test_facebook_metrics_extracts_only_returned_values():
-    post = SimpleNamespace(remote_post_id="pagepost123")
-    response = FakeResponse({
+def test_facebook_metrics_uses_current_media_view_metric_and_reads_interactions():
+    post = SimpleNamespace(id=7, remote_post_id="pagepost123")
+    post_response = FakeResponse({
         "shares": {"count": 4},
         "comments": {"summary": {"total_count": 6}},
         "reactions": {"summary": {"total_count": 31}},
-        "insights": {"data": [{"name": "post_impressions", "values": [{"value": 880}]}]},
     })
-    with patch.object(metrics.requests, "get", return_value=response) as get:
+    insights_response = FakeResponse({
+        "data": [{"name": "post_media_view", "values": [{"value": 880}]}],
+    })
+    with patch.object(metrics.requests, "get", side_effect=[post_response, insights_response]) as get:
         result = metrics._facebook_metrics(post, "page-token")
 
     assert result["impressions"] == 880
@@ -63,13 +65,42 @@ def test_facebook_metrics_extracts_only_returned_values():
     assert result["comments"] == 6
     assert result["shares"] == 4
     assert result["clicks"] is None
-    assert "graph.facebook.com" in get.call_args.args[0]
-    assert "pagepost123" in get.call_args.args[0]
+    assert get.call_count == 2
+    assert "graph.facebook.com" in get.call_args_list[0].args[0]
+    assert "pagepost123" in get.call_args_list[0].args[0]
+    assert get.call_args_list[1].args[0].endswith("/pagepost123/insights")
+    assert get.call_args_list[1].kwargs["params"]["metric"] == "post_media_view"
+    assert get.call_args_list[1].kwargs["params"]["period"] == "lifetime"
+
+
+def test_facebook_metrics_keeps_interactions_when_insights_metric_is_unavailable():
+    import requests
+
+    post_response = FakeResponse({
+        "shares": {"count": 4},
+        "comments": {"summary": {"total_count": 6}},
+        "reactions": {"summary": {"total_count": 31}},
+    })
+    with patch.object(metrics.requests, "get", side_effect=[
+        post_response, requests.HTTPError("Insights metric unavailable")
+    ]):
+        result = metrics._facebook_metrics(
+            SimpleNamespace(id=8, remote_post_id="post123"), "page-token"
+        )
+
+    assert result["impressions"] is None
+    assert result["reactions"] == 31
+    assert result["comments"] == 6
+    assert result["shares"] == 4
 
 
 def test_facebook_metrics_keeps_missing_metrics_unavailable():
-    with patch.object(metrics.requests, "get", return_value=FakeResponse({"id": "post123"})):
-        result = metrics._facebook_metrics(SimpleNamespace(remote_post_id="post123"), "page-token")
+    post_response = FakeResponse({"id": "post123"})
+    insights_response = FakeResponse({"data": []})
+    with patch.object(metrics.requests, "get", side_effect=[post_response, insights_response]):
+        result = metrics._facebook_metrics(
+            SimpleNamespace(id=9, remote_post_id="post123"), "page-token"
+        )
 
     assert result["impressions"] is None
     assert result["reactions"] is None
