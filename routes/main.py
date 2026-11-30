@@ -3804,6 +3804,34 @@ def admin_social_analytics():
     )
 
 
+@main.route('/admin/analytics/sync', methods=['POST'])
+@admin_required
+def admin_social_analytics_sync():
+    """Manually sync a bounded batch of real provider metrics."""
+    from services.live_social_metrics import sync_recent_posts
+
+    try:
+        result = sync_recent_posts(current_user.id, limit=30)
+        if result["synced"]:
+            flash(f"Analytics sync complete: {result['synced']} posts updated.", "success")
+        elif result["checked"]:
+            flash("No posts were updated. Check provider connection and permissions.", "warning")
+        else:
+            flash("There are no published posts with provider IDs to sync.", "info")
+        failures = [item for item in result["results"] if not item["ok"]]
+        if failures:
+            details = "; ".join(
+                f"{item['platform']} post #{item['post_id']}: {item['error']}"
+                for item in failures[:3]
+            )
+            flash(f"Some metrics could not be fetched: {details}", "warning")
+    except Exception:
+        db.session.rollback()
+        logger.exception("Admin social analytics sync failed for user %s", current_user.id)
+        flash("Analytics sync failed unexpectedly. Existing metrics were not intentionally changed.", "danger")
+    return redirect(url_for("main.admin_social_analytics"))
+
+
 @main.route('/admin/youtube-automation', methods=['GET'])
 @admin_required
 def admin_youtube_automation():
