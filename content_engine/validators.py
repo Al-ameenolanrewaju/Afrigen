@@ -48,17 +48,6 @@ def validate_telegram(content: str) -> Tuple[bool, str]:
         return False, f"Not concise enough. Expected < 250 words, got {word_count}."
     return True, ""
 
-def validate_newsletter(content: str) -> Tuple[bool, str]:
-    # We are generating a full layout inside a div.
-    # Check if there's basic HTML structure in the response (e.g. <div, <p, <h)
-    if not any(tag in content.lower() for tag in ["<div", "<p", "<h1", "<h2", "<h3", "<h4", "<span"]):
-        return False, "Missing expected HTML structure tags."
-    
-    if "href=" not in content.lower():
-        return False, "Missing links in the newsletter (e.g., CTA or blog links)."
-        
-    return True, ""
-
 def validate_devto(content: str) -> Tuple[bool, str]:
     if not content.strip():
         return False, "Dev.to content cannot be empty."

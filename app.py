@@ -236,6 +236,7 @@ def ensure_legacy_schema_columns():
             )
             if not inspector.has_table('notifications'):
                 Notification.__table__.create(bind=db.engine, checkfirst=True)
+            # Retained as backing storage for social campaign outcomes.
             if not inspector.has_table('newsletter_campaigns'):
                 NewsletterCampaign.__table__.create(bind=db.engine, checkfirst=True)
             for movie_table in (
@@ -262,18 +263,13 @@ def ensure_legacy_schema_columns():
                     ('monthly_free_videos_left', 'INTEGER DEFAULT 1', "UPDATE users SET monthly_free_videos_left = 1 WHERE monthly_free_videos_left IS NULL"),
                     ('last_quota_reset_at', 'TIMESTAMPTZ', None),
                 ],
+                # Additive compatibility repairs only; no records or tables are removed.
                 'subscribers': [
                     ('updated_at', 'TIMESTAMPTZ', "UPDATE subscribers SET updated_at = created_at WHERE updated_at IS NULL")
                 ],
-                # Keep this additive repair for deployments where Render's
-                # pre-deploy migration command was not configured on the service.
                 'newsletter_issues': [
                     ('research_sources_json', 'TEXT', None),
                 ],
-                # Social campaign outcomes were added after some existing
-                # production databases had already created newsletter_campaigns.
-                # Keep this additive startup repair so admin marketing queries
-                # remain compatible even when the Alembic revision was skipped.
                 'newsletter_campaigns': [
                     ('social_results', 'TEXT', None),
                 ],
@@ -307,17 +303,8 @@ def ensure_legacy_schema_columns():
 if not is_flask_db_command:
     ensure_legacy_schema_columns()
 
-from services.newsletter import sync_all_users_to_subscribers
 from services.webhook_tasks import start_webhook_worker
 migrate = Migrate(app, db)
-
-if not is_flask_db_command:
-    with app.app_context():
-        try:
-            if db.inspect(db.engine).has_table('users'):
-                sync_all_users_to_subscribers()
-        except Exception:
-            pass
 
 if not is_flask_db_command:
     start_webhook_worker(app)
@@ -438,38 +425,6 @@ def social_automation_daily_planner_job():
             logger.error(f"Daily social automation planner error: {e}")
 
 
-# Retired: the autonomous daily newsletter now owns editorial generation and distribution.
-# @scheduler.task('cron', id='generate_weekly_newsletter', day_of_week='sat', hour=9)
-def generate_weekly_newsletter():
-    with app.app_context():
-        try:
-            from services.newsletter import run_weekly_generation
-            run_weekly_generation()
-        except Exception as e:
-            print(f"Weekly newsletter generation failed: {e}")
-
-
-# Retired: the autonomous daily newsletter now owns editorial generation and distribution.
-# @scheduler.task('cron', id='send_weekly_newsletter', day_of_week='mon', hour=9)
-def send_weekly_newsletter():
-    with app.app_context():
-        try:
-            from services.newsletter import run_weekly_send
-            run_weekly_send()
-        except Exception as e:
-            print(f"Weekly newsletter send failed: {e}")
-
-
-@scheduler.task('cron', id='generate_daily_blog_draft', hour=7)
-def generate_daily_blog_draft():
-    with app.app_context():
-        try:
-            from services.blog import run_daily_draft_generation
-            run_daily_draft_generation()
-        except Exception as e:
-            print(f"Daily blog draft generation failed: {e}")
-
-
 @scheduler.task('cron', id='generate_daily_content', hour=10)
 def generate_daily_content():
     with app.app_context():
@@ -499,18 +454,6 @@ def monthly_quota_reset_job():
         except Exception as e:
             logger.error(f"Monthly quota reset failed: {e}")
             db.session.rollback()
-
-
-@scheduler.task('cron', id='daily_newsletter', hour=8, minute=0, timezone='UTC')
-def daily_newsletter_job():
-    with app.app_context():
-        try:
-            from services.newsletter import run_daily_newsletter_batch, run_daily_newsletter_cycle
-            # Explicitly approved campaign batches remain supported separately.
-            run_daily_newsletter_batch()
-            run_daily_newsletter_cycle()
-        except Exception as e:
-            print(f"Daily newsletter batch failed: {e}")
 
 
 # Automatic promotional rotations are intentionally disabled. Promotional campaigns

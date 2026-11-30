@@ -17,7 +17,6 @@ class WorkflowPlanner:
         (AssetType.FACEBOOK, "Facebook Post"),
         (AssetType.LINKEDIN, "LinkedIn Post"),
         (AssetType.X, "X (Twitter) Post"),
-        (AssetType.NEWSLETTER, "Email Newsletter"),
         (AssetType.IMAGE, "Promotional Images"),
         (AssetType.VIDEO, "Promotional Video"),
         (AssetType.LANDING_PAGE, "Landing Page Copy")

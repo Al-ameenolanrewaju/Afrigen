@@ -74,7 +74,7 @@ def test_in_app_notification_creation():
         assert unread[0].title == "Promo Alert"
 
 
-def test_newsletter_campaign_model():
+def test_legacy_campaign_storage_model_is_preserved():
     with app.app_context():
         camp = NewsletterCampaign(
             subject="Special African Creator Offer",

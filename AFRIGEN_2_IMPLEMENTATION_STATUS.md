@@ -68,14 +68,12 @@ Unified tabbed creative interface supporting all creative media workflows:
 ---
 
 ## 3. Verification & Test Suite
-The previous status recorded 40 automated tests passing. The full suite was rerun for this update and now reports 42 passing tests.
+The previous implementation run reported 42 passing tests. Newsletter-specific test modules have now been removed with the retired feature; the full suite must be rerun before this branch is considered verified.
 - `tests/test_movie_studio_and_entitlements.py` (4/4 passed)
 - `tests/test_free_video_allowance.py` (3/3 passed)
 - `tests/test_image_to_video_submission.py` (2/2 passed)
-- `tests/test_newsletter_batches.py` (6/6 passed)
 - `tests/test_promo_and_rate_limits.py` (3/3 passed)
 - `tests/test_prompt_refinement.py` (2/2 passed)
-- `tests/test_signup_email_preferences.py` (5/5 passed)
 - `tests/test_subscription_tiers_and_quota.py` (5/5 passed)
 - `tests/test_telegram_webhook.py` (6/6 passed)
 - `tests/test_website_visits.py` (4/4 passed)
@@ -165,7 +163,7 @@ navigation markup, not Flask routes or API actions:
   notifications, integrations, analytics, referrals, profile, contact, and feedback.
 - **Admin mobile coverage:** all 12 destinations shown in the admin desktop sidebar
   remain reachable; More additionally exposes four existing admin routes not listed
-  in that sidebar (newsletter editor, credits, payment webhooks, and provider status).
+  in that sidebar (credits, payment webhooks, and provider status).
   Dashboard section anchors are retained.
 - **Broken navigation references:** one stale campaign endpoint in the More-menu
   active-state mapping was corrected to `main.campaign_detail`. All 30 named

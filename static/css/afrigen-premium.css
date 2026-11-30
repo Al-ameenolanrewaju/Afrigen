@@ -17,12 +17,12 @@ body { background:var(--af-bg); color:var(--af-text); }
 .admin-tab-nav { border-bottom:1px solid var(--af-border); gap:8px; }
 .admin-tab-btn { border-radius:10px 10px 0 0; }
 .admin-tab-btn.active { color:#ffd36d!important; border-color:var(--af-gold)!important; background:rgba(245,184,46,.09)!important; }
-.admin-stat-card,.admin-card,.admin-panel,.newsletter-panel,.newsletter-source {
+.admin-stat-card,.admin-card,.admin-panel {
  background:linear-gradient(145deg,#122238 0%,#0b1728 100%)!important;
  border:1px solid var(--af-border)!important; border-radius:16px!important;
  box-shadow:0 12px 32px rgba(0,0,0,.16);
 }
-.admin-stat-value,.newsletter-stat { color:#ffd36d!important; }
+.admin-stat-value { color:#ffd36d!important; }
 .btn-warning,.btn-outline-warning:hover,.btn-admin-primary { background:var(--af-gold)!important; border-color:var(--af-gold)!important; color:#101827!important; font-weight:750; }
 .hero-section { background:radial-gradient(ellipse at 76% 42%,rgba(195,126,31,.22),transparent 38%),linear-gradient(115deg,#07111f 0%,#101c2e 55%,#081321 100%)!important; border-bottom:1px solid var(--af-border); }
 .hero-headline { letter-spacing:-.045em; }
@@ -34,14 +34,9 @@ body { background:var(--af-bg); color:var(--af-text); }
 .studio-card,.preview-pane-card { background:linear-gradient(145deg,#122238,#0b1728)!important; border:1px solid var(--af-border)!important; border-radius:16px!important; box-shadow:0 12px 32px rgba(0,0,0,.16); }
 .studio-card-header,.studio-card-title { border-color:var(--af-border)!important; }
 .studio-card input,.studio-card textarea,.studio-card select { background:#081321!important; border-color:#30445f!important; color:var(--af-text)!important; }
-.newsletter-desk { color:var(--af-text); }
-.newsletter-panel { padding:24px; }
-.newsletter-kicker { color:var(--af-gold-soft)!important; }
-.newsletter-editor { background:#081321!important; border-color:#30445f!important; }
 a { text-underline-offset:3px; }
 @media(max-width:767px) {
- .admin-stat-card,.admin-card,.admin-panel,.newsletter-panel,.studio-card { border-radius:13px!important; }
- .newsletter-panel { padding:16px; }
+ .admin-stat-card,.admin-card,.admin-panel,.studio-card { border-radius:13px!important; }
 }
 
 /* ── Executive Command Center ───────────────────────────────────────── */

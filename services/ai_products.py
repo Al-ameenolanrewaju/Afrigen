@@ -16,7 +16,6 @@ TEXT_TASK_ROUTING = {
     "AI Assistant": "Groq",
     "Quick Chat": "Groq",
     "Blog Writing": "Groq",
-    "Newsletter": "Groq",
     "Long-form Writing": "Groq",
     "Campaign": "Groq",
     "Audio Script": "Groq",

@@ -29,9 +29,6 @@
         <a href="{{ url_for('main.admin_promo_campaigns') }}" class="btn btn-sm d-inline-flex align-items-center gap-2" style="background: #F5A623; color: #0B0F19; font-weight: 700; border-radius: 6px; padding: 7px 14px; text-decoration: none;">
             <i class="fa-solid fa-bullhorn"></i> Blast Promo Campaign
         </a>
-        <a href="{{ url_for('main.admin_newsletter_campaigns') }}" class="btn btn-sm d-inline-flex align-items-center gap-2" style="background: #1F2937; color: #60A5FA; border: 1px solid #374151; font-weight: 600; border-radius: 6px; padding: 7px 14px; text-decoration: none;">
-            <i class="fa-solid fa-envelope"></i> Daily Newsletter
-        </a>
         <a href="{{ url_for('main.admin_pricing') }}" class="btn btn-sm d-inline-flex align-items-center gap-2" style="background: #1F2937; color: #F3F4F6; border: 1px solid #374151; border-radius: 6px; padding: 7px 14px; text-decoration: none;">
             <i class="fa-solid fa-tags"></i> Pricing Tiers
         </a>
@@ -194,7 +191,7 @@
     <!-- Breakdown Grid: Sources, Countries, Referrals -->
     <div class="row g-4">
         <!-- Signup Sources -->
-        <div class="col-md-4">
+        <div class="col-md-6">
             <div class="admin-chart-container h-100 mb-0">
                 <h5 class="admin-chart-title mb-3"><i class="fa-solid fa-arrow-right-to-bracket me-2 text-info"></i>Signup Sources</h5>
                 {% for source, count in source_breakdown.items() %}
@@ -212,27 +209,8 @@
             </div>
         </div>
 
-        <!-- Top Countries -->
-        <div class="col-md-4">
-            <div class="admin-chart-container h-100 mb-0">
-                <h5 class="admin-chart-title mb-3"><i class="fa-solid fa-earth-africa me-2 text-warning"></i>Top Countries</h5>
-                {% for country, count in top_countries %}
-                    {% set percentage = (count / total_users * 100) if total_users else 0 %}
-                    <div class="d-flex justify-content-between align-items-center mb-2 p-2 rounded" style="background: rgba(255,255,255,0.02);">
-                        <span style="font-size: 13px;">{{ country or 'Nigeria' }}</span>
-                        <span>
-                            <strong style="color: #F0F6FC;">{{ count }}</strong>
-                            <span class="admin-stat-sub">({{ "{:.1f}".format(percentage) }}%)</span>
-                        </span>
-                    </div>
-                {% else %}
-                    <div class="admin-stat-sub">No country data yet.</div>
-                {% endfor %}
-            </div>
-        </div>
-
         <!-- Referral Conversion -->
-        <div class="col-md-4">
+        <div class="col-md-6">
             <div class="admin-chart-container h-100 mb-0">
                 <h5 class="admin-chart-title mb-3"><i class="fa-solid fa-gift me-2 text-success"></i>Referral Engine</h5>
                 <div class="d-flex justify-content-between mb-2"><span>Codes Generated</span><strong style="color: #F0F6FC;">{{ referral_codes_total }}</strong></div>
@@ -301,7 +279,7 @@
                         <td>
                             <div class="fw-bold" style="color: white; font-size: 14px;">{{ user.username }}</div>
                             <div style="font-size: 11px; color: var(--admin-text);">
-                                {{ user.country or 'Nigeria' }} • {{ user.signup_source or 'direct' }}
+                                {{ user.signup_source or 'direct' }}
                             </div>
                         </td>
                         <td style="color: #C9D1D9; font-size: 13px;">{{ user.email }}</td>
@@ -952,15 +930,6 @@
                     </div>
                     <div class="p-3 rounded d-flex justify-content-between align-items-center" style="background: #111827; border: 1px solid #1F2937;">
                         <div>
-                            <strong style="color: #F0F6FC;">Daily Rotating Newsletter</strong>
-                            <div class="small text-muted">Automated 1-80, 81-190 daily batch delivery to active subscribers</div>
-                        </div>
-                        <a href="{{ url_for('main.admin_newsletter_campaigns') }}" class="btn-admin text-decoration-none" style="color: #60A5FA;">
-                            Manage &rarr;
-                        </a>
-                    </div>
-                    <div class="p-3 rounded d-flex justify-content-between align-items-center" style="background: #111827; border: 1px solid #1F2937;">
-                        <div>
                             <strong style="color: #F0F6FC;">Blog CMS & SEO Hub</strong>
                             <div class="small text-muted">AI generated articles with auto-distribution hooks</div>
                         </div>
@@ -972,34 +941,16 @@
             </div>
         </div>
 
-        <!-- Audience & Subscribers Overview -->
+        <!-- Workspace Brands Overview -->
         <div class="col-md-6">
             <div class="admin-chart-container h-100 mb-0">
-                <h5 class="admin-chart-title mb-3"><i class="fa-solid fa-users-viewfinder me-2 text-info"></i>Audience & Opt-In Health</h5>
-                <div class="p-3 rounded mb-3" style="background: #111827; border: 1px solid #1F2937;">
+                <h5 class="admin-chart-title mb-3"><i class="fa-solid fa-layer-group me-2 text-info"></i>Workspace Overview</h5>
+                <div class="p-3 rounded" style="background: #111827; border: 1px solid #1F2937;">
                     <div class="d-flex justify-content-between mb-2">
-                        <span>Total Newsletter Subscribers</span>
-                        <strong style="color: #34D399; font-size: 15px;">{{ total_subscribers }}</strong>
-                    </div>
-                    <div class="d-flex justify-content-between mb-2">
-                        <span>Missing Email Sync (Users without sub row)</span>
-                        <strong style="color: #F5A623;">{{ missing_subscribers_count }}</strong>
-                    </div>
-                    <div class="d-flex justify-content-between mb-2">
-                        <span>Email Opt-Outs</span>
-                        <strong style="color: #9CA3AF;">{{ total_email_optouts }}</strong>
-                    </div>
-                    <div class="d-flex justify-content-between pt-2 border-top" style="border-color: #1F2937 !important;">
                         <span>Total Registered Workspace Brands</span>
                         <strong style="color: #60A5FA;">{{ total_brands }}</strong>
                     </div>
                 </div>
-                <form method="post" action="{{ url_for('main.admin_backfill_subscribers') }}">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="btn btn-sm btn-outline-info w-100">
-                        <i class="fa-solid fa-user-plus me-1"></i> Sync All Users to Newsletter Subscribers
-                    </button>
-                </form>
             </div>
         </div>
     </div>

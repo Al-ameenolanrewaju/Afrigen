@@ -88,7 +88,6 @@ are required work, not assertions that those requirements are already met.
 | Page / template | Route and access | Existing functionality / backend dependency | New design, mobile, interactions | Implementation / test / decision |
 |---|---|---|---|---|
 | Admin campaigns — `templates/admin/campaigns.html` | `GET,POST /admin/campaigns`; admin | Generate and launch promotional campaigns; promo campaign service | Admin design; responsive campaign form/results; inventory every control/state | Review pending; not tested; decision pending |
-| Admin newsletter campaigns — `templates/admin/newsletter_campaigns.html` | `GET /admin/newsletter/campaigns`; admin | Newsletter campaign list and lifecycle actions | Admin design; mobile list/actions; audit forms and confirmation states | Review pending; not tested; decision pending |
 | Forgot password — `templates/auth/forgot_password.html` | `GET,POST /auth/forgot-password`; public | Request password reset email | Public/auth design; mobile form and delivery/error states | Review pending; not tested; decision pending |
 | Login — `templates/auth/login.html` | `GET,POST /auth/login`; public | Password and Google login entry | Public/auth design; mobile form, validation, OAuth and error states | Review pending; not tested; decision pending |
 | Registration — `templates/auth/register.html` | `GET,POST /auth/register`; public | Account creation, signup preferences/referral flow | Public/auth design; mobile form, validation and success/error states | Review pending; not tested; decision pending |
@@ -128,13 +127,10 @@ are required work, not assertions that those requirements are already met.
 | Creation history — `templates/main/history.html` | `GET /history`; authenticated | Owned generations, downloads and social publishing modal | Application design; mobile media cards, modal, filters and empty/error states | Existing 2.0 work present; acceptance review and tests pending |
 | Image result — `templates/main/image_result.html` | `GET /result/image`; authenticated | Image result, preview and download actions | Application design; mobile media/actions and failure state | Review pending; not tested; decision pending |
 | Public home — `templates/main/index.html` | `GET /`; public/session-aware | Public landing/showcase; signed-in launch links | Public design; responsive showcase/nav and media loading/fallback | Existing 2.0 work present; acceptance review and tests pending |
-| Launch waitlist — `templates/main/launch.html` | `GET /launch`; public | Waitlist signup and count endpoint | Public design; mobile signup, validation and success state | Review pending; not tested; decision pending |
-| Launch administration — `templates/main/launch_admin.html` | `GET /launch/admin`; admin | Waitlist data/export/newsletter controls | Admin design; mobile tables and export/newsletter actions | Review pending; not tested; decision pending |
 | Marketing stub — `templates/main/marketing_stub.html` | No direct route reference found | Orphan placeholder template; intended functionality needs tracing | Trace references before deciding merge/retain/deprecate; mobile review | Unlinked; review pending; not tested; decision pending |
 | Movie Studio — `templates/main/movie_studio/index.html` | `GET /movie-studio/`; authenticated, Director entitlement | Project listing/create; tier-gated by entitlement service | Application design; mobile project list and correct upgrade/permission state | Review pending; not tested; decision pending |
 | Movie Studio locked — `templates/main/movie_studio/locked.html` | Rendered by movie routes; authenticated, non-Director | Entitlement/upgrade explanation | Application design; mobile permission/upgrade workflow | Review pending; not tested; decision pending |
 | Movie project — `templates/main/movie_studio/project.html` | `GET /movie-studio/projects/<project_id>`; authenticated/owner/Director | Treatment, character/scene/shot generation, render status | Application design; mobile production workflow, progress/error/loading states | Review pending; not tested; decision pending |
-| Newsletter admin — `templates/main/newsletter_admin.html` | `GET /admin/newsletter`; admin | Generate, edit, approve and send newsletter | Admin design; mobile editor and confirmation/error states | Review pending; not tested; decision pending |
 | Notification history — `templates/main/notifications.html` | `GET /notifications`; authenticated, all tiers | Filter/search/paginate, read/unread, mark all, same-origin destinations | Premium application design; dropdown becomes mobile bottom sheet; category, empty/loading/error, keyboard/touch states | Fully redesigned; API/page tests pass; viewport/admin/tier tests pending |
 | Offline — `templates/main/offline.html` | `GET /offline`; public/PWA fallback | Offline fallback and recovery link | Public design; small-screen offline/retry guidance | Review pending; not tested; decision pending |
 | Privacy — `templates/main/privacy.html` | `GET /privacy`; public | Privacy policy | Public design; mobile reading/accessibility | Review pending; not tested; decision pending |
@@ -146,7 +142,6 @@ are required work, not assertions that those requirements are already met.
 | Share — `templates/main/share.html` | `GET /v/<token>`; public token | Shared generation preview | Public design; mobile media and unavailable/expired state | Review pending; not tested; decision pending |
 | Social automation — `templates/main/social_automation.html` | `GET /social-automation`; authenticated | Creative assets, campaigns, social posts, publishing, schedule and analytics | Application design; mobile tabs, media previews, calendar, forms and publish states | Review pending; not tested; decision pending |
 | Terms — `templates/main/terms.html` | `GET /terms`; public | Terms of service | Public design; mobile reading/accessibility | Review pending; not tested; decision pending |
-| Unsubscribe — `templates/main/unsubscribe.html` | `GET /unsubscribe/<token>`; token holder | Email unsubscribe confirmation/result | Public design; mobile success/invalid-token states | Review pending; not tested; decision pending |
 | Upgrade — `templates/main/upgrade.html` | `GET /upgrade`; public/session-aware, tier-aware | Tier pricing and six payment-initiation paths | Public/app design; mobile plan comparison and correct tier/payment states | Existing 2.0 work present; acceptance review and tests pending |
 | Watch ad — `templates/main/watch_ad.html` | `GET /watch-ad/<generation_id>`; authenticated/owner | Ad gate and unlock-download POST; now uses authenticated shell | Application design; mobile gate/form; preserve ad/download workflow | Shell restyled; route/form browser test pending; review decision pending |
 | Placeholder — `templates/todo_placeholder.html` | No direct route reference found | Orphan placeholder; intended use needs tracing | Trace references before deciding merge/retain/deprecate; mobile review | Unlinked; review pending; not tested; decision pending |
@@ -199,7 +194,7 @@ actions. The default Flask static-file route is listed separately.
 `/admin/generation/<int:generation_id>/force-refund`;
 `/admin/generation/<int:generation_id>/force-retry`;
 `/admin/grant-free-video/<int:user_id>`; `/admin/upgrade/<int:user_id>`;
-`/admin/credits`; `/admin/pricing`; `/admin/backfill-subscribers`;
+`/admin/credits`; `/admin/pricing`;
 `/admin/export/users.csv`; `/admin/export/payments.csv`; `/admin/export/generations.csv`;
 `/admin/downgrade/<int:user_id>`; `/admin/ban/<int:user_id>`; `/admin/delete/<int:user_id>`;
 `/upgrade`; `/payment/initialize`; `/payment/initialize/annual`;
@@ -213,15 +208,8 @@ actions. The default Flask static-file route is listed separately.
 `/admin/distribution`; `/admin/distribution/trigger/<int:post_id>`;
 `/admin/distribution/run/<int:run_id>`;
 `/admin/distribution/retry/<int:run_id>/<platform>`; `/analytics`; `/terms`; `/privacy`;
-`/founder`; `/launch`; `/launch/subscribe`; `/launch/count`; `/launch/admin`;
-`/launch/admin/data`; `/launch/admin/export`; `/launch/admin/newsletter`;
-`/admin/newsletter`; `/admin/newsletter/generate`; `/admin/newsletter/save`;
-`/admin/newsletter/approve`; `/admin/newsletter/send`; `/unsubscribe/<token>`;
-`/cron/newsletter/generate`; `/cron/newsletter/weekly`;
+`/founder`;
 `/f3dd6d35491e4a168ba565d6e14ccffc.txt`; `/payment/webhook`; `/fal/webhook`;
-`/admin/paystack-webhooks`; `/admin/newsletter/campaigns`;
-`/admin/newsletter/campaigns/new`; `/admin/newsletter/campaigns/<int:id>/launch`;
-`/admin/newsletter/campaigns/<int:id>/pause`; `/admin/newsletter/campaigns/<int:id>/delete`;
 `/notifications`; `/api/notifications`; `/api/notifications/history`;
 `/api/notifications/<int:notif_id>/read`; `/api/notifications/read-all`;
 `/admin/notifications/broadcast`; `/admin/campaigns`; `/offline`; `/download-app`;
@@ -274,10 +262,8 @@ Billing: payment initialization variants, `/payment/callback`, `/payment/webhook
 `/upgrade`, `/unlock-download/<int:generation_id>`, downloads and `/fal/webhook`.
 
 Admin data/actions: generation retry/refund, user tier/credit/ban/delete controls,
-CSV exports, pricing, provider health, content/blog/newsletter/distribution controls,
 Paystack logs, promo campaigns, and notification broadcast.
 
-Background/integration: newsletter cron endpoints, Telegram webhook/setup/status,
 OAuth connected-account routes, publishing APIs, campaign/automation APIs,
 Movie Studio generation/render/status endpoints, sitemap, robots, ads, favicon and
 IndexNow verification file. These routes do not each have a page template but remain

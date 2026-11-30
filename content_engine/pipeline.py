@@ -10,12 +10,10 @@ from .writers.facebook import write_facebook_post
 from .writers.linkedin import write_linkedin_post
 from .writers.telegram import write_telegram_post
 from .writers.devto import write_devto_article
-from .writers.newsletter import write_newsletter
 from .publishers.facebook import publish_facebook_post
 from .publishers.linkedin import publish_linkedin_post
 from .publishers.telegram import publish_telegram_post
 from .publishers.devto import publish_devto_article
-from .publishers.newsletter import publish_newsletter_draft
 from .utils import get_logger
 
 _root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -25,7 +23,7 @@ if _root_dir not in sys.path:
 logger = get_logger("ContentPipeline")
 
 # Only active platforms for the unified Content Engine
-ACTIVE_PLATFORMS = ["linkedin", "telegram", "devto", "newsletter"]
+ACTIVE_PLATFORMS = ["linkedin", "telegram", "devto"]
 
 class ContentPipeline:
     def __init__(self, dry_run=False, preview=False):
@@ -189,7 +187,6 @@ class ContentPipeline:
             "linkedin": write_linkedin_post,
             "telegram": write_telegram_post,
             "devto": write_devto_article,
-            "newsletter": write_newsletter
         }
         
         publishers = {
@@ -197,7 +194,6 @@ class ContentPipeline:
             "linkedin": publish_linkedin_post,
             "telegram": publish_telegram_post,
             "devto": publish_devto_article,
-            "newsletter": publish_newsletter_draft
         }
 
         if self.preview:
