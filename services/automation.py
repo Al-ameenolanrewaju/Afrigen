@@ -4,7 +4,6 @@ import uuid
 import datetime
 from typing import Any, Dict, List
 
-import services.blog as blog_service
 import services.newsletter as newsletter_service
 import services.video as video_service
 import services.audio as audio_service
@@ -586,7 +585,7 @@ def _run_node(node, workflow_id: str, run_id: str, node_index: int, user_id: int
         try:
             with app.app_context():
                 if node_type == 'generate_blog':
-                    result = blog_service.generate_blog_content()
+                    raise ValueError("Blog post generation has been removed from Afrigen.")
                 elif node_type == 'generate_newsletter':
                     result = newsletter_service.generate_weekly_digest()
                 elif node_type == 'generate_image':
