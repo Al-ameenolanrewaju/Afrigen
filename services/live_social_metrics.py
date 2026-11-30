@@ -154,7 +154,8 @@ def sync_one_post(post):
         row.engagement_rate = _engagement_rate(metrics)
         row.raw_metrics_json = json.dumps(metrics["raw"])
         row.synced_at = datetime.now(timezone.utc)
-        if account:\n            account.last_sync = row.synced_at
+        if account:
+            account.last_sync = row.synced_at
         db.session.commit()
         return {"ok": True, "post_id": post.id, "platform": platform}
     except (requests.RequestException, ValueError, KeyError, TypeError, RuntimeError) as exc:
