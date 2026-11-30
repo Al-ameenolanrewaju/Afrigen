@@ -63,7 +63,8 @@ def test_facebook_metrics_extracts_only_returned_values():
     assert result["comments"] == 6
     assert result["shares"] == 4
     assert result["clicks"] is None
-    assert "v27.0" in get.call_args.args[0]
+    assert "graph.facebook.com" in get.call_args.args[0]
+    assert "pagepost123" in get.call_args.args[0]
 
 
 def test_facebook_metrics_keeps_missing_metrics_unavailable():
