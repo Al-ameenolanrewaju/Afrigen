@@ -226,7 +226,7 @@ def ensure_legacy_schema_columns():
             if not inspector.has_table('telegram_users'):
                 TelegramUser.__table__.create(bind=db.engine, checkfirst=True)
             from models import (
-                Notification, MovieProject, MovieCharacter,
+                Notification, NewsletterCampaign, MovieProject, MovieCharacter,
                 MovieScene, MovieShot, StoryboardFrame, MovieAudioTrack,
                 MovieTimeline, MovieRenderJob,
                 DramaSeries, DramaCharacter, DramaEpisode, DramaEpisodeCharacter,
@@ -236,6 +236,9 @@ def ensure_legacy_schema_columns():
             )
             if not inspector.has_table('notifications'):
                 Notification.__table__.create(bind=db.engine, checkfirst=True)
+            # Retained as backing storage for social campaign outcomes.
+            if not inspector.has_table('newsletter_campaigns'):
+                NewsletterCampaign.__table__.create(bind=db.engine, checkfirst=True)
             for movie_table in (
                 MovieProject, MovieCharacter, MovieScene, MovieShot,
                 StoryboardFrame, MovieAudioTrack, MovieTimeline, MovieRenderJob,
@@ -259,6 +262,16 @@ def ensure_legacy_schema_columns():
                     ('monthly_free_images_left', 'INTEGER DEFAULT 2', "UPDATE users SET monthly_free_images_left = 2 WHERE monthly_free_images_left IS NULL"),
                     ('monthly_free_videos_left', 'INTEGER DEFAULT 1', "UPDATE users SET monthly_free_videos_left = 1 WHERE monthly_free_videos_left IS NULL"),
                     ('last_quota_reset_at', 'TIMESTAMPTZ', None),
+                ],
+                # Additive compatibility repairs only; no records or tables are removed.
+                'subscribers': [
+                    ('updated_at', 'TIMESTAMPTZ', "UPDATE subscribers SET updated_at = created_at WHERE updated_at IS NULL")
+                ],
+                'newsletter_issues': [
+                    ('research_sources_json', 'TEXT', None),
+                ],
+                'newsletter_campaigns': [
+                    ('social_results', 'TEXT', None),
                 ],
                 'telegram_users': [
                     ('mode', "VARCHAR(20) DEFAULT 'video'", "UPDATE telegram_users SET mode = 'video' WHERE mode IS NULL"),
