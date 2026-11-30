@@ -166,7 +166,9 @@ def sync_one_post(post):
     platform = (post.platform or "").lower()
     if post.status != "published" or not post.remote_post_id:
         return {"ok": False, "post_id": post.id, "platform": platform, "error": "Post is not publicly published or has no provider ID"}
-    if platform not in ("youtube", "facebook"):
+    if platform == "facebook":
+        return {"ok": False, "post_id": post.id, "platform": platform, "error": "Facebook analytics is disabled in Afrigen."}
+    if platform not in ("youtube", "tiktok"):
         reason = "TikTok analytics requires the approved video.list scope; upload permission is insufficient." if platform == "tiktok" else "Provider is not supported by live analytics sync."
         return {"ok": False, "post_id": post.id, "platform": platform, "error": reason}
     account = ConnectedAccount.query.filter_by(user_id=post.user_id, provider=platform, status="connected").first()
