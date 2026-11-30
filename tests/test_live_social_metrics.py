@@ -98,3 +98,28 @@ def test_tiktok_sync_is_not_misrepresented_as_public_analytics():
 )
 def test_engagement_rate_requires_complete_verified_metrics(payload, expected):
     assert metrics._engagement_rate(payload) == expected
+
+
+
+def test_founder_facebook_api_credentials_are_used_without_connected_account(monkeypatch):
+    monkeypatch.setenv("FOUNDER_SOCIAL_USER_ID", "42")
+    monkeypatch.setenv("FACEBOOK_PAGE_ID", "page-123")
+    monkeypatch.setenv("FACEBOOK_PAGE_ACCESS_TOKEN", "page-token")
+
+    assert metrics._founder_facebook_api_token(42) == "page-token"
+
+
+def test_founder_facebook_api_credentials_do_not_apply_to_other_users(monkeypatch):
+    monkeypatch.setenv("FOUNDER_SOCIAL_USER_ID", "42")
+    monkeypatch.setenv("FACEBOOK_PAGE_ID", "page-123")
+    monkeypatch.setenv("FACEBOOK_PAGE_ACCESS_TOKEN", "page-token")
+
+    assert metrics._founder_facebook_api_token(7) is None
+
+
+def test_founder_facebook_api_credentials_require_both_page_values(monkeypatch):
+    monkeypatch.setenv("FOUNDER_SOCIAL_USER_ID", "42")
+    monkeypatch.setenv("FACEBOOK_PAGE_ID", "")
+    monkeypatch.setenv("FACEBOOK_PAGE_ACCESS_TOKEN", "page-token")
+
+    assert metrics._founder_facebook_api_token(42) is None
