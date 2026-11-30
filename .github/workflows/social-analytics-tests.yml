@@ -29,6 +29,6 @@ jobs:
       - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pytest Flask Flask-SQLAlchemy requests cryptography
+          pip install pytest Flask Flask-SQLAlchemy Flask-Login requests cryptography
       - name: Run social analytics tests
         run: pytest -q tests/test_live_social_metrics.py
