@@ -73,17 +73,16 @@ def sync_one_post(post):
         return {"ok": False, "post_id": post.id, "platform": platform, "error": "Post is not publicly published or has no provider ID"}
     if platform == "facebook":
         return {"ok": False, "post_id": post.id, "platform": platform, "error": "Facebook analytics is disabled in Afrigen."}
-    if platform not in ("youtube", "tiktok"):
-        reason = "TikTok analytics requires the approved video.list scope; upload permission is insufficient." if platform == "tiktok" else "Provider is not supported by live analytics sync."
-        return {"ok": False, "post_id": post.id, "platform": platform, "error": reason}
+    if platform == "tiktok":
+        return {"ok": False, "post_id": post.id, "platform": platform, "error": "TikTok analytics requires the approved video.list scope; upload permission is insufficient."}
+    if platform != "youtube":
+        return {"ok": False, "post_id": post.id, "platform": platform, "error": "Provider is not supported by live analytics sync."}
     account = ConnectedAccount.query.filter_by(user_id=post.user_id, provider=platform, status="connected").first()
-    # Match Facebook publishing: founder Page credentials bypass OAuth records.
-    founder_facebook_token = _founder_facebook_api_token(post.user_id) if platform == "facebook" else None
-    if not account and not founder_facebook_token:
-        return {"ok": False, "post_id": post.id, "platform": platform, "error": "No connected account or configured founder Facebook API credentials"}
+    if not account:
+        return {"ok": False, "post_id": post.id, "platform": platform, "error": "No connected YouTube account."}
     try:
-        token = founder_facebook_token or _access_token(account)
-        metrics = _youtube_metrics(post, token) if platform == "youtube" else _facebook_metrics(post, token)
+        token = _access_token(account)
+        metrics = _youtube_metrics(post, token)
         row = SocialAnalytics.query.filter_by(post_id=post.id).first()
         if row is None:
             row = SocialAnalytics(user_id=post.user_id, post_id=post.id, platform=platform, remote_post_id=post.remote_post_id)
@@ -111,8 +110,8 @@ def sync_one_post(post):
         return {"ok": True, "post_id": post.id, "platform": platform}
     except (requests.RequestException, ValueError, KeyError, TypeError, RuntimeError) as exc:
         db.session.rollback()
-        logger.warning("Live analytics sync failed for post %s (%s): %s", post.id, platform, (str(exc)[:300] if platform != "facebook" else "Facebook API request failed"))
-        return {"ok": False, "post_id": post.id, "platform": platform, "error": (str(exc)[:300] if platform != "facebook" else str(exc)[:300])}
+        logger.warning("Live analytics sync failed for post %s (%s): %s", post.id, platform, str(exc)[:300])
+        return {"ok": False, "post_id": post.id, "platform": platform, "error": str(exc)[:300]}
 
 
 def sync_recent_posts(user_id, limit=30):
