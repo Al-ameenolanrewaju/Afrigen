@@ -113,10 +113,25 @@ def sync_one_post(post):
         reason = "TikTok analytics requires the approved video.list scope; upload permission is insufficient." if platform == "tiktok" else "Provider is not supported by live analytics sync."
         return {"ok": False, "post_id": post.id, "platform": platform, "error": reason}
     account = ConnectedAccount.query.filter_by(user_id=post.user_id, provider=platform, status="connected").first()
-    if not account:
-        return {"ok": False, "post_id": post.id, "platform": platform, "error": "No connected account"}
+    founder_facebook_token = None
+    if platform == "facebook":
+        # Match Facebook publishing: the founder may use Render Page API credentials
+        # directly without creating a ConnectedAccount/OAuth record.
+        try:
+            founder_user_id = int(os.environ.get("FOUNDER_SOCIAL_USER_ID", "1"))
+        except (TypeError, ValueError):
+            founder_user_id = -1
+        if post.user_id == founder_user_id:
+            founder_facebook_token = os.environ.get("FACEBOOK_PAGE_ACCESS_TOKEN", "").strip() or None
+            page_id = os.environ.get("FACEBOOK_PAGE_ID", "").strip()
+            if founder_facebook_token and page_id:
+                metadata = {}
+            else:
+                founder_facebook_token = None
+    if not account and not founder_facebook_token:
+        return {"ok": False, "post_id": post.id, "platform": platform, "error": "No connected account or configured founder Facebook API credentials"}
     try:
-        token = _access_token(account)
+        token = founder_facebook_token or _access_token(account)
         metrics = _youtube_metrics(post, token) if platform == "youtube" else _facebook_metrics(post, token)
         row = SocialAnalytics.query.filter_by(post_id=post.id).first()
         if row is None:
@@ -139,7 +154,7 @@ def sync_one_post(post):
         row.engagement_rate = _engagement_rate(metrics)
         row.raw_metrics_json = json.dumps(metrics["raw"])
         row.synced_at = datetime.now(timezone.utc)
-        account.last_sync = row.synced_at
+        if account:\n            account.last_sync = row.synced_at
         db.session.commit()
         return {"ok": True, "post_id": post.id, "platform": platform}
     except (requests.RequestException, ValueError, KeyError, TypeError, RuntimeError) as exc:
