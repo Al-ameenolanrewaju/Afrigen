@@ -59,39 +59,65 @@ def _youtube_metrics(post, token):
 
 
 def _facebook_metrics(post, token):
+    """Fetch public post interactions and current lifetime media views independently."""
     if not post.remote_post_id:
         raise RuntimeError("Facebook post ID is missing")
     version = os.environ.get("FACEBOOK_GRAPH_API_VERSION", "v27.0")
+    base_url = f"https://graph.facebook.com/{version}/{post.remote_post_id}"
+    common_params = {"access_token": token}
+
+    # Keep the basic post fields separate from Insights: an unavailable Insights
+    # metric must not prevent us from saving shares, comments, and reactions.
     response = requests.get(
-        f"https://graph.facebook.com/{version}/{post.remote_post_id}",
+        base_url,
         params={
-            "fields": "shares,comments.limit(0).summary(true),reactions.limit(0).summary(true),insights.metric(post_impressions)",
-            "access_token": token,
+            **common_params,
+            "fields": "shares,comments.limit(0).summary(true),reactions.limit(0).summary(true)",
         },
         timeout=20,
     )
     response.raise_for_status()
     data = response.json()
-    insights = (data.get("insights") or {}).get("data") or []
-    impression_values = next(
-        (metric.get("values") for metric in insights if metric.get("name") == "post_impressions"),
-        None,
-    )
+
     impressions = None
-    if impression_values:
-        value = impression_values[0].get("value")
-        if value is not None:
-            impressions = int(value)
+    insights_raw = None
+    try:
+        insights_response = requests.get(
+            f"{base_url}/insights",
+            params={
+                **common_params,
+                "metric": "post_media_view",
+                "period": "lifetime",
+            },
+            timeout=20,
+        )
+        insights_response.raise_for_status()
+        insights_raw = insights_response.json()
+        insight_rows = insights_raw.get("data") or []
+        media_view = next(
+            (metric for metric in insight_rows if metric.get("name") == "post_media_view"),
+            None,
+        )
+        values = (media_view or {}).get("values") or []
+        if values and values[0].get("value") is not None:
+            impressions = int(values[0]["value"])
+    except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+        # Interactions remain useful even if this Page/post cannot expose Insights.
+        logger.info("Facebook post media-view metric unavailable for post %s: %s",
+                    post.id, type(exc).__name__)
+
     comments = (data.get("comments") or {}).get("summary", {}).get("total_count")
     reactions = (data.get("reactions") or {}).get("summary", {}).get("total_count")
     shares = (data.get("shares") or {}).get("count")
     return {
+        # This field is the dashboard's view-count slot. Meta's current metric is
+        # media views (played or displayed), not the deprecated post_impressions.
         "impressions": impressions,
         "reactions": int(reactions) if reactions is not None else None,
         "comments": int(comments) if comments is not None else None,
         "shares": int(shares) if shares is not None else None,
         "clicks": None,
-        "raw": data,
+        "raw": {"post": data, "insights": insights_raw, "view_metric": "post_media_view"},
     }
 
 
