@@ -9,11 +9,9 @@ from datetime import datetime, timezone
 from models import db, User, Referral, CreditLedger
 from services.email import generate_reset_token, verify_reset_token, send_reset_password_email
 from services.email import send_welcome_email
-from services.newsletter import upsert_subscriber_from_user
 from extensions import limiter
 import logging
 import os
-from routes.main import get_country_from_ip, get_real_ip
 
 auth = Blueprint('auth', __name__)
 logger = logging.getLogger(__name__)
@@ -142,25 +140,18 @@ def register():
             flash('Username already taken!', 'danger')
             return redirect(url_for('auth.register'))
 
-        # Get country from IP
-
-        ip = get_real_ip()
-        country = get_country_from_ip(ip)
-
         hashed_password = generate_password_hash(password)
         new_user = User(
             username=username,
             email=email,
             password=hashed_password,
             credits=5,
-            country=country,
             signup_source=signup_source,
             marketing_emails=True,
             signup_at=datetime.now(timezone.utc),
         )
         db.session.add(new_user)
         db.session.flush()
-        upsert_subscriber_from_user(new_user)
 
         # Handle referral
         if ref_code:
@@ -186,7 +177,7 @@ def register():
         session.pop('signup_source', None)
         session.pop('ref_code', None)
 
-        logger.info(f"New user registered: {username} ({email}) from {country} via {signup_source}")
+        logger.info(f"New user registered: {username} ({email}) via {signup_source}")
 
         try:
             send_welcome_email(email, username)
@@ -270,23 +261,18 @@ def google_callback():
             if User.query.filter_by(username=username).first():
                 username = f"{username}_{os.urandom(3).hex()}"
 
-            ip = get_real_ip()
-            country = get_country_from_ip(ip)
-
             # Create new user (match email signup: 5 starting credits)
             user = User(
                 username=username,
                 email=email,
                 password=generate_password_hash(os.urandom(24).hex()),
                 credits=5,
-                country=country,
-                signup_source=session.get('signup_source', 'google'),
+                    signup_source=session.get('signup_source', 'google'),
                 marketing_emails=True,
                 signup_at=datetime.now(timezone.utc),
             )
             db.session.add(user)
             db.session.flush()
-            upsert_subscriber_from_user(user)
 
             # Honor a referral code if the user arrived via a referral link
             ref_code = session.get('ref_code')
