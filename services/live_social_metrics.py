@@ -95,6 +95,15 @@ def _facebook_metrics(post, token):
     }
 
 
+def _engagement_rate(metrics):
+    """Return a rate only when every engagement component and impressions are known."""
+    impressions = metrics.get("impressions")
+    components = (metrics.get("reactions"), metrics.get("comments"), metrics.get("shares"))
+    if impressions is None or impressions <= 0 or any(value is None for value in components):
+        return None
+    return round((sum(components) / impressions) * 100, 2)
+
+
 def sync_one_post(post):
     """Return {ok, post_id, platform, error?}; commit only a verified API response."""
     platform = (post.platform or "").lower()
@@ -124,18 +133,10 @@ def sync_one_post(post):
         row.platform = platform
         row.remote_post_id = post.remote_post_id
         for key in ("impressions", "reactions", "comments", "shares", "clicks"):
-            value = metrics.get(key)
-            if value is not None:
-                setattr(row, key, value)
-        impressions = metrics.get("impressions")
-        reactions = metrics.get("reactions") or 0
-        comments = metrics.get("comments") or 0
-        shares = metrics.get("shares") or 0
-        engagements = reactions + comments + shares
-        if impressions and impressions > 0:
-            row.engagement_rate = round((engagements / impressions) * 100, 2)
-        else:
-            row.engagement_rate = None
+            # A successful sync is authoritative: clear values the provider does
+            # not expose instead of retaining stale metrics from an older source.
+            setattr(row, key, metrics.get(key))
+        row.engagement_rate = _engagement_rate(metrics)
         row.raw_metrics_json = json.dumps(metrics["raw"])
         row.synced_at = datetime.now(timezone.utc)
         account.last_sync = row.synced_at
