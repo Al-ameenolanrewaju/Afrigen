@@ -478,13 +478,8 @@
                 </a>
             </li>
             <li>
-                <a href="{{ url_for('main.admin_marketing_campaigns') }}" class="admin-nav-item {% if request.endpoint in ('main.admin_marketing_campaigns', 'main.admin_promo_campaigns', 'main.admin_newsletter_campaigns') %}active{% endif %}">
+                <a href="{{ url_for('main.admin_marketing_campaigns') }}" class="admin-nav-item {% if request.endpoint in ('main.admin_marketing_campaigns', 'main.admin_promo_campaigns') %}active{% endif %}">
                     <i class="fa-solid fa-bullhorn" style="color: #F5A623;"></i> Social Media Centre
-                </a>
-            </li>
-            <li>
-                <a href="{{ url_for('main.admin_newsletter') }}" class="admin-nav-item {% if request.endpoint and 'newsletter' in request.endpoint %}active{% endif %}">
-                    <i class="fa-solid fa-envelope-open-text"></i> Newsletter Studio
                 </a>
             </li>
             <li>
@@ -601,7 +596,6 @@
             <a href="{{ url_for('main.admin_social_analytics') }}" {% if request.endpoint == 'main.admin_social_analytics' %}aria-current="page"{% endif %}><i class="fa-solid fa-chart-line"></i>Social Analytics</a>
             <a href="{{ url_for('main.admin_youtube_automation') }}" {% if request.endpoint == 'main.admin_youtube_automation' %}aria-current="page"{% endif %}><i class="fa-brands fa-youtube" style="color: #FF4444;"></i>YouTube Autopilot</a>
             <a href="{{ url_for('main.admin_promo_campaigns') }}" {% if request.endpoint == 'main.admin_promo_campaigns' %}aria-current="page"{% endif %}><i class="fa-solid fa-bullhorn"></i>AI Promo Campaigns</a>
-            <a href="{{ url_for('main.admin_newsletter') }}" {% if request.endpoint and ('newsletter' in request.endpoint or request.path.startswith('/admin/newsletter')) %}aria-current="page"{% endif %}><i class="fa-solid fa-envelope-open-text"></i>Newsletter Studio</a>
             <a href="{{ url_for('main.admin_blog') }}" {% if request.endpoint and 'blog' in request.endpoint %}aria-current="page"{% endif %}><i class="fa-solid fa-newspaper"></i>Blog CMS</a>
 
             <a href="{{ url_for('main.admin_pricing') }}" {% if request.endpoint == 'main.admin_pricing' %}aria-current="page"{% endif %}><i class="fa-solid fa-tags"></i>Pricing &amp; Tiers</a>
