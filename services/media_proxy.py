@@ -10,6 +10,10 @@ _MEDIA_HOSTS = ("fal.media",)
 _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 
 
+class MediaProxyError(RuntimeError):
+    pass
+
+
 
 def _is_allowed_url(url):
     """Allow Fal CDN media and public objects in this app's configured Supabase bucket."""
@@ -142,7 +146,3 @@ def proxy_media(url, filename, content_type, as_attachment=False):
         if upstream is not None:
             upstream.close()
         raise
-
-
-class MediaProxyError(RuntimeError):
-    pass
