@@ -1,0 +1,102 @@
+{% extends "admin_base.html" %}
+{% block title %}Social Media Analytics{% endblock %}
+{% block content %}
+<style>
+.analytics-wrap{max-width:1500px;margin:0 auto}
+.analytics-hero{background:linear-gradient(120deg,#172235,#111827);border:1px solid #2a3a52;border-radius:18px;padding:26px;margin-bottom:22px}
+.analytics-card{background:#131d2b;border:1px solid #26364b;border-radius:14px;padding:18px;height:100%}
+.analytics-muted{color:#91a1b7}.metric-value{font-size:clamp(1.55rem,3vw,2.1rem);font-weight:750;letter-spacing:-.04em}
+.platform-dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:7px}
+.metric-label{font-size:.76rem;text-transform:uppercase;letter-spacing:.08em;color:#9aabc0}
+.table-analytics{min-width:760px}.table-analytics th{color:#91a1b7;font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;border-color:#29384d}.table-analytics td{border-color:#29384d;vertical-align:middle}
+.status-pill{border:1px solid #35465d;border-radius:999px;padding:4px 9px;font-size:.72rem;white-space:nowrap}
+.platform-card{display:flex;justify-content:space-between;gap:12px;align-items:center}
+@media(max-width:767px){.analytics-hero{padding:18px}.analytics-card{padding:14px}.analytics-wrap{padding-bottom:20px}}
+</style>
+<div class="analytics-wrap">
+  <div class="analytics-hero">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+      <div>
+        <div class="text-uppercase small fw-bold mb-2" style="color:#f5a623;letter-spacing:.12em">Afrigen Admin / Performance</div>
+        <h1 class="h2 fw-bold mb-2">Social Media Analytics</h1>
+        <p class="analytics-muted mb-0">Track published content across YouTube, Facebook Pages and TikTok in one place.</p>
+      </div>
+      <div class="text-end">
+        <span class="status-pill"><i class="fa-solid fa-database me-1"></i> Stored platform metrics</span>
+        <div class="small analytics-muted mt-2">Last successful sync: {{ latest_sync.strftime('%d %b %Y, %H:%M UTC') if latest_sync else 'No metrics synced yet' }}</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    {% for key,label,icon in [('impressions','Views / Impressions','fa-eye'),('reactions','Likes / Reactions','fa-heart'),('comments','Comments','fa-comments'),('shares','Shares','fa-share-nodes')] %}
+    <div class="col-6 col-xl-3"><div class="analytics-card">
+      <div class="metric-label"><i class="fa-solid {{ icon }} me-2"></i>{{ label }}</div>
+      <div class="metric-value mt-2">{{ "{:,}".format(totals[key]) }}</div>
+      <div class="small analytics-muted mt-1">Across posts with stored metrics</div>
+    </div></div>
+    {% endfor %}
+  </div>
+
+  <div class="row g-3 mb-4">
+    {% for key in platforms %}
+    {% set account = accounts.get(key) %}
+    {% set item = platform_totals[key] %}
+    <div class="col-12 col-lg-4"><div class="analytics-card">
+      <div class="platform-card mb-3">
+        <div class="fw-bold text-capitalize">
+          {% if key == 'youtube' %}<i class="fa-brands fa-youtube me-2" style="color:#ff5555"></i>{% elif key == 'facebook' %}<i class="fa-brands fa-facebook me-2" style="color:#60a5fa"></i>{% else %}<i class="fa-brands fa-tiktok me-2"></i>{% endif %}
+          {{ key }}
+        </div>
+        {% if account and account.status == 'connected' %}<span class="status-pill text-success">Connected</span>{% else %}<span class="status-pill analytics-muted">Not connected</span>{% endif %}
+      </div>
+      {% if account %}<div class="fw-semibold">{{ account.account_name or account.account_identifier or 'Connected account' }}</div>{% else %}<div class="analytics-muted small">Connect this account to enable platform data collection.</div>{% endif %}
+      <div class="row g-2 mt-3">
+        <div class="col-6"><div class="metric-label">Published posts</div><div class="h4 mb-0">{{ item.posts }}</div></div>
+        <div class="col-6"><div class="metric-label">Views / impressions</div><div class="h4 mb-0">{{ "{:,}".format(item.impressions) }}</div></div>
+      </div>
+      <div class="small analytics-muted mt-3">Last sync: {{ item.last_synced.strftime('%d %b, %H:%M UTC') if item.last_synced else 'No metrics available' }}</div>
+    </div></div>
+    {% endfor %}
+  </div>
+
+  <div class="analytics-card mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <div><h2 class="h5 fw-bold mb-1">Published video performance</h2><div class="small analytics-muted">Latest {{ leaderboard|length }} published posts · {{ measured_posts }} with stored analytics</div></div>
+      <span class="status-pill">{{ published_count }} published posts found</span>
+    </div>
+    {% if leaderboard %}
+    <div class="table-responsive">
+      <table class="table table-dark table-hover table-analytics mb-0">
+        <thead><tr><th>Video / Post</th><th>Platform</th><th>Published</th><th>Views</th><th>Likes / Reactions</th><th>Comments</th><th>Shares</th><th>Metrics synced</th></tr></thead>
+        <tbody>
+        {% for post in leaderboard %}
+          <tr>
+            <td style="max-width:260px"><div class="fw-semibold text-truncate">{{ post.title }}</div>{% if post.url %}<a class="small" href="{{ post.url }}" target="_blank" rel="noopener">Open post <i class="fa-solid fa-arrow-up-right-from-square ms-1"></i></a>{% endif %}</td>
+            <td class="text-capitalize">{{ post.platform }}</td>
+            <td class="small">{{ post.published_at.strftime('%d %b %Y') if post.published_at else '—' }}</td>
+            {% for metric in ['impressions','reactions','comments','shares'] %}
+              <td>{% if post[metric] is not none %}{{ "{:,}".format(post[metric]) }}{% else %}<span class="analytics-muted">—</span>{% endif %}</td>
+            {% endfor %}
+            <td class="small">{% if post.synced_at %}{{ post.synced_at.strftime('%d %b, %H:%M') }}{% else %}<span class="analytics-muted">Not synced</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <div class="text-center py-5"><i class="fa-solid fa-chart-column fa-2x analytics-muted mb-3"></i><h3 class="h6">No published posts yet</h3><p class="analytics-muted mb-0">Published videos will appear here when they are recorded in Afrigen.</p></div>
+    {% endif %}
+  </div>
+
+  <div class="analytics-card">
+    <h2 class="h6 fw-bold mb-2">Metric availability and permissions</h2>
+    <p class="small analytics-muted mb-3">A connected account does not automatically mean every analytics metric is available. Afrigen displays values only after a successful provider API response; unavailable values remain blank rather than being estimated.</p>
+    <div class="row g-3">
+      <div class="col-md-4"><div class="small fw-semibold">YouTube</div><div class="small analytics-muted">Requires YouTube read/analytics API access for video views, likes, comments and shares where exposed.</div></div>
+      <div class="col-md-4"><div class="small fw-semibold">Facebook Page</div><div class="small analytics-muted">Requires Page insights and engagement permissions. Available metrics depend on the Page and Graph API permissions.</div></div>
+      <div class="col-md-4"><div class="small fw-semibold">TikTok</div><div class="small analytics-muted">Requires approved video-list and user/video analytics scopes. Posting permission alone does not grant performance metrics.</div></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
