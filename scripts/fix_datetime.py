@@ -26,7 +26,6 @@ def main():
         r'c:\Users\ADEDAMOLA\Desktop\afrigen\content_engine\planner.py',
         r'c:\Users\ADEDAMOLA\Desktop\afrigen\services\blog.py',
         r'c:\Users\ADEDAMOLA\Desktop\afrigen\services\automation.py',
-        r'c:\Users\ADEDAMOLA\Desktop\afrigen\services\newsletter.py'
     ]
     for f in files:
         fix_file(f)
