@@ -213,7 +213,7 @@ def sync_recent_posts(user_id, limit=30):
     posts = (
         SocialPost.query.filter(
             SocialPost.user_id == user_id,
-            SocialPost.platform.in_(("youtube", "facebook", "tiktok")),
+            SocialPost.platform.in_(("youtube", "tiktok")),
             SocialPost.status == "published",
             SocialPost.remote_post_id.isnot(None),
         )
