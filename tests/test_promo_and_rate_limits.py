@@ -64,9 +64,9 @@ def test_admin_grant_free_video_limiter_exemption():
 def test_automatic_promo_jobs_are_disabled():
     """Promotions must require explicit admin approval; organic jobs stay automatic."""
     import app as app_module
-    from app import daily_newsletter_job, social_automation_daily_planner_job
+    from app import social_automation_daily_planner_job
 
-    assert callable(daily_newsletter_job)
+    assert not hasattr(app_module, "daily_newsletter_job")
     assert callable(social_automation_daily_planner_job)
     assert not hasattr(app_module, "autopost_promo_morning_job")
     assert not hasattr(app_module, "autopost_promo_evening_job")
