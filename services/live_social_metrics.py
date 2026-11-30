@@ -58,6 +58,32 @@ def _youtube_metrics(post, token):
     }
 
 
+def _facebook_get_json(url, params):
+    """Call Graph API without ever including query-string credentials in errors."""
+    try:
+        response = requests.get(url, params=params, timeout=20)
+    except requests.RequestException:
+        raise RuntimeError("Facebook Graph API network request failed") from None
+    try:
+        payload = response.json()
+    except (ValueError, TypeError):
+        payload = {}
+    if response.status_code >= 400:
+        error = payload.get("error") if isinstance(payload, dict) else {}
+        error = error if isinstance(error, dict) else {}
+        code = error.get("code")
+        subcode = error.get("error_subcode")
+        message = str(error.get("message") or "Meta rejected the request")
+        # Only Graph's structured error is surfaced; never log response/request URLs.
+        details = f" (code {code}" if code is not None else ""
+        if subcode is not None:
+            details += f", subcode {subcode}"
+        if details:
+            details += ")"
+        raise RuntimeError(f"Facebook Graph API{details}: {message[:220]}")
+    return payload
+
+
 def _facebook_metrics(post, token):
     """Fetch public post interactions and current lifetime media views independently."""
     if not post.remote_post_id:
@@ -68,31 +94,25 @@ def _facebook_metrics(post, token):
 
     # Keep the basic post fields separate from Insights: an unavailable Insights
     # metric must not prevent us from saving shares, comments, and reactions.
-    response = requests.get(
+    data = _facebook_get_json(
         base_url,
-        params={
+        {
             **common_params,
             "fields": "shares,comments.limit(0).summary(true),reactions.limit(0).summary(true)",
         },
-        timeout=20,
     )
-    response.raise_for_status()
-    data = response.json()
 
     impressions = None
     insights_raw = None
     try:
-        insights_response = requests.get(
+        insights_raw = _facebook_get_json(
             f"{base_url}/insights",
-            params={
+            {
                 **common_params,
                 "metric": "post_media_view",
                 "period": "lifetime",
             },
-            timeout=20,
         )
-        insights_response.raise_for_status()
-        insights_raw = insights_response.json()
         insight_rows = insights_raw.get("data") or []
         media_view = next(
             (metric for metric in insight_rows if metric.get("name") == "post_media_view"),
@@ -101,17 +121,15 @@ def _facebook_metrics(post, token):
         values = (media_view or {}).get("values") or []
         if values and values[0].get("value") is not None:
             impressions = int(values[0]["value"])
-    except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+    except (RuntimeError, ValueError, KeyError, TypeError) as exc:
         # Interactions remain useful even if this Page/post cannot expose Insights.
         logger.info("Facebook post media-view metric unavailable for post %s: %s",
-                    post.id, type(exc).__name__)
+                    post.id, str(exc)[:260])
 
     comments = (data.get("comments") or {}).get("summary", {}).get("total_count")
     reactions = (data.get("reactions") or {}).get("summary", {}).get("total_count")
     shares = (data.get("shares") or {}).get("count")
     return {
-        # This field is the dashboard's view-count slot. Meta's current metric is
-        # media views (played or displayed), not the deprecated post_impressions.
         "impressions": impressions,
         "reactions": int(reactions) if reactions is not None else None,
         "comments": int(comments) if comments is not None else None,
@@ -186,8 +204,8 @@ def sync_one_post(post):
         return {"ok": True, "post_id": post.id, "platform": platform}
     except (requests.RequestException, ValueError, KeyError, TypeError, RuntimeError) as exc:
         db.session.rollback()
-        logger.warning("Live analytics sync failed for post %s (%s): %s", post.id, platform, exc)
-        return {"ok": False, "post_id": post.id, "platform": platform, "error": str(exc)[:300]}
+        logger.warning("Live analytics sync failed for post %s (%s): %s", post.id, platform, (str(exc)[:300] if platform != "facebook" else "Facebook API request failed"))
+        return {"ok": False, "post_id": post.id, "platform": platform, "error": (str(exc)[:300] if platform != "facebook" else str(exc)[:300])}
 
 
 def sync_recent_posts(user_id, limit=30):

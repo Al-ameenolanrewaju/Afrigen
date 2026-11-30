@@ -47,6 +47,26 @@ def test_youtube_metrics_rejects_missing_video_instead_of_writing_zeros():
             metrics._youtube_metrics(SimpleNamespace(remote_post_id="missing"), "token")
 
 
+def test_facebook_graph_errors_show_meta_reason_without_access_token():
+    response = FakeResponse({
+        "error": {
+            "message": "Unsupported get request. Object does not exist or permissions are missing.",
+            "type": "GraphMethodException",
+            "code": 100,
+        }
+    }, status_code=400)
+    with patch.object(metrics.requests, "get", return_value=response):
+        with pytest.raises(RuntimeError, match="code 100") as exc:
+            metrics._facebook_get_json(
+                "https://graph.facebook.com/v27.0/post123",
+                {"access_token": "secret-page-token"},
+            )
+
+    assert "Unsupported get request" in str(exc.value)
+    assert "secret-page-token" not in str(exc.value)
+    assert "access_token" not in str(exc.value)
+
+
 def test_facebook_metrics_uses_current_media_view_metric_and_reads_interactions():
     post = SimpleNamespace(id=7, remote_post_id="pagepost123")
     post_response = FakeResponse({
