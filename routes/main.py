@@ -53,14 +53,6 @@ from zoneinfo import ZoneInfo
 
 ADMIN_TIMEZONE = ZoneInfo(os.environ.get("APP_TIMEZONE", "Africa/Lagos"))
 
-def _admin_local_datetime(value):
-    if not value:
-        return None
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(ADMIN_TIMEZONE)
-
-
 def _admin_resend_datetime(value):
     if not value:
         return None
@@ -1602,7 +1594,7 @@ def admin():
     # Distribution Runs
     recent_distributions = DistributionRun.query.options(joinedload(DistributionRun.blog_post)).order_by(DistributionRun.started_at.desc()).limit(10).all()
     
-    # Content Hub (Blogs & Newsletters)
+    # Content Hub (Blogs)
     recent_blogs = BlogPost.query.order_by(BlogPost.created_at.desc()).limit(10).all()
     
     # Connected Accounts
@@ -1653,7 +1645,6 @@ def admin():
         image_generations=image_generations,
         success_rate=success_rate,
         signups_7days=signups_7days,
-        admin_local_datetime=_admin_local_datetime,
         admin_resend_datetime=_admin_resend_datetime,
         admin_provider_error=_admin_provider_error,
         generations_7days=generations_7days,
@@ -2686,11 +2677,6 @@ def founder():
     return render_template('main/founder.html')
 
 
-def _cron_authorized():
-    secret = current_app.config.get('CRON_SECRET')
-    return bool(secret) and request.args.get('key') == secret
-
-
 def _trigger_distribution_async(blog_url: str):
     """Fire the GitHub Actions content distribution workflow via repository_dispatch.
 
@@ -3078,7 +3064,10 @@ def admin_marketing_campaigns():
                 logger.exception("Social campaign generation failed")
                 flash(f'Could not generate the campaign: {exc}', 'danger')
 
-    campaigns = NewsletterCampaign.query.order_by(NewsletterCampaign.created_at.desc()).limit(50).all()
+    campaigns = [
+        campaign for campaign in NewsletterCampaign.query.order_by(NewsletterCampaign.created_at.desc()).limit(100).all()
+        if (campaign.html_body or '').startswith(_MARKETING_CAMPAIGN_PREFIX)
+    ]
     automated_posts = SocialPost.query.order_by(
         SocialPost.scheduled_at.desc().nullslast(), SocialPost.created_at.desc()
     ).limit(20).all()
