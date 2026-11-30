@@ -55,11 +55,6 @@
                                 <div class="mt-3">
                                     <button class="btn btn-sm btn-outline-warning" onclick="navigator.clipboard.writeText(`{{ asset.content | replace('`', '\\`') }}`)">Copy</button>
                                 </div>
-                            {% elif asset.asset_type in ['generate_newsletter', 'newsletter'] %}
-                                <div style="color: #C9D1D9; white-space: pre-wrap; background: #0D1117; padding: 12px; border-radius: 8px;">{{ asset.content or '' }}</div>
-                                <div class="mt-3">
-                                    <button class="btn btn-sm btn-outline-warning" onclick="navigator.clipboard.writeText(`{{ asset.content | replace('`', '\\`') }}`)">Copy</button>
-                                </div>
                             {% elif asset.asset_type in ['generate_image', 'image'] and asset.file_url %}
                                 <img src="{{ asset.file_url }}" alt="Automation asset" style="max-width: 100%; border-radius: 8px; border: 1px solid #30363D;" />
                                 <div class="mt-3">
