@@ -81,68 +81,6 @@ def _admin_provider_error(value):
 
 
 
-def get_country_from_ip(ip):
-    try:
-        import requests as req
-        response = req.get(f'https://ipapi.co/{ip}/json/', timeout=3)
-        response.raise_for_status()
-        data = response.json()
-        country = data.get('country_name')
-        if country:
-            return country
-        current_app.logger.warning(
-            "Primary country lookup returned no country for %s: status=%s response=%s",
-            ip, response.status_code, data
-        )
-    except req.HTTPError as exc:
-        current_app.logger.warning(
-            "Primary country lookup returned HTTP error for %s: status=%s response=%s",
-            ip, exc.response.status_code, exc.response.text[:500]
-        )
-    except req.RequestException as exc:
-        current_app.logger.warning(
-            "Primary country lookup connection failed for %s: error=%s",
-            ip, exc
-        )
-    except (ValueError, TypeError) as exc:
-        current_app.logger.warning(
-            "Primary country response was invalid for %s: %s", ip, exc
-        )
-
-    try:
-        response = req.get(
-            f'http://ip-api.com/json/{ip}?fields=status,message,country',
-            timeout=3
-        )
-        response.raise_for_status()
-        data = response.json()
-        if data.get('status') == 'success' and data.get('country'):
-            return data['country']
-        current_app.logger.warning(
-            "Fallback country lookup returned no country for %s: status=%s response=%s",
-            ip, response.status_code, data
-        )
-    except req.HTTPError as exc:
-        current_app.logger.warning(
-            "Fallback country lookup returned HTTP error for %s: status=%s response=%s",
-            ip, exc.response.status_code, exc.response.text[:500]
-        )
-    except req.RequestException as exc:
-        current_app.logger.warning(
-            "Fallback country lookup connection failed for %s: error=%s",
-            ip, exc
-        )
-    except (ValueError, TypeError) as exc:
-        current_app.logger.warning(
-            "Fallback country response was invalid for %s: %s", ip, exc
-        )
-
-    return 'Unknown'
-
-def get_real_ip():
-    return request.remote_addr
-
-
 def _fal_webhook_token(client_request_id):
     secret = current_app.config.get('SECRET_KEY', '').encode('utf-8')
     return hmac.new(secret, client_request_id.encode('utf-8'), hashlib.sha256).hexdigest()
@@ -1543,19 +1481,6 @@ def admin():
         func.count(Generation.id).desc()
     ).limit(5).all()
 
-    # Country breakdown
-    top_countries = db.session.query(
-        User.country,
-        func.count(User.id).label('user_count'),
-    ).filter(
-        User.country.isnot(None),
-        User.country != 'Unknown',
-    ).group_by(
-        User.country
-    ).order_by(
-        func.count(User.id).desc()
-    ).limit(5).all()
-
     # Source breakdown
     source_breakdown = dict(
         db.session.query(
@@ -1641,7 +1566,7 @@ def admin():
         Campaign, func.count(CampaignAsset.id).label('asset_count')
     ).join(CampaignAsset).group_by(Campaign.id).order_by(func.count(CampaignAsset.id).desc()).limit(5).all()
 
-    from models import ProviderHealth, Payment, ProviderLog, DistributionRun, BlogPost, NewsletterIssue, ConnectedAccount
+    from models import ProviderHealth, Payment, ProviderLog, DistributionRun, BlogPost, ConnectedAccount
     
     # Provider Health
     provider_health = ProviderHealth.query.all()
@@ -1679,13 +1604,12 @@ def admin():
     
     # Content Hub (Blogs & Newsletters)
     recent_blogs = BlogPost.query.order_by(BlogPost.created_at.desc()).limit(10).all()
-    recent_newsletters = NewsletterIssue.query.order_by(NewsletterIssue.created_at.desc()).limit(10).all()
     
     # Connected Accounts
     total_connected_accounts = ConnectedAccount.query.count()
     recent_connected_accounts = ConnectedAccount.query.options(joinedload(ConnectedAccount.user)).order_by(ConnectedAccount.connected_at.desc()).limit(10).all()
 
-    from models import Brand, PublishingLog, CampaignAnalytics, Subscriber, EmailOptOut, PublishingPreference, UserContent
+    from models import Brand, PublishingLog, CampaignAnalytics, PublishingPreference, UserContent
     total_brands = Brand.query.count()
     recent_publishing_logs = PublishingLog.query.options(joinedload(PublishingLog.user)).order_by(PublishingLog.published_at.desc()).limit(20).all()
     top_campaigns = []
@@ -1704,20 +1628,6 @@ def admin():
         top_campaigns.append((analytics.campaign, engagement, metrics))
     top_campaigns.sort(key=lambda item: item[1], reverse=True)
     top_campaigns = top_campaigns[:5]
-    from services.newsletter import get_newsletter_audience_count
-    total_subscribers = get_newsletter_audience_count()
-    total_email_optouts = EmailOptOut.query.count()
-    marketing_user_emails = {
-        (email or '').strip().lower()
-        for email, in db.session.query(User.email).filter(User.marketing_emails.is_(True), User.email.isnot(None)).all()
-        if (email or '').strip()
-    }
-    subscriber_emails = {
-        (email or '').strip().lower()
-        for email, in db.session.query(Subscriber.email).all()
-        if (email or '').strip()
-    }
-    missing_subscribers_count = len(marketing_user_emails - subscriber_emails)
     auto_publish_by_provider = db.session.query(
         PublishingPreference.provider,
         func.count(PublishingPreference.id),
@@ -1748,7 +1658,6 @@ def admin():
         admin_provider_error=_admin_provider_error,
         generations_7days=generations_7days,
         top_users=top_users,
-        top_countries=top_countries,
         source_breakdown=source_breakdown,
         website_visits_total=website_visits_total,
         website_visits_7days=website_visits_7days,
@@ -1775,15 +1684,11 @@ def admin():
         monthly_provider_cost=monthly_provider_cost,
         recent_distributions=recent_distributions,
         recent_blogs=recent_blogs,
-        recent_newsletters=recent_newsletters,
         total_connected_accounts=total_connected_accounts,
         recent_connected_accounts=recent_connected_accounts
         ,total_brands=total_brands
         ,recent_publishing_logs=recent_publishing_logs
         ,top_campaigns=top_campaigns
-        ,total_subscribers=total_subscribers
-        ,total_email_optouts=total_email_optouts
-        ,missing_subscribers_count=missing_subscribers_count
         ,auto_publish_by_provider=auto_publish_by_provider
         ,recent_user_content=UserContent.query.options(joinedload(UserContent.user)).order_by(UserContent.created_at.desc()).limit(10).all()
         ,recent_admin_notifications=Notification.query.options(joinedload(Notification.user)).order_by(Notification.created_at.desc(), Notification.id.desc()).limit(30).all()
@@ -2089,16 +1994,6 @@ def _admin_csv(filename, headers, rows):
         mimetype='text/csv',
         headers={'Content-Disposition': f'attachment; filename="{filename}"'},
     )
-
-
-@main.route('/admin/backfill-subscribers', methods=['POST'])
-@admin_required
-def admin_backfill_subscribers():
-    from services.newsletter import sync_all_users_to_subscribers
-
-    count = sync_all_users_to_subscribers()
-    flash(f'Backfilled {count} missing email subscribers.', 'success')
-    return redirect(url_for('main.admin'))
 
 
 @main.route('/admin/export/users.csv')
@@ -2791,382 +2686,6 @@ def founder():
     return render_template('main/founder.html')
 
 
-# ---------- Pre-launch waitlist (/launch) ----------
-
-@main.route('/launch')
-def launch():
-    # Retired after launch via LAUNCH_ACTIVE=false — send visitors to the live site.
-    if not current_app.config.get('LAUNCH_ACTIVE', True):
-        return redirect(url_for('main.index'))
-    from models import Subscriber
-    count = Subscriber.query.count()
-    # Where the "Join Launch Event" button sends people once they subscribe.
-    launch_link = os.environ.get('LAUNCH_LINK') or url_for('auth.register')
-    return render_template('main/launch.html', count=count, launch_link=launch_link)
-
-
-@main.route('/launch/subscribe', methods=['POST'])
-def launch_subscribe():
-    if not current_app.config.get('LAUNCH_ACTIVE', True):
-        abort(404)
-    from models import Subscriber, EmailOptOut
-    from services.email import send_launch_confirmation
-    import re
-
-    data = request.get_json(silent=True) or request.form
-    name = re.sub(r"(?is)<.*?>", "", str(data.get('name') or '')).replace("\x00", "").strip()
-    email = re.sub(r"(?is)<.*?>", "", str(data.get('email') or '')).replace("\x00", "").strip().lower()
-    newsletter = bool(data.get('newsletter'))
-
-    if not name or not email:
-        return jsonify({'success': False, 'error': 'Name and email are required.'}), 400
-
-    launch_link = os.environ.get('LAUNCH_LINK') or url_for('auth.register')
-
-    existing = Subscriber.query.filter_by(email=email).first()
-    if existing:
-        # A returning waitlist member may explicitly opt into the newsletter now,
-        # even if their original signup left the newsletter preference disabled.
-        # Preserve an existing preference when the checkbox is not selected.
-        if newsletter and not existing.newsletter:
-            existing.newsletter = True
-            existing.updated_at = datetime.now(timezone.utc)
-            opt_out = EmailOptOut.query.filter_by(email=email).first()
-            if opt_out:
-                # A fresh, affirmative signup is a new consent signal.
-                db.session.delete(opt_out)
-            db.session.commit()
-            send_launch_confirmation(email, name)
-        return jsonify({'success': True, 'link': launch_link, 'already': True})
-
-    subscriber = Subscriber(name=name, email=email, newsletter=newsletter)
-    db.session.add(subscriber)
-    try:
-        db.session.commit()
-    except IntegrityError:
-        db.session.rollback()
-        return jsonify({'success': True, 'link': launch_link, 'already': True})
-
-    send_launch_confirmation(email, name)
-    return jsonify({'success': True, 'link': launch_link})
-
-
-@main.route('/launch/count')
-def launch_count():
-    if not current_app.config.get('LAUNCH_ACTIVE', True):
-        abort(404)
-    from models import Subscriber
-    return jsonify({'count': Subscriber.query.count()})
-
-
-@main.route('/launch/admin')
-@admin_required
-def launch_admin():
-    return render_template('main/launch_admin.html')
-
-
-@main.route('/launch/admin/data')
-@admin_required
-def launch_admin_data():
-    from models import Subscriber
-    subscribers = Subscriber.query.order_by(Subscriber.created_at.asc()).all()
-    return jsonify([
-        {
-            'name': s.name,
-            'email': s.email,
-            'newsletter': s.newsletter,
-            'date': s.created_at.isoformat() if s.created_at else None,
-        }
-        for s in subscribers
-    ])
-
-
-@main.route('/launch/admin/export')
-@admin_required
-def launch_admin_export():
-    import csv
-    import io
-    from models import Subscriber
-    from flask import Response
-
-    subscribers = Subscriber.query.order_by(Subscriber.created_at.asc()).all()
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(['name', 'email', 'newsletter', 'date'])
-    for s in subscribers:
-        writer.writerow([
-            s.name,
-            s.email,
-            'yes' if s.newsletter else 'no',
-            s.created_at.isoformat() if s.created_at else '',
-        ])
-    return Response(
-        output.getvalue(),
-        mimetype='text/csv',
-        headers={'Content-Disposition': 'attachment; filename=subscribers.csv'},
-    )
-
-
-@main.route('/launch/admin/newsletter', methods=['POST'])
-@admin_required
-def launch_admin_newsletter():
-    from models import Subscriber, NewsletterIssue
-    from services.email import send_newsletter
-
-    data = request.get_json(silent=True) or request.form
-    subject = (data.get('subject') or '').strip()
-    body = (data.get('body') or '').strip()
-
-    if not body:
-        return jsonify({'sent': 0, 'error': 'Newsletter body is required.'}), 400
-
-    recipients = [
-        (s.email, s.name)
-        for s in Subscriber.query.filter_by(newsletter=True).all()
-        if s.email
-    ]
-    if not recipients:
-        return jsonify({'sent': 0, 'message': 'No newsletter subscribers to send to.'})
-
-    attempted_at = datetime.now(timezone.utc)
-    result = send_newsletter(recipients, subject, body, return_details=True)
-    sent = int(result.get('sent') or 0)
-    attempted = int(result.get('attempted') or len(recipients))
-    failed = int(result.get('failed') or 0)
-    test_recipient = result.get('test_recipient')
-    completed = sent > 0 and sent == attempted and failed == 0 and not test_recipient
-    if test_recipient:
-        status = 'test'
-    elif completed:
-        status = 'sent'
-    elif sent:
-        status = 'partial'
-    else:
-        status = 'failed'
-
-    issue = NewsletterIssue(
-        subject=subject or '',
-        body=body,
-        status=status,
-        auto_generated=False,
-        recipients_count=sent,
-        attempted_count=attempted,
-        failed_count=failed,
-        send_attempted_at=attempted_at,
-        sent_at=datetime.now(timezone.utc) if completed else None,
-    )
-    db.session.add(issue)
-    db.session.commit()
-    return jsonify({
-        'sent': sent,
-        'failed': failed,
-        'status': status,
-        'sent_at': issue.sent_at.isoformat() if issue.sent_at else None,
-    })
-
-
-# ---------- Weekly auto-generated newsletter ----------
-
-@main.route('/admin/newsletter')
-@admin_required
-def admin_newsletter():
-    from services.newsletter import get_current_draft, audience_size, get_newsletter_batches
-    from models import NewsletterIssue
-    from sqlalchemy import case
-
-    active_issue = (
-        NewsletterIssue.query.filter_by(status='sending')
-        .order_by(NewsletterIssue.created_at.asc())
-        .first()
-    )
-    draft = active_issue or get_current_draft()
-    delivery_timestamp = case(
-        (NewsletterIssue.sent_at.is_(None), NewsletterIssue.send_attempted_at),
-        (NewsletterIssue.send_attempted_at.is_(None), NewsletterIssue.sent_at),
-        (NewsletterIssue.sent_at >= NewsletterIssue.send_attempted_at, NewsletterIssue.sent_at),
-        else_=NewsletterIssue.send_attempted_at,
-    )
-    last_sent_row = (
-        db.session.query(NewsletterIssue, delivery_timestamp.label("delivery_timestamp"))
-        .filter_by(status='sent')
-        .filter(delivery_timestamp.isnot(None))
-        .order_by(delivery_timestamp.desc(), NewsletterIssue.id.desc())
-        .first()
-    )
-    last_sent = last_sent_row[0] if last_sent_row else None
-    last_delivery_at = last_sent_row[1] if last_sent_row else None
-    batches, total_audience = get_newsletter_batches(batch_size=80)
-    delivery_summary = {
-        "status": draft.status if draft else "idle",
-        "sent": int(draft.recipients_count or 0) if draft else 0,
-        "attempted": int(draft.attempted_count or 0) if draft else 0,
-        "failed": int(draft.failed_count or 0) if draft else 0,
-        "pending": 0,
-        "snapshot_total": 0,
-    }
-    if draft and draft.status == "sending":
-        try:
-            delivery_state = json.loads(draft.delivery_failures or "{}")
-            audience_snapshot = delivery_state.get("audience", []) if isinstance(delivery_state, dict) else []
-            if isinstance(audience_snapshot, list):
-                delivery_summary["snapshot_total"] = len(audience_snapshot)
-                delivery_summary["pending"] = sum(
-                    1 for item in audience_snapshot
-                    if isinstance(item, dict) and item.get("status") == "pending"
-                )
-        except (TypeError, ValueError):
-            current_app.logger.warning("Could not decode delivery snapshot for newsletter issue %s", draft.id)
-    research_sources = []
-    if draft and draft.research_sources_json:
-        try:
-            research_sources = json.loads(draft.research_sources_json)
-            if not isinstance(research_sources, list):
-                research_sources = []
-        except (TypeError, ValueError):
-            research_sources = []
-    recent_issues = NewsletterIssue.query.order_by(
-        NewsletterIssue.created_at.desc()
-    ).limit(8).all()
-    return render_template(
-        'main/newsletter_admin.html',
-        draft=draft,
-        last_sent=last_sent,
-        last_delivery_at=last_delivery_at,
-        audience=total_audience,
-        batches=batches,
-        delivery_summary=delivery_summary,
-        research_sources=research_sources,
-        recent_issues=recent_issues,
-        admin_local_datetime=_admin_local_datetime,
-    )
-
-
-@main.route('/admin/newsletter/generate', methods=['POST'])
-@admin_required
-def admin_newsletter_generate():
-    from services.newsletter import run_weekly_generation, get_current_draft
-    if get_current_draft() is not None:
-        return jsonify({'ok': False, 'error': 'An unsent edition already exists. Review, edit, approve, or resolve it before generating another.'}), 409
-    try:
-        issue = run_weekly_generation()
-    except Exception as e:
-        current_app.logger.exception("Newsletter generation failed")
-        return jsonify({'ok': False, 'error': str(e)}), 500
-    return jsonify({'ok': True, 'id': issue.id, 'subject': issue.subject, 'body': issue.body})
-
-
-@main.route('/admin/newsletter/save', methods=['POST'])
-@admin_required
-def admin_newsletter_save():
-    from services.newsletter import get_current_draft, create_draft, save_draft
-
-    data = request.get_json(silent=True) or request.form
-    subject = (data.get('subject') or '').strip()
-    body = (data.get('body') or '').strip()
-
-    draft = get_current_draft()
-    if draft is None:
-        draft = create_draft(subject, body, auto_generated=False)
-    else:
-        save_draft(draft, subject, body)
-    return jsonify({'ok': True, 'id': draft.id, 'status': draft.status})
-
-
-def _contains_stale_newsletter_metrics(body):
-    """Detect legacy zero-count community claims before an issue can be approved."""
-    return bool(re.search(
-        r'currently\s+at\s+0\s+creators?\b|0\s+creators?\s+and\s+0\s+generations?\b',
-        body or '',
-        re.IGNORECASE,
-    ))
-
-
-@main.route('/admin/newsletter/approve', methods=['POST'])
-@admin_required
-def admin_newsletter_approve():
-    from services.newsletter import get_current_draft, create_draft, approve_draft
-
-    data = request.get_json(silent=True) or request.form
-    subject = (data.get('subject') or '').strip()
-    body = (data.get('body') or '').strip()
-
-    draft = get_current_draft()
-    final_body = body or (draft.body if draft else '')
-    if not final_body.strip():
-        return jsonify({'ok': False, 'error': 'Nothing to approve — the draft is empty.'}), 400
-
-    # Old drafts may contain placeholder community figures generated before
-    # newsletter metrics were removed from the editorial brief. Never approve
-    # a visibly stale zero-count announcement for delivery.
-    if _contains_stale_newsletter_metrics(final_body):
-        return jsonify({
-            'ok': False,
-            'error': 'This draft contains outdated zero-count community metrics. Remove that Afrigen Update section, save the edits, then approve again.'
-        }), 400
-
-    if draft is None:
-        draft = create_draft(subject, final_body, auto_generated=False)
-    approve_draft(draft, subject=subject or draft.subject, body=final_body)
-    return jsonify({'ok': True, 'id': draft.id, 'status': draft.status})
-
-
-@main.route('/admin/newsletter/send', methods=['POST'])
-@admin_required
-def admin_newsletter_send():
-    """Retired direct-send endpoint; all delivery must follow explicit approval and cohort scheduling."""
-    return jsonify({
-        'ok': False,
-        'error': 'Direct newsletter sending is disabled. Approve the edition in the Newsletter Editorial Desk; scheduled delivery will handle the 80-recipient cohorts.'
-    }), 409
-
-
-@main.route('/unsubscribe/<token>')
-def unsubscribe(token):
-    from services.email import verify_unsub_token
-    from models import EmailOptOut
-
-    email = verify_unsub_token(token)
-    if not email:
-        return render_template('main/unsubscribe.html', ok=False, email=None), 400
-
-    email = email.lower()
-    if not EmailOptOut.query.filter_by(email=email).first():
-        db.session.add(EmailOptOut(email=email))
-        try:
-            if email_changed:
-                from models import Subscriber
-                from datetime import datetime, timezone
-                old_subscriber = Subscriber.query.filter_by(email=old_email).first()
-                new_subscriber = Subscriber.query.filter_by(email=new_email.lower()).first()
-                if new_subscriber:
-                    new_subscriber.name = new_username
-                    new_subscriber.newsletter = bool(current_user.marketing_emails)
-                    new_subscriber.updated_at = datetime.now(timezone.utc)
-                if old_subscriber and old_subscriber.id != getattr(new_subscriber, 'id', None):
-                    if new_subscriber:
-                        old_subscriber.newsletter = False
-                        old_subscriber.updated_at = datetime.now(timezone.utc)
-                    else:
-                        old_subscriber.email = new_email.lower()
-                        old_subscriber.name = new_username
-                        old_subscriber.newsletter = bool(current_user.marketing_emails)
-                        old_subscriber.updated_at = datetime.now(timezone.utc)
-                elif not new_subscriber and current_user.marketing_emails:
-                    db.session.add(Subscriber(
-                        name=new_username,
-                        email=new_email.lower(),
-                        newsletter=True,
-                    ))
-            else:
-                from services.newsletter import upsert_subscriber_from_user
-                if current_user.marketing_emails:
-                    upsert_subscriber_from_user(current_user)
-            db.session.commit()
-        except IntegrityError:
-            db.session.rollback()
-    return render_template('main/unsubscribe.html', ok=True, email=email)
-
-
 def _cron_authorized():
     secret = current_app.config.get('CRON_SECRET')
     return bool(secret) and request.args.get('key') == secret
@@ -3213,26 +2732,6 @@ def _trigger_distribution_async(blog_url: str):
 
 
 # ---------- Cron endpoints (key-protected) ----------
-
-
-@main.route('/cron/newsletter/generate', methods=['POST', 'GET'])
-@csrf.exempt
-def cron_newsletter_generate():
-    if not _cron_authorized():
-        abort(403)
-    from services.newsletter import run_weekly_generation
-    issue = run_weekly_generation()
-    return jsonify({'ok': True, 'issue_id': issue.id})
-
-
-@main.route('/cron/newsletter/weekly', methods=['POST', 'GET'])
-@csrf.exempt
-def cron_newsletter_weekly():
-    if not _cron_authorized():
-        abort(403)
-    from services.newsletter import run_weekly_send
-    sent = run_weekly_send()
-    return jsonify({'ok': True, 'sent': sent})
 
 
 @main.route('/f3dd6d35491e4a168ba565d6e14ccffc.txt')
@@ -3523,7 +3022,8 @@ def admin_paystack_webhooks():
     return render_template('main/admin_paystack_webhooks.html', webhook_logs=webhook_logs)
 
 
-# ---------- Unified AI Marketing Campaign Centre ----------
+
+# ---------- Social Media Campaign Centre ----------
 
 _MARKETING_CAMPAIGN_PREFIX = "__AFRIGEN_MARKETING_CAMPAIGN_V1__\\n"
 _MARKETING_PLATFORMS = ("telegram", "facebook", "instagram", "linkedin", "devto")
@@ -3533,13 +3033,13 @@ def _marketing_campaign_payload(campaign):
     raw = campaign.html_body or ""
     if raw.startswith(_MARKETING_CAMPAIGN_PREFIX):
         try:
-            return json.loads(raw[len(_MARKETING_CAMPAIGN_PREFIX):])
+            payload = json.loads(raw[len(_MARKETING_CAMPAIGN_PREFIX):])
+            if isinstance(payload, dict):
+                return payload
         except (TypeError, ValueError):
-            logger.exception("Could not decode marketing campaign %s", campaign.id)
+            logger.exception("Could not decode social campaign %s", campaign.id)
     return {
         "brief": campaign.subject,
-        "email_subject": campaign.subject,
-        "email_html": raw,
         "copies": {},
         "platforms": [],
         "flyer_url": None,
@@ -3551,7 +3051,6 @@ def _marketing_campaign_payload(campaign):
 @limiter.exempt
 def admin_marketing_campaigns():
     from models import NewsletterCampaign, SocialPost
-    from services.newsletter import collect_recipients
 
     generated = None
     if request.method == 'POST':
@@ -3559,50 +3058,24 @@ def admin_marketing_campaigns():
         platforms = [p for p in request.form.getlist('platforms') if p in _MARKETING_PLATFORMS]
         if not brief:
             flash('Describe the promotion or announcement first.', 'danger')
+        elif not platforms:
+            flash('Choose at least one social channel.', 'danger')
         else:
             try:
                 from services.promo_campaign import generate_promo_post, generate_promo_flyer
-                from services.provider_manager import provider_manager
-
                 copies = {
                     platform: generate_promo_post(brief, platform)
                     for platform in platforms
                 }
-                email_prompt = (
-                    "Create a conversion-focused promotional email for Afrigen AI. "
-                    "Return ONLY valid JSON with keys subject and html. The html must be "
-                    "email-safe table-based HTML, inline styles, responsive, and include a "
-                    "clear CTA to https://afrigen.com.ng. Do not invent features, prices, "
-                    "discounts, deadlines, or guarantees. Use only details in the campaign brief. "
-                    "Include a concise unsubscribe footer placeholder; the delivery system adds "
-                    "the real unsubscribe link.\n\nCAMPAIGN BRIEF:\n" + brief
-                )
-                response = provider_manager.generate_text(
-                    "Default",
-                    [
-                        {"role": "system", "content": "You are Afrigen's senior lifecycle marketing writer. Be accurate, persuasive, and concise."},
-                        {"role": "user", "content": email_prompt},
-                    ],
-                    max_tokens=1800,
-                    response_format={"type": "json_object"},
-                )
-                email_data = json.loads(response.strip().removeprefix("```json").removesuffix("```").strip())
-                email_subject = str(email_data.get("subject") or "An update from Afrigen")[:300]
-                email_html = str(email_data.get("html") or "")
-                if not email_html:
-                    raise ValueError("The email generator returned an empty email.")
-                flyer_url = generate_promo_flyer(brief)
                 generated = {
                     "brief": brief,
-                    "email_subject": email_subject,
-                    "email_html": email_html,
                     "copies": copies,
                     "platforms": platforms,
-                    "flyer_url": flyer_url,
+                    "flyer_url": generate_promo_flyer(brief),
                 }
-                flash('Campaign assets generated. Review and edit each channel before saving.', 'success')
+                flash('Social campaign assets generated. Review each channel before saving.', 'success')
             except Exception as exc:
-                logger.exception("Unified marketing campaign generation failed")
+                logger.exception("Social campaign generation failed")
                 flash(f'Could not generate the campaign: {exc}', 'danger')
 
     campaigns = NewsletterCampaign.query.order_by(NewsletterCampaign.created_at.desc()).limit(50).all()
@@ -3610,19 +3083,18 @@ def admin_marketing_campaigns():
         SocialPost.scheduled_at.desc().nullslast(), SocialPost.created_at.desc()
     ).limit(20).all()
     campaign_rows = []
-    for c in campaigns:
-        payload = _marketing_campaign_payload(c)
+    for campaign in campaigns:
+        payload = _marketing_campaign_payload(campaign)
         try:
-            social_results = json.loads(c.social_results or "{}")
+            social_results = json.loads(campaign.social_results or "{}")
         except (TypeError, ValueError):
             social_results = {}
-        campaign_rows.append({"campaign": c, "payload": payload, "social_results": social_results})
+        campaign_rows.append({"campaign": campaign, "payload": payload, "social_results": social_results})
     return render_template(
         'admin/marketing_campaigns.html',
         generated=generated,
         campaign_rows=campaign_rows,
         automated_posts=automated_posts,
-        audience_count=len(collect_recipients()),
     )
 
 
@@ -3631,34 +3103,35 @@ def admin_marketing_campaigns():
 @limiter.exempt
 def admin_marketing_campaign_save():
     from models import NewsletterCampaign
+
     brief = request.form.get('campaign_brief', '').strip()
-    subject = request.form.get('email_subject', '').strip()
-    email_html = request.form.get('email_html', '').strip()
     platforms = [p for p in request.form.getlist('platforms') if p in _MARKETING_PLATFORMS]
-    if not brief or not subject or not email_html:
-        flash('Campaign brief, email subject, and email body are required.', 'danger')
+    if not brief or not platforms:
+        flash('Campaign brief and at least one social channel are required.', 'danger')
         return redirect(url_for('main.admin_marketing_campaigns'))
-    copies = {}
-    for platform in platforms:
-        copies[platform] = request.form.get('copy_' + platform, '').strip()
+
+    copies = {
+        platform: request.form.get('copy_' + platform, '').strip()
+        for platform in platforms
+    }
     payload = {
         "brief": brief,
-        "email_subject": subject,
-        "email_html": email_html,
         "copies": copies,
         "platforms": platforms,
         "flyer_url": request.form.get('flyer_url', '').strip() or None,
         "social_published": False,
     }
     campaign = NewsletterCampaign(
-        subject=subject,
+        subject=brief[:300],
         html_body=_MARKETING_CAMPAIGN_PREFIX + json.dumps(payload, ensure_ascii=False),
         social_results=json.dumps({}, ensure_ascii=False),
         status='draft',
+        total_audience=0,
+        batch_offset=0,
     )
     db.session.add(campaign)
     db.session.commit()
-    flash('Campaign saved as a draft. Nothing has been sent or published.', 'success')
+    flash('Social campaign saved as a draft. Nothing has been published yet.', 'success')
     return redirect(url_for('main.admin_marketing_campaigns'))
 
 
@@ -3667,58 +3140,77 @@ def admin_marketing_campaign_save():
 @limiter.exempt
 def admin_marketing_campaign_launch(id):
     from models import NewsletterCampaign
-    from services.newsletter import collect_recipients
+
     campaign = NewsletterCampaign.query.get_or_404(id)
     payload = _marketing_campaign_payload(campaign)
     if campaign.status != 'draft':
         flash('Only draft campaigns can be launched.', 'warning')
         return redirect(url_for('main.admin_marketing_campaigns'))
-    campaign.subject = payload.get('email_subject') or campaign.subject
-    campaign.html_body = payload.get('email_html') or ''
-    campaign.social_results = json.dumps({
-        platform: {"status": "pending", "ok": None, "message": "Awaiting publisher response."}
-        for platform in (payload.get("platforms") or [])
-    }, ensure_ascii=False)
-    campaign.total_audience = len(collect_recipients())
+
+    platforms = [p for p in (payload.get("platforms") or []) if p in _MARKETING_PLATFORMS]
+    campaign.subject = (payload.get('brief') or campaign.subject or '')[:300]
+    campaign.total_audience = len(platforms)
     campaign.batch_offset = 0
     campaign.status = 'sending'
     campaign.started_at = datetime.now(timezone.utc)
+    campaign.social_results = json.dumps({
+        platform: {"status": "pending", "ok": None, "message": "Awaiting publisher response."}
+        for platform in platforms
+    }, ensure_ascii=False)
     db.session.commit()
 
-    platforms = payload.get('platforms') or []
-    if platforms:
-        try:
-            from services.promo_campaign import publish_prepared_campaign
-            social = publish_prepared_campaign(
-                payload.get('brief', ''), payload.get('copies', {}),
-                platforms, payload.get('flyer_url')
-            )
-            platform_results = social.get("platforms", {})
-            campaign.social_results = json.dumps(platform_results, ensure_ascii=False, default=str)
-            failed = [
-                name for name, result in platform_results.items()
-                if not isinstance(result, dict) or result.get("ok") is not True
-            ]
-            logger.info("Marketing campaign %s social delivery: %s", id, platform_results)
+    if not platforms:
+        campaign.status = 'complete'
+        db.session.commit()
+        flash('Social campaign completed: no channels were selected.', 'info')
+        return redirect(url_for('main.admin_marketing_campaigns'))
+
+    try:
+        from services.promo_campaign import publish_prepared_campaign
+        social = publish_prepared_campaign(
+            payload.get('brief', ''), payload.get('copies', {}),
+            platforms, payload.get('flyer_url')
+        )
+        platform_results = social.get("platforms", {})
+        campaign.social_results = json.dumps(platform_results, ensure_ascii=False, default=str)
+        campaign.batch_offset = len(platforms)
+        failed = [
+            name for name, result in platform_results.items()
+            if not isinstance(result, dict) or result.get("ok") is not True
+        ]
+        campaign.status = 'failed' if failed else 'complete'
+        db.session.commit()
+        if failed:
+            flash("Some social channels need attention: " + ", ".join(failed) + ".", "warning")
+        else:
+            flash('Social campaign published successfully.', 'success')
+    except Exception:
+        db.session.rollback()
+        logger.exception("Social distribution failed for campaign %s", id)
+        campaign = NewsletterCampaign.query.get(id)
+        if campaign:
+            campaign.status = 'failed'
+            campaign.social_results = json.dumps({
+                platform: {"ok": False, "status": "failed", "error": "Publisher failed before returning a result."}
+                for platform in platforms
+            })
             db.session.commit()
-            if failed:
-                flash(
-                    "Email campaign queued. Social channels needing attention: "
-                    + ", ".join(failed) + ". Review their delivery status below.",
-                    "warning",
-                )
-        except Exception:
-            db.session.rollback()
-            logger.exception("Social distribution failed for marketing campaign %s", id)
-            campaign = NewsletterCampaign.query.get(id)
-            if campaign:
-                campaign.social_results = json.dumps({
-                    platform: {"ok": False, "status": "failed", "error": "Publisher failed before returning a result."}
-                    for platform in (payload.get("platforms") or [])
-                })
-                db.session.commit()
-            flash('Email campaign queued, but social publishing failed. Review the delivery status below.', 'warning')
-    flash(f'Campaign launched. Email delivery will process in batches for {campaign.total_audience} opted-in recipients.', 'success')
+        flash('Social publishing failed. Review the campaign delivery status below.', 'warning')
+    return redirect(url_for('main.admin_marketing_campaigns'))
+
+
+@main.route('/admin/marketing/<int:id>/delete', methods=['POST'])
+@admin_required
+def admin_marketing_campaign_delete(id):
+    from models import NewsletterCampaign
+
+    campaign = NewsletterCampaign.query.get_or_404(id)
+    if campaign.status != 'draft':
+        flash('Only draft campaigns can be deleted.', 'danger')
+        return redirect(url_for('main.admin_marketing_campaigns'))
+    db.session.delete(campaign)
+    db.session.commit()
+    flash('Social campaign draft deleted.', 'success')
     return redirect(url_for('main.admin_marketing_campaigns'))
 
 
@@ -4346,42 +3838,6 @@ def admin_youtube_automation_run():
         flash(f"Failed to execute YouTube automation: {exc}", 'danger')
 
     return redirect(url_for('main.admin_youtube_automation'))
-
-
-@main.route('/admin/newsletter/campaigns')
-@admin_required
-def admin_newsletter_campaigns():
-    # Legacy bookmark retained; newsletter operations now live in one studio.
-    return redirect(url_for('main.admin_newsletter'))
-
-
-@main.route('/admin/newsletter/campaigns/<int:id>/pause', methods=['POST'])
-@admin_required
-def admin_newsletter_campaign_pause(id):
-    from models import NewsletterCampaign
-    campaign = NewsletterCampaign.query.get_or_404(id)
-    if campaign.status == 'sending':
-        campaign.status = 'paused'
-        flash('Campaign paused.', 'info')
-    elif campaign.status == 'paused':
-        campaign.status = 'sending'
-        flash('Campaign resumed.', 'success')
-    db.session.commit()
-    return redirect(url_for('main.admin_marketing_campaigns'))
-
-
-@main.route('/admin/newsletter/campaigns/<int:id>/delete', methods=['POST'])
-@admin_required
-def admin_newsletter_campaign_delete(id):
-    from models import NewsletterCampaign
-    campaign = NewsletterCampaign.query.get_or_404(id)
-    if campaign.status != 'draft':
-        flash('Only draft campaigns can be deleted.', 'danger')
-        return redirect(url_for('main.admin_marketing_campaigns'))
-    db.session.delete(campaign)
-    db.session.commit()
-    flash('Campaign deleted.', 'success')
-    return redirect(url_for('main.admin_marketing_campaigns'))
 
 
 # ---------- Notifications API ----------
@@ -5415,7 +4871,6 @@ def publish_generated_content():
 @login_required
 def settings():
     from models import ServiceCredential, db
-    from services.newsletter import sync_user_email_preferences
     from utils.encryption import encrypt_token
     from werkzeug.security import generate_password_hash
     from routes.auth import verify_user_password
@@ -5444,7 +4899,9 @@ def settings():
             return redirect(url_for('main.settings'))
 
         if section == 'notifications':
-            sync_user_email_preferences(current_user, request.form)
+            current_user.email_notifications = bool(request.form.get('email_notifications') in ('on', 'true', '1', True))
+            current_user.marketing_emails = bool(request.form.get('marketing_emails') in ('on', 'true', '1', True))
+            current_user.product_updates = bool(request.form.get('product_updates') in ('on', 'true', '1', True))
             db.session.commit()
             flash('Notification preferences saved.', 'success')
             return redirect(url_for('main.settings'))
