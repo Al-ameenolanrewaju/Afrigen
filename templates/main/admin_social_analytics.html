@@ -19,7 +19,7 @@
       <div>
         <div class="text-uppercase small fw-bold mb-2" style="color:#f5a623;letter-spacing:.12em">Afrigen Admin / Performance</div>
         <h1 class="h2 fw-bold mb-2">Social Media Analytics</h1>
-        <p class="analytics-muted mb-0">Track published content across YouTube, Facebook Pages and TikTok in one place.</p>
+        <p class="analytics-muted mb-0">Track published content across YouTube and TikTok in one place.</p>
       </div>
       <div class="text-end">
         <span class="status-pill"><i class="fa-solid fa-database me-1"></i> Stored platform metrics</span>
@@ -51,7 +51,7 @@
     <div class="col-12 col-lg-4"><div class="analytics-card">
       <div class="platform-card mb-3">
         <div class="fw-bold text-capitalize">
-          {% if key == 'youtube' %}<i class="fa-brands fa-youtube me-2" style="color:#ff5555"></i>{% elif key == 'facebook' %}<i class="fa-brands fa-facebook me-2" style="color:#60a5fa"></i>{% else %}<i class="fa-brands fa-tiktok me-2"></i>{% endif %}
+          {% if key == 'youtube' %}<i class="fa-brands fa-youtube me-2" style="color:#ff5555"></i>{% else %}<i class="fa-brands fa-tiktok me-2"></i>{% endif %}
           {{ key }}
         </div>
         {% if account and account.status == 'connected' %}<span class="status-pill text-success">Connected</span>{% else %}<span class="status-pill analytics-muted">Not connected</span>{% endif %}
@@ -97,10 +97,10 @@
 
   <div class="analytics-card">
     <h2 class="h6 fw-bold mb-2">Metric availability and permissions</h2>
-    <p class="small analytics-muted mb-3">A connected account does not automatically mean every analytics metric is available. Afrigen displays values only after a successful provider API response; unavailable values remain blank rather than being estimated.</p>
+    <p class="small analytics-muted mb-3">Facebook performance metrics are currently disabled. Facebook publishing is unaffected. Afrigen displays values only after a successful provider API response; unavailable values remain blank rather than being estimated.</p>
     <div class="row g-3">
       <div class="col-md-4"><div class="small fw-semibold">YouTube</div><div class="small analytics-muted">Requires YouTube read/analytics API access for video views, likes, comments and shares where exposed.</div></div>
-      <div class="col-md-4"><div class="small fw-semibold">Facebook Page</div><div class="small analytics-muted">Requires Page insights and engagement permissions. Available metrics depend on the Page and Graph API permissions.</div></div>
+      
       <div class="col-md-4"><div class="small fw-semibold">TikTok</div><div class="small analytics-muted">Requires approved video-list and user/video analytics scopes. Posting permission alone does not grant performance metrics.</div></div>
     </div>
   </div>
