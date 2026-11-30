@@ -460,16 +460,6 @@ def send_weekly_newsletter():
             print(f"Weekly newsletter send failed: {e}")
 
 
-@scheduler.task('cron', id='generate_daily_blog_draft', hour=7)
-def generate_daily_blog_draft():
-    with app.app_context():
-        try:
-            from services.blog import run_daily_draft_generation
-            run_daily_draft_generation()
-        except Exception as e:
-            print(f"Daily blog draft generation failed: {e}")
-
-
 @scheduler.task('cron', id='generate_daily_content', hour=10)
 def generate_daily_content():
     with app.app_context():
