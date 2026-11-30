@@ -85,3 +85,16 @@ def test_tiktok_sync_is_not_misrepresented_as_public_analytics():
 
     assert result["ok"] is False
     assert "video.list" in result["error"]
+
+
+@pytest.mark.parametrize(
+    "payload, expected",
+    [
+        ({"impressions": 100, "reactions": 10, "comments": 5, "shares": 5}, 20.0),
+        ({"impressions": 100, "reactions": 10, "comments": 5, "shares": None}, None),
+        ({"impressions": 0, "reactions": 10, "comments": 5, "shares": 5}, None),
+        ({"impressions": None, "reactions": 10, "comments": 5, "shares": 5}, None),
+    ],
+)
+def test_engagement_rate_requires_complete_verified_metrics(payload, expected):
+    assert metrics._engagement_rate(payload) == expected
