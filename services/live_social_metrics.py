@@ -112,6 +112,14 @@ def sync_one_post(post):
         row = SocialAnalytics.query.filter_by(post_id=post.id).first()
         if row is None:
             row = SocialAnalytics(user_id=post.user_id, post_id=post.id, platform=platform, remote_post_id=post.remote_post_id)
+            # Explicit NULLs prevent SQLAlchemy column defaults from implying zero
+            # for metrics the provider does not expose.
+            row.impressions = None
+            row.reactions = None
+            row.comments = None
+            row.shares = None
+            row.clicks = None
+            row.engagement_rate = None
             db.session.add(row)
         row.platform = platform
         row.remote_post_id = post.remote_post_id
@@ -126,6 +134,8 @@ def sync_one_post(post):
         engagements = reactions + comments + shares
         if impressions and impressions > 0:
             row.engagement_rate = round((engagements / impressions) * 100, 2)
+        else:
+            row.engagement_rate = None
         row.raw_metrics_json = json.dumps(metrics["raw"])
         row.synced_at = datetime.now(timezone.utc)
         account.last_sync = row.synced_at
