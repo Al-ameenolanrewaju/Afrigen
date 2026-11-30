@@ -3739,6 +3739,96 @@ def admin_marketing_campaign_launch(id):
 
 # ---------- Admin Zero-Cost YouTube Automation ----------
 
+@main.route('/admin/analytics', methods=['GET'])
+@admin_required
+def admin_social_analytics():
+    """Admin analytics dashboard. Shows only platform metrics actually stored from API syncs."""
+    from models import ConnectedAccount, SocialPost, SocialAnalytics
+    platforms = ("youtube", "facebook", "tiktok")
+    accounts = {
+        account.provider: account
+        for account in ConnectedAccount.query.filter(
+            ConnectedAccount.user_id == current_user.id,
+            ConnectedAccount.provider.in_(platforms),
+        ).all()
+    }
+    posts = (
+        SocialPost.query.filter(
+            SocialPost.user_id == current_user.id,
+            SocialPost.platform.in_(platforms),
+            SocialPost.status == "published",
+        )
+        .order_by(SocialPost.published_at.desc(), SocialPost.created_at.desc())
+        .limit(100)
+        .all()
+    )
+    analytics_rows = SocialAnalytics.query.filter_by(user_id=current_user.id).all()
+    analytics_by_post = {row.post_id: row for row in analytics_rows}
+    totals = {key: 0 for key in ("impressions", "reactions", "comments", "shares", "clicks")}
+    platform_totals = {
+        key: {"posts": 0, "impressions": 0, "reactions": 0, "comments": 0, "shares": 0, "clicks": 0, "last_synced": None}
+        for key in platforms
+    }
+    leaderboard = []
+    for post in posts:
+        item = analytics_by_post.get(post.id)
+        bucket = platform_totals[post.platform]
+        bucket["posts"] += 1
+        row = {
+            "id": post.id, "title": post.title or post.caption or "Published video",
+            "platform": post.platform, "published_at": post.published_at,
+            "url": post.published_url, "impressions": None, "reactions": None,
+            "comments": None, "shares": None, "clicks": None, "synced_at": None,
+        }
+        if item:
+            for key in ("impressions", "reactions", "comments", "shares", "clicks"):
+                value = getattr(item, key, None)
+                row[key] = value
+                if value is not None:
+                    totals[key] += value
+                    bucket[key] += value
+            row["synced_at"] = item.synced_at
+            if item.synced_at and (bucket["last_synced"] is None or item.synced_at > bucket["last_synced"]):
+                bucket["last_synced"] = item.synced_at
+        leaderboard.append(row)
+    measured_posts = sum(1 for post in posts if post.id in analytics_by_post)
+    latest_sync = max((row.synced_at for row in analytics_rows if row.synced_at), default=None)
+    return render_template(
+        "main/admin_social_analytics.html",
+        accounts=accounts, platforms=platforms, platform_totals=platform_totals,
+        totals=totals, leaderboard=leaderboard, published_count=len(posts),
+        measured_posts=measured_posts, latest_sync=latest_sync,
+    )
+
+
+@main.route('/admin/analytics/sync', methods=['POST'])
+@admin_required
+def admin_social_analytics_sync():
+    """Manually sync a bounded batch of real provider metrics."""
+    from services.live_social_metrics import sync_recent_posts
+
+    try:
+        result = sync_recent_posts(current_user.id, limit=30)
+        if result["synced"]:
+            flash(f"Analytics sync complete: {result['synced']} posts updated.", "success")
+        elif result["checked"]:
+            flash("No posts were updated. Check provider connection and permissions.", "warning")
+        else:
+            flash("There are no published posts with provider IDs to sync.", "info")
+        failures = [item for item in result["results"] if not item["ok"]]
+        if failures:
+            details = "; ".join(
+                f"{item['platform']} post #{item['post_id']}: {item['error']}"
+                for item in failures[:3]
+            )
+            flash(f"Some metrics could not be fetched: {details}", "warning")
+    except Exception:
+        db.session.rollback()
+        logger.exception("Admin social analytics sync failed for user %s", current_user.id)
+        flash("Analytics sync failed unexpectedly. Existing metrics were not intentionally changed.", "danger")
+    return redirect(url_for("main.admin_social_analytics"))
+
+
 @main.route('/admin/youtube-automation', methods=['GET'])
 @admin_required
 def admin_youtube_automation():
