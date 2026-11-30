@@ -944,12 +944,12 @@ def generate_image():
 
         db.session.commit()
 
+        # Keep the result URL short. Prompts and share metadata are read from
+        # the owned Generation row by /result/image; putting them in the query
+        # string can exceed the web server's request-line limit for long prompts.
         return redirect(url_for(
             'main.image_result',
             generation_id=generation.id,
-            refined=refined,
-            original=prompt,
-            share_url=share_url_for(generation.id)
         ))
 
     except Exception as e:
