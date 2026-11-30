@@ -1,6 +1,6 @@
 # Afrigen V2
 
-Afrigen V2 is an AI-powered marketing and campaign generation platform designed to automate the creation of high-quality marketing assets including strategies, blogs, newsletters, social media posts, images, videos, and voiceovers.
+Afrigen V2 is an AI-powered marketing and campaign generation platform designed to automate the creation of high-quality marketing assets including strategies, blogs, social media posts, images, videos, and voiceovers.
 
 ## Features
 
