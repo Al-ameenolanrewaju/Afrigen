@@ -702,15 +702,34 @@ def produce_instructional_videos(
 def run_pending_instructional_video_jobs() -> bool:
     """Claim and execute one queued Script Studio job from the database queue."""
     now = datetime.now(timezone.utc)
-    stale_before = now - timedelta(hours=3)
+    stale_before = now - timedelta(minutes=15)
     job_id = None
     try:
-        UserContent.query.filter(
+        # A stale processing row is not safe to auto-requeue: its external provider
+        # request may still be billable, and older jobs may not have durable assets.
+        # Mark it failed with an explicit safe-retry flag instead of silently
+        # submitting the same paid scenes again on every queue pass.
+        stale_rows = UserContent.query.filter(
             UserContent.source == "script_studio",
             UserContent.status == "processing",
             UserContent.updated_at < stale_before,
-        ).update({"status": "queued", "updated_at": now}, synchronize_session=False)
-        db.session.commit()
+        ).all()
+        for stale_row in stale_rows:
+            try:
+                stale_meta = json.loads(stale_row.content_metadata or "{}")
+            except (TypeError, ValueError):
+                stale_meta = {}
+            stale_meta.update({
+                "stage": "Interrupted — manual recovery required",
+                "error": "Production stopped updating. No automatic provider resubmission was made.",
+                "recovery_required": True,
+                "safe_to_retry": bool(stale_meta.get("scene_assets")),
+            })
+            stale_row.status = "failed"
+            stale_row.content_metadata = json.dumps(stale_meta)
+            stale_row.updated_at = now
+        if stale_rows:
+            db.session.commit()
 
         candidate = (UserContent.query.filter_by(source="script_studio", status="queued")
                      .order_by(UserContent.created_at.asc()).first())
