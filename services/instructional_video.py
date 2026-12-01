@@ -266,6 +266,60 @@ def _font_path() -> Optional[str]:
     return next((path for path in candidates if path and os.path.isfile(path)), None)
 
 
+def _create_scene_text_overlay(
+    output_path: str,
+    header_badge: str,
+    callout_text: str,
+) -> None:
+    """Render text overlays with Pillow so FFmpeg does not need its optional drawtext filter."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    canvas = Image.new("RGBA", (1920, 1080), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(canvas)
+    font_path = _font_path()
+    try:
+        header_font = ImageFont.truetype(font_path, 26) if font_path else ImageFont.load_default()
+        callout_font = ImageFont.truetype(font_path, 38) if font_path else ImageFont.load_default()
+    except Exception:
+        header_font = ImageFont.load_default()
+        callout_font = ImageFont.load_default()
+
+    if header_badge and header_badge.strip():
+        header = "\\n".join(textwrap.wrap(header_badge.strip()[:90], width=54))
+        bbox = draw.multiline_textbbox((0, 0), header, font=header_font, spacing=6, stroke_width=1)
+        width, height = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        x, y, pad = 48, 42, 16
+        draw.rounded_rectangle(
+            (x, y, x + width + pad * 2, y + height + pad * 2),
+            radius=10, fill=(0, 0, 0, 190),
+        )
+        draw.multiline_text(
+            (x + pad - bbox[0], y + pad - bbox[1]), header,
+            font=header_font, fill=(245, 166, 35, 255),
+            spacing=6, stroke_width=1, stroke_fill=(0, 0, 0, 220),
+        )
+
+    if callout_text and callout_text.strip():
+        callout = "\\n".join(textwrap.wrap(callout_text.strip()[:220], width=62)[:3])
+        bbox = draw.multiline_textbbox((0, 0), callout, font=callout_font, spacing=10, align="center", stroke_width=1)
+        width, height = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        pad_x, pad_y = 28, 22
+        x = max(40, (1920 - width - pad_x * 2) // 2)
+        y = 1080 - height - pad_y * 2 - 56
+        draw.rounded_rectangle(
+            (x, y, x + width + pad_x * 2, y + height + pad_y * 2),
+            radius=14, fill=(0, 0, 0, 205),
+        )
+        draw.multiline_text(
+            (x + pad_x - bbox[0], y + pad_y - bbox[1]), callout,
+            font=callout_font, fill=(255, 255, 255, 255),
+            spacing=10, align="center", stroke_width=1,
+            stroke_fill=(0, 0, 0, 230),
+        )
+
+    canvas.save(output_path, format="PNG")
+
+
 def render_broadcast_scene_segment(
     visual_path: str,
     audio_path: Optional[str],
@@ -278,16 +332,9 @@ def render_broadcast_scene_segment(
     temp_dir: str,
     scene_index: int = 1,
 ) -> None:
-    """Render one 1920x1080 @ 30fps scene segment with full-length wrapped callouts and synced audio."""
+    """Render one 1920x1080 @ 30fps scene segment with Pillow overlays and synced audio."""
     duration_seconds = max(3.0, float(duration_seconds))
     total_frames = max(90, int(round(duration_seconds * 30)))
-
-    # Write wrapped callout & optional header text files (no 80-char cutoff!)
-    font_path = _font_path()
-    font_option = (
-        "fontfile='" + font_path.replace("\\", "/").replace(":", "\\:") + "':"
-        if font_path else "font='Sans':"
-    )
     filters = []
 
     if is_video_visual:
@@ -298,69 +345,51 @@ def render_broadcast_scene_segment(
         )
     else:
         cmd_inputs = ["-loop", "1", "-framerate", "30", "-i", visual_path]
-        # Memory-safe Ken Burns slow push-in zoom at 720p -> crisp lanczos 1080p
         filters.append(
             f"scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,"
             f"zoompan=z='min(zoom+0.0004,1.08)':d={total_frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=30,"
             f"scale=1920:1080:flags=lanczos,setsar=1"
         )
 
-    if header_badge and header_badge.strip():
-        hdr_txt = os.path.join(temp_dir, f"hdr_{scene_index}.txt")
-        with open(hdr_txt, "w", encoding="utf-8") as f:
-            f.write(header_badge.strip()[:90])
-        hdr_escaped = hdr_txt.replace("\\", "/").replace(":", "\\:")
-        filters.append(
-            f"drawtext={font_option}textfile='{hdr_escaped}':"
-            "fontcolor=#F5A623:fontsize=24:box=1:boxcolor=black@0.72:boxborderw=14:"
-            "x=48:y=42"
-        )
-
-    if callout_text and callout_text.strip():
-        wrapped = "\n".join(textwrap.wrap(callout_text.strip()[:220], width=62)[:3])
-        call_txt = os.path.join(temp_dir, f"callout_{scene_index}.txt")
-        with open(call_txt, "w", encoding="utf-8") as f:
-            f.write(wrapped)
-        call_escaped = call_txt.replace("\\", "/").replace(":", "\\:")
-        filters.append(
-            f"drawtext={font_option}textfile='{call_escaped}':"
-            "fontcolor=white:fontsize=34:line_spacing=10:"
-            "box=1:boxcolor=black@0.76:boxborderw=22:"
-            "borderw=2:bordercolor=black@0.9:"
-            "x=(w-text_w)/2:y=h-text_h-56"
-        )
+    overlay_path = None
+    if (header_badge and header_badge.strip()) or (callout_text and callout_text.strip()):
+        overlay_path = os.path.join(temp_dir, f"text_overlay_{scene_index}.png")
+        _create_scene_text_overlay(overlay_path, header_badge, callout_text)
+        cmd_inputs.extend(["-loop", "1", "-framerate", "30", "-i", overlay_path])
 
     filters.append("format=yuv420p")
     vf_chain = ",".join(filters)
 
     if audio_path and os.path.exists(audio_path):
         cmd_inputs.extend(["-i", audio_path])
-        audio_args = [
-            "-map", "0:v:0",
-            "-map", "1:a:0",
-            "-af", "apad",
-            "-c:a", "aac",
-            "-b:a", "192k",
-            "-ar", "48000",
-            "-ac", "2",
+        audio_index = 2 if overlay_path else 1
+    else:
+        cmd_inputs.extend(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"])
+        audio_index = 2 if overlay_path else 1
+
+    if overlay_path:
+        video_args = [
+            "-filter_complex",
+            f"[0:v]{vf_chain}[base];[1:v]format=rgba[overlay];"
+            "[base][overlay]overlay=0:0:shortest=1,format=yuv420p[v]",
+            "-map", "[v]",
         ]
     else:
-        # Generate silent stereo 48kHz bed if no voiceover provided for scene
-        cmd_inputs.extend(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"])
-        audio_args = [
-            "-map", "0:v:0",
-            "-map", "1:a:0",
-            "-c:a", "aac",
-            "-b:a", "192k",
-            "-ar", "48000",
-            "-ac", "2",
-        ]
+        video_args = ["-vf", vf_chain, "-map", "0:v:0"]
+
+    audio_args = [
+        "-map", f"{audio_index}:a:0",
+        "-af", "apad",
+        "-c:a", "aac",
+        "-b:a", "192k",
+        "-ar", "48000",
+        "-ac", "2",
+    ]
 
     cmd = [
-        ffmpeg_exe, "-y",
-        *cmd_inputs,
+        ffmpeg_exe, "-y", *cmd_inputs,
         "-t", f"{duration_seconds:.2f}",
-        "-vf", vf_chain,
+        *video_args,
         "-c:v", "libx264",
         "-profile:v", "high",
         "-level:v", "4.1",
@@ -373,8 +402,7 @@ def render_broadcast_scene_segment(
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=360)
     if proc.returncode != 0 or not os.path.exists(output_segment_path):
-        raise RuntimeError(f"Scene {scene_index} FFmpeg render failed: {(proc.stderr or '')[-500:]}")
-
+        raise RuntimeError(f"Scene {scene_index} FFmpeg render failed: {(proc.stderr or '')[-700:]}")
 
 def master_broadcast_mp4(segment_paths: List[str], output_mp4: str, ffmpeg_exe: str, temp_dir: str) -> None:
     """Concatenate scenes and apply final H.264 High@4.1 +faststart and -14 LUFS audio normalization."""
