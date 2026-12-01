@@ -26,9 +26,8 @@ import shutil
 import subprocess
 import tempfile
 import textwrap
-import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Dict, List, Optional, Tuple
 
 import requests
@@ -250,9 +249,21 @@ def _generate_16_9_scene_video(prompt: str, master_context: str = "", duration: 
 # 4. Broadcast 1080p30 High@4.1 +faststart -14 LUFS FFmpeg Mastering
 # ---------------------------------------------------------------------------
 
-def _font_path() -> str:
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(repo_root, "static", "fonts", "DejaVuSans-Bold.ttf")
+def _font_path() -> Optional[str]:
+    """Find a font shipped with Pillow or the host OS; never assume a repo asset exists."""
+    try:
+        import PIL
+        pil_root = os.path.dirname(os.path.abspath(PIL.__file__))
+    except Exception:
+        pil_root = ""
+    candidates = [
+        os.path.join(pil_root, "fonts", "DejaVuSans-Bold.ttf"),
+        os.path.join(pil_root, "fonts", "DejaVuSans.ttf"),
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
+    ]
+    return next((path for path in candidates if path and os.path.isfile(path)), None)
 
 
 def render_broadcast_scene_segment(
@@ -272,7 +283,11 @@ def render_broadcast_scene_segment(
     total_frames = max(90, int(round(duration_seconds * 30)))
 
     # Write wrapped callout & optional header text files (no 80-char cutoff!)
-    font_escaped = _font_path().replace("\\", "/").replace(":", "\\:")
+    font_path = _font_path()
+    font_option = (
+        "fontfile='" + font_path.replace("\\", "/").replace(":", "\\:") + "':"
+        if font_path else "font='Sans':"
+    )
     filters = []
 
     if is_video_visual:
@@ -296,7 +311,7 @@ def render_broadcast_scene_segment(
             f.write(header_badge.strip()[:90])
         hdr_escaped = hdr_txt.replace("\\", "/").replace(":", "\\:")
         filters.append(
-            f"drawtext=fontfile='{font_escaped}':textfile='{hdr_escaped}':"
+            f"drawtext={font_option}textfile='{hdr_escaped}':"
             "fontcolor=#F5A623:fontsize=24:box=1:boxcolor=black@0.72:boxborderw=14:"
             "x=48:y=42"
         )
@@ -308,7 +323,7 @@ def render_broadcast_scene_segment(
             f.write(wrapped)
         call_escaped = call_txt.replace("\\", "/").replace(":", "\\:")
         filters.append(
-            f"drawtext=fontfile='{font_escaped}':textfile='{call_escaped}':"
+            f"drawtext={font_option}textfile='{call_escaped}':"
             "fontcolor=white:fontsize=34:line_spacing=10:"
             "box=1:boxcolor=black@0.76:boxborderw=22:"
             "borderw=2:bordercolor=black@0.9:"
@@ -400,7 +415,26 @@ def master_broadcast_mp4(segment_paths: List[str], output_mp4: str, ffmpeg_exe: 
 # ---------------------------------------------------------------------------
 
 def _save_output_asset(local_mp4: str, filename: str) -> str:
-    """Upload finished MP4 to CDN if available, otherwise save into static uploads."""
+    """Persist a finished MP4 to Supabase Storage, with provider/local fallbacks."""
+    supabase_url = (os.environ.get("SUPABASE_URL") or "").rstrip("/")
+    service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or ""
+    bucket = (os.environ.get("SUPABASE_STORAGE_BUCKET") or "").strip()
+    if supabase_url and service_key and bucket:
+        try:
+            object_path = "instructional-videos/" + filename
+            endpoint = f"{supabase_url}/storage/v1/object/{bucket}/{object_path}"
+            with open(local_mp4, "rb") as media_file:
+                response = requests.post(
+                    endpoint, data=media_file,
+                    headers={"apikey": service_key, "Authorization": f"Bearer {service_key}",
+                             "Content-Type": "video/mp4", "x-upsert": "true"},
+                    timeout=(30, 900),
+                )
+            response.raise_for_status()
+            return f"{supabase_url}/storage/v1/object/public/{bucket}/{object_path}"
+        except Exception as exc:
+            logger.exception("Supabase Storage upload failed for instructional video: %s", exc)
+
     try:
         if os.environ.get("FAL_KEY"):
             import fal_client
@@ -408,7 +442,7 @@ def _save_output_asset(local_mp4: str, filename: str) -> str:
             if cdn_url:
                 return cdn_url
     except Exception as exc:
-        logger.warning("Fal CDN upload unavailable, storing locally: %s", exc)
+        logger.warning("Fal CDN upload unavailable; trying local storage: %s", exc)
 
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     dest = os.path.join(OUTPUT_DIR, filename)
@@ -567,40 +601,77 @@ def produce_instructional_videos(
         shutil.rmtree(temp_dir, ignore_errors=True)
 
 
+def run_pending_instructional_video_jobs() -> bool:
+    """Claim and execute one queued Script Studio job from the database queue."""
+    now = datetime.now(timezone.utc)
+    stale_before = now - timedelta(hours=3)
+    try:
+        UserContent.query.filter(
+            UserContent.source == "script_studio",
+            UserContent.status == "processing",
+            UserContent.updated_at < stale_before,
+        ).update({"status": "queued", "updated_at": now}, synchronize_session=False)
+        db.session.commit()
+
+        candidate = (UserContent.query.filter_by(source="script_studio", status="queued")
+                     .order_by(UserContent.created_at.asc()).first())
+        if not candidate:
+            return False
+
+        claimed = UserContent.query.filter_by(
+            id=candidate.id, source="script_studio", status="queued"
+        ).update({"status": "processing", "updated_at": now}, synchronize_session=False)
+        db.session.commit()
+        if claimed != 1:
+            return False
+
+        job_id, user_id, raw_script = candidate.id, candidate.user_id, candidate.body or ""
+        try:
+            meta = json.loads(candidate.content_metadata or "{}")
+        except (TypeError, ValueError):
+            meta = {}
+        parsed = parse_production_script(raw_script)
+        if not parsed.get("scenes"):
+            raise ValueError("The saved production script no longer contains valid SCENE blocks.")
+        produce_instructional_videos(
+            user_id=user_id, parsed_script=parsed,
+            language_mode=meta.get("language_mode", "both"),
+            visual_mode=meta.get("visual_mode", "storyboard"),
+            voice_id=meta.get("voice_id", "en-NG-AbeoNeural"),
+            job_content_id=job_id,
+        )
+        return True
+    except Exception:
+        db.session.rollback()
+        logger.exception("Script Studio queue runner failed")
+        return False
+    finally:
+        db.session.remove()
+
+
 def start_instructional_production_job(
-    app_obj,
-    user_id: int,
-    raw_script: str,
-    language_mode: str = "both",
-    visual_mode: str = "storyboard",
-    voice_id: str = "en-NG-AbeoNeural",
-    sync: bool = False,
+    app_obj, user_id: int, raw_script: str,
+    language_mode: str = "both", visual_mode: str = "storyboard",
+    voice_id: str = "en-NG-AbeoNeural", sync: bool = False,
 ) -> Tuple[bool, Dict]:
-    """Create a persistent UserContent production job and launch mastering."""
+    """Persist a Script Studio job; production runs through the recoverable DB queue."""
     parsed = parse_production_script(raw_script)
     if not parsed.get("scenes"):
         return False, {"error": "Could not detect any SCENE blocks in the script. Ensure scenes start with 'SCENE 1 — ...'."}
 
     lesson = parsed.get("lesson") or "Instructional Production"
     course = parsed.get("course") or "Course Lesson"
-
     record = UserContent(
-        user_id=user_id,
-        content_type="video",
+        user_id=user_id, content_type="video",
         title=f"{lesson} (1080p Master)"[:300],
-        summary=course[:500],
-        body=raw_script,
-        status="processing",
-        source="script_studio",
-        provider_used=f"afrigen_1080p_{visual_mode}",
+        summary=course[:500], body=raw_script,
+        status="processing" if sync else "queued",
+        source="script_studio", provider_used=f"afrigen_1080p_{visual_mode}",
         content_metadata=json.dumps({
-            "progress": 5,
-            "stage": "Queued for 1080p production...",
-            "language_mode": language_mode,
-            "visual_mode": visual_mode,
-            "voice_id": voice_id,
-            "scenes_count": len(parsed["scenes"]),
-            "outputs": {},
+            "progress": 5 if sync else 0,
+            "stage": "Starting synchronous test render..." if sync else "Queued for 1080p production...",
+            "language_mode": language_mode, "visual_mode": visual_mode,
+            "voice_id": voice_id, "scenes_count": len(parsed["scenes"]), "outputs": {},
         }),
     )
     db.session.add(record)
@@ -608,30 +679,13 @@ def start_instructional_production_job(
     record_id = record.id
 
     if sync:
-        res = produce_instructional_videos(
-            user_id=user_id,
-            parsed_script=parsed,
-            language_mode=language_mode,
-            visual_mode=visual_mode,
-            voice_id=voice_id,
-            job_content_id=record_id,
-        )
-        return True, {"job_id": record_id, **res}
-
-    def _worker():
-        with app_obj.app_context():
-            try:
-                produce_instructional_videos(
-                    user_id=user_id,
-                    parsed_script=parsed,
-                    language_mode=language_mode,
-                    visual_mode=visual_mode,
-                    voice_id=voice_id,
-                    job_content_id=record_id,
-                )
-            except Exception:
-                pass
-
-    thread = threading.Thread(target=_worker, daemon=True, name=f"script-studio-{record_id}")
-    thread.start()
-    return True, {"job_id": record_id, "status": "processing", "scenes": len(parsed["scenes"])}
+        try:
+            result = produce_instructional_videos(
+                user_id=user_id, parsed_script=parsed, language_mode=language_mode,
+                visual_mode=visual_mode, voice_id=voice_id, job_content_id=record_id,
+            )
+            return True, {"job_id": record_id, **result}
+        except Exception as exc:
+            logger.exception("Synchronous Script Studio render failed for job %s", record_id)
+            return False, {"job_id": record_id, "error": str(exc)}
+    return True, {"job_id": record_id, "status": "queued", "scenes": len(parsed["scenes"])}
