@@ -478,6 +478,43 @@ def _save_output_asset(local_mp4: str, filename: str) -> str:
     return "/" + dest.replace("\\", "/")
 
 
+def _persist_scene_asset(local_path: str, scene_number: int, is_video: bool) -> Optional[str]:
+    """Persist a completed scene visual outside Render's ephemeral filesystem."""
+    ext = ".mp4" if is_video else ".jpg"
+    content_type = "video/mp4" if is_video else "image/jpeg"
+    filename = f"scene_{scene_number}_{uuid.uuid4().hex}{ext}"
+    supabase_url = (os.environ.get("SUPABASE_URL") or "").rstrip("/")
+    service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or ""
+    bucket = (os.environ.get("SUPABASE_STORAGE_BUCKET") or "").strip()
+    if supabase_url and service_key and bucket:
+        object_path = "instructional-videos/scenes/" + filename
+        endpoint = f"{supabase_url}/storage/v1/object/{bucket}/{object_path}"
+        with open(local_path, "rb") as media_file:
+            response = requests.post(
+                endpoint, data=media_file,
+                headers={"apikey": service_key, "Authorization": f"Bearer {service_key}",
+                         "Content-Type": content_type, "x-upsert": "true"},
+                timeout=(30, 300),
+            )
+        response.raise_for_status()
+        return f"{supabase_url}/storage/v1/object/public/{bucket}/{object_path}"
+    if os.environ.get("FAL_KEY"):
+        import fal_client
+        return fal_client.upload_file(local_path)
+    logger.warning("Scene asset %s was not persisted: no durable storage configured", scene_number)
+    return None
+
+
+def _download_scene_asset(url: str, destination: str) -> str:
+    response = requests.get(url, timeout=(20, 180))
+    response.raise_for_status()
+    with open(destination, "wb") as target:
+        target.write(response.content)
+    if not os.path.exists(destination) or os.path.getsize(destination) < 1024:
+        raise RuntimeError("Persisted scene asset download was empty.")
+    return destination
+
+
 def produce_instructional_videos(
     user_id: int,
     parsed_script: Dict,
@@ -505,24 +542,35 @@ def produce_instructional_videos(
     overrides = scene_media_overrides or {}
     outputs: Dict[str, str] = {}
 
-    def _update_progress(pct: int, stage: str, status: str = "processing"):
+    def _read_job_meta() -> Dict:
+        if not job_content_id:
+            return {}
+        row = db.session.get(UserContent, job_content_id)
+        try:
+            return json.loads(row.content_metadata or "{}") if row else {}
+        except (TypeError, ValueError):
+            return {}
+
+    def _update_progress(pct: int, stage: str, status: str = "processing", **extra):
         if not job_content_id:
             return
         try:
             row = db.session.get(UserContent, job_content_id)
             if row:
                 meta = json.loads(row.content_metadata or "{}")
-                meta.update({"progress": pct, "stage": stage})
+                meta.update({"progress": pct, "stage": stage, **extra})
                 row.status = status
+                row.updated_at = datetime.now(timezone.utc)
                 row.content_metadata = json.dumps(meta)
                 db.session.commit()
         except Exception:
             db.session.rollback()
 
     try:
-        _update_progress(10, "Generating scene visuals...")
+        _update_progress(10, "Checking saved scene assets...")
 
-        # Step 1: Prepare shared visuals ONCE across all languages
+        # Restore completed visuals from durable storage before calling any paid provider.
+        saved_assets = _read_job_meta().get("scene_assets") or {}
         visual_assets: Dict[int, Tuple[str, bool]] = {}
         for idx, sc in enumerate(scenes, start=1):
             s_num = int(sc.get("scene_number") or idx)
@@ -530,17 +578,39 @@ def produce_instructional_videos(
                 visual_assets[s_num] = overrides[s_num]
                 continue
 
+            saved = saved_assets.get(str(s_num)) or {}
+            if saved.get("url") and saved.get("kind") in ("video", "image"):
+                suffix = ".mp4" if saved["kind"] == "video" else ".jpg"
+                restored_path = os.path.join(temp_dir, f"restored_scene_{s_num}{suffix}")
+                try:
+                    _download_scene_asset(saved["url"], restored_path)
+                    visual_assets[s_num] = (restored_path, saved["kind"] == "video")
+                    continue
+                except Exception:
+                    logger.exception("Could not restore saved Script Studio scene %s; regenerating it", s_num)
+
             vis_prompt = sc.get("visual_direction") or sc.get("title") or master_prompt
+            asset_path, is_video = None, False
             if visual_mode == "ai_video":
                 try:
-                    vid_path = _generate_16_9_scene_video(vis_prompt, master_prompt)
-                    visual_assets[s_num] = (vid_path, True)
-                    continue
+                    asset_path = _generate_16_9_scene_video(vis_prompt, master_prompt)
+                    is_video = True
                 except Exception as v_exc:
                     logger.warning("AI video generation failed for scene %s (%s), falling back to 16:9 still.", s_num, v_exc)
 
-            img_path = _generate_16_9_scene_image(vis_prompt, master_prompt)
-            visual_assets[s_num] = (img_path, False)
+            if not asset_path:
+                asset_path = _generate_16_9_scene_image(vis_prompt, master_prompt)
+                is_video = False
+
+            visual_assets[s_num] = (asset_path, is_video)
+            asset_url = _persist_scene_asset(asset_path, s_num, is_video)
+            if asset_url and job_content_id:
+                saved_assets[str(s_num)] = {"url": asset_url, "kind": "video" if is_video else "image"}
+                _update_progress(
+                    min(30, 10 + int((idx / max(1, len(scenes))) * 20)),
+                    f"Scene {s_num} visual saved; continuing production...",
+                    scene_assets=saved_assets,
+                )
 
         # Step 2: Render & master each requested language version
         total_langs = len(languages)
