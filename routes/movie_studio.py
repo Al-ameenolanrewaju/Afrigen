@@ -4,6 +4,10 @@ Full AI filmmaking workspace restricted strictly to Director Tier (Tier 3) and A
 """
 import json
 import logging
+import os
+import tempfile
+
+import requests
 
 from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, abort, current_app
 from flask_login import login_required, current_user
@@ -13,6 +17,7 @@ from models import (
     StoryboardFrame, MovieAudioTrack, MovieTimeline, MovieRenderJob, UserContent
 )
 from services.entitlements import can_access_movie_studio, get_user_entitlements
+from routes.main import admin_required
 from services.movie_studio import (
     generate_screenplay_treatment, generate_character_portrait_asset,
     create_scene_shots_and_storyboards, generate_shot_video_clip,
@@ -472,3 +477,137 @@ def script_studio_job_status(job_id):
         "error": meta.get("error"),
     })
 
+
+
+@movie_studio_bp.route('/admin/recover-script-studio-69', methods=['POST'])
+@admin_required
+def recover_script_studio_69():
+    """Recover the three original paid Kling results for interrupted job 69.
+
+    This endpoint only retrieves existing Fal request results. It never submits
+    a generation request. Once every scene is durably stored, the normal queue
+    resumes voiceover and mastering using those saved assets.
+    """
+    from models import UserContent
+    from services.instructional_video import _persist_scene_asset, parse_production_script
+
+    job = db.session.get(UserContent, 69)
+    if not job or job.source != "script_studio":
+        return jsonify({"success": False, "message": "Recovery job not found."}), 404
+
+    try:
+        metadata = json.loads(job.content_metadata or "{}")
+    except (TypeError, ValueError):
+        metadata = {}
+
+    parsed = parse_production_script(job.body or "")
+    scenes = parsed.get("scenes") or []
+    if len(scenes) != 3:
+        return jsonify({"success": False, "message": "The saved job does not contain the expected three scenes."}), 409
+    if metadata.get("visual_mode") != "ai_video":
+        return jsonify({"success": False, "message": "This recovery is only for the original AI-video job."}), 409
+    if job.status == "ready" and job.file_url:
+        return jsonify({"success": True, "message": "This job is already complete."})
+
+    request_ids = {
+        1: "01a23342-5260-7b12-a8b5-92ac215dd453",
+        2: "01a23345-edec-7b02-9c96-f5adcd55c5a7",
+        3: "01a23349-c06e-7b71-a172-76ac7e7d8621",
+    }
+    model = "fal-ai/kling-video/v1/standard/text-to-video"
+    saved_assets = metadata.get("scene_assets") or {}
+    recovered = []
+
+    try:
+        import fal_client
+        for scene_number, request_id in request_ids.items():
+            existing = saved_assets.get(str(scene_number)) or {}
+            if existing.get("url") and existing.get("kind") == "video":
+                recovered.append(scene_number)
+                continue
+
+            status = fal_client.status(model, request_id, logs=False)
+            state = str(getattr(status, "status", status)).upper()
+            if "COMPLETED" not in state:
+                return jsonify({
+                    "success": False,
+                    "message": f"Original scene {scene_number} is not complete at Fal (status: {state[:40]}). No new generation was submitted.",
+                    "recovered_scenes": recovered,
+                }), 409
+
+            result = fal_client.result(model, request_id)
+            video = result.get("video") if isinstance(result, dict) else None
+            video_url = video.get("url") if isinstance(video, dict) else None
+            if not video_url or not str(video_url).startswith("https://"):
+                return jsonify({
+                    "success": False,
+                    "message": f"Fal did not return a valid video URL for original scene {scene_number}.",
+                    "recovered_scenes": recovered,
+                }), 502
+
+            response = requests.get(video_url, timeout=(20, 240), stream=True)
+            response.raise_for_status()
+            fd, local_path = tempfile.mkstemp(prefix=f"afrigen_recovery_scene_{scene_number}_", suffix=".mp4")
+            os.close(fd)
+            try:
+                total = 0
+                with open(local_path, "wb") as target:
+                    for chunk in response.iter_content(chunk_size=1024 * 1024):
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > 250 * 1024 * 1024:
+                            raise RuntimeError("Original scene video exceeded the 250 MB recovery limit.")
+                        target.write(chunk)
+                if total < 1024:
+                    raise RuntimeError("Fal returned an empty or invalid scene video.")
+                durable_url = _persist_scene_asset(local_path, scene_number, True)
+                if not durable_url:
+                    raise RuntimeError("Could not persist recovered scene to durable storage.")
+            finally:
+                try:
+                    os.remove(local_path)
+                except OSError:
+                    pass
+
+            saved_assets[str(scene_number)] = {
+                "url": durable_url,
+                "kind": "video",
+                "recovered_from_request_id": request_id,
+            }
+            metadata["scene_assets"] = saved_assets
+            metadata["recovery_required"] = True
+            metadata["safe_to_retry"] = False
+            job.content_metadata = json.dumps(metadata)
+            job.updated_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).replace(tzinfo=None)
+            db.session.commit()
+            recovered.append(scene_number)
+
+        # All three original videos are now durable. The existing queue runner
+        # will restore them and skip paid visual generation before mastering.
+        metadata.update({
+            "progress": 30,
+            "stage": "Original scenes recovered — queued for voiceover and mastering",
+            "scene_assets": saved_assets,
+            "recovery_required": False,
+            "safe_to_retry": True,
+            "error": None,
+        })
+        job.content_metadata = json.dumps(metadata)
+        job.status = "queued"
+        job.updated_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).replace(tzinfo=None)
+        db.session.commit()
+        return jsonify({
+            "success": True,
+            "message": "All three original scene videos were recovered and queued for voiceover and mastering. No new video generation was submitted.",
+            "recovered_scenes": recovered,
+            "status": "queued",
+        })
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Original Kling scene recovery failed for Script Studio job 69")
+        return jsonify({
+            "success": False,
+            "message": "Recovery stopped safely. No new video generation was submitted. Check server logs for the retrieval or storage error.",
+            "recovered_scenes": recovered,
+        }), 500
