@@ -641,9 +641,25 @@ def run_pending_instructional_video_jobs() -> bool:
             job_content_id=job_id,
         )
         return True
-    except Exception:
+    except Exception as exc:
         db.session.rollback()
         logger.exception("Script Studio queue runner failed")
+        try:
+            failed_row = UserContent.query.filter_by(
+                source="script_studio", status="processing"
+            ).order_by(UserContent.updated_at.desc()).first()
+            if failed_row:
+                try:
+                    failed_meta = json.loads(failed_row.content_metadata or "{}")
+                except (TypeError, ValueError):
+                    failed_meta = {}
+                failed_meta.update({"progress": 0, "stage": "Production failed", "error": str(exc)})
+                failed_row.status = "failed"
+                failed_row.content_metadata = json.dumps(failed_meta)
+                db.session.commit()
+        except Exception:
+            db.session.rollback()
+            logger.exception("Could not persist Script Studio queue failure state")
         return False
     finally:
         db.session.remove()
