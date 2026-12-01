@@ -421,7 +421,7 @@ def master_broadcast_mp4(segment_paths: List[str], output_mp4: str, ffmpeg_exe: 
         "-profile:v", "high",
         "-level:v", "4.1",
         "-pix_fmt", "yuv420p",
-        "-preset", "veryfast",
+        "-preset", "ultrafast",
         "-crf", "20",
         "-r", "30",
         "-af", "aformat=channel_layouts=stereo:sample_rates=48000,loudnorm=I=-14:TP=-1.5:LRA=11",
@@ -430,7 +430,7 @@ def master_broadcast_mp4(segment_paths: List[str], output_mp4: str, ffmpeg_exe: 
         "-ar", "48000",
         "-ac", "2",
         "-movflags", "+faststart",
-        "-threads", "2",
+        "-threads", "1",
         output_mp4,
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=480)
