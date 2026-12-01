@@ -208,6 +208,23 @@ if enable_scheduler:
         coalesce=True,
         max_instances=1,
     )
+
+    def run_instructional_video_queue_job():
+        with app.app_context():
+            from services.instructional_video import run_pending_instructional_video_jobs
+            run_pending_instructional_video_jobs()
+
+    # Each web process may run the scheduler; the queue uses DB compare-and-swap
+    # claiming so only one process can execute a particular production job.
+    scheduler.add_job(
+        id="instructional_video_queue",
+        func=run_instructional_video_queue_job,
+        trigger="interval",
+        seconds=20,
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
     scheduler.add_job(
         id="monitoring_daily_report",
         func=generate_daily_intelligence_report_job,
