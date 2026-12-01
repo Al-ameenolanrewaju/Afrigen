@@ -1359,8 +1359,9 @@ def generate_command_centre_daily_report():
 @main.route('/admin/provider-status')
 @admin_required
 def admin_provider_status():
+    from flask import render_template
     from services.provider_status import get_provider_status
-    return jsonify(get_provider_status())
+    return render_template("main/admin_providers.html", providers=get_provider_status())
 
 
 @main.route('/admin')
