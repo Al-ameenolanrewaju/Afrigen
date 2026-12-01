@@ -412,23 +412,15 @@ def master_broadcast_mp4(segment_paths: List[str], output_mp4: str, ffmpeg_exe: 
             safe_path = sp.replace("\\", "/")
             f.write(f"file '{safe_path}'\n")
 
+    # Scene segments are already encoded to the required 1080p30 H.264/AAC
+    # profile. Stream-copy concatenation avoids a second full 1080p encode,
+    # which can exceed the memory limit on the production web instance.
     cmd = [
         ffmpeg_exe, "-y",
         "-f", "concat",
         "-safe", "0",
         "-i", concat_file,
-        "-c:v", "libx264",
-        "-profile:v", "high",
-        "-level:v", "4.1",
-        "-pix_fmt", "yuv420p",
-        "-preset", "ultrafast",
-        "-crf", "20",
-        "-r", "30",
-        "-af", "aformat=channel_layouts=stereo:sample_rates=48000,loudnorm=I=-14:TP=-1.5:LRA=11",
-        "-c:a", "aac",
-        "-b:a", "192k",
-        "-ar", "48000",
-        "-ac", "2",
+        "-c", "copy",
         "-movflags", "+faststart",
         "-threads", "1",
         output_mp4,
