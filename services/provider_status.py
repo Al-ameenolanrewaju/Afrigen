@@ -64,7 +64,7 @@ def get_provider_status() -> Dict[str, Dict[str, Any]]:
         except requests.RequestException as exc:
             fal["detail"] = str(exc)[:240]
 
-        credits_url = os.environ.get("FAL_CREDITS_URL")
+        credits_url = os.environ.get("FAL_CREDITS_URL") or "https://api.fal.ai/v1/account/billing?expand=credits"
         if credits_url:
             try:
                 response = requests.get(
@@ -82,14 +82,20 @@ def get_provider_status() -> Dict[str, Dict[str, Any]]:
                         payload = None
 
                     if isinstance(payload, dict):
-                        balance = next(
-                            (payload.get(key) for key in ("credits", "balance", "remaining")
-                             if payload.get(key) is not None),
-                            None,
-                        )
+                        credit_data = payload.get("credits")
+                        if isinstance(credit_data, dict):
+                            balance = credit_data.get("current_balance")
+                            currency = credit_data.get("currency") or "USD"
+                        else:
+                            balance = next(
+                                (payload.get(key) for key in ("credits", "balance", "remaining")
+                                 if payload.get(key) is not None),
+                                None,
+                            )
+                            currency = payload.get("currency") or "USD"
                         if isinstance(balance, (int, float, str)) and str(balance).strip():
-                            fal["credits"] = balance
-                            fal["credits_detail"] = "Balance retrieved from FAL_CREDITS_URL."
+                            fal["credits"] = f"{balance} {currency}"
+                            fal["credits_detail"] = "Current FAL account credit balance."
                         else:
                             fal["credits_detail"] = (
                                 "FAL API is healthy, but the configured credits endpoint "
