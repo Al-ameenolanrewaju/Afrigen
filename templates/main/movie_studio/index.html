@@ -12,7 +12,10 @@
             <h1 class="page-title">Movie Production Studio</h1>
             <p class="page-subtitle">Develop, direct, generate, and master complete AI-powered films.</p>
         </div>
-        <div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{{ url_for('movie_studio.script_studio') }}" class="btn btn-outline-warning">
+                <i class="fa-solid fa-file-video me-1"></i> Course &amp; Script Studio (1080p)
+            </a>
             <button class="btn btn-gold" data-bs-toggle="modal" data-bs-target="#newProjectModal">
                 <i class="fa-solid fa-plus me-1"></i> New Movie Project
             </button>

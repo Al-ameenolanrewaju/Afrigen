@@ -5,12 +5,12 @@ Full AI filmmaking workspace restricted strictly to Director Tier (Tier 3) and A
 import json
 import logging
 
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, abort
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, abort, current_app
 from flask_login import login_required, current_user
 from extensions import csrf, limiter
 from models import (
     db, MovieProject, MovieCharacter, MovieScene, MovieShot,
-    StoryboardFrame, MovieAudioTrack, MovieTimeline, MovieRenderJob
+    StoryboardFrame, MovieAudioTrack, MovieTimeline, MovieRenderJob, UserContent
 )
 from services.entitlements import can_access_movie_studio, get_user_entitlements
 from services.movie_studio import (
@@ -373,4 +373,102 @@ def movie_media(asset_type, asset_id):
     if not url:
         abort(404)
     return _movie_media_response(url, asset_type, asset_id)
+
+
+# ---------- Instructional / Script-to-Video Studio (1080p Broadcast Mastering) ----------
+
+@movie_studio_bp.route('/script-studio', methods=['GET'])
+@login_required
+def script_studio():
+    if not can_access_movie_studio(current_user):
+        return render_template('main/movie_studio/locked.html', entitlements=get_user_entitlements(current_user))
+
+    raw_jobs = (
+        UserContent.query.filter_by(user_id=current_user.id, source="script_studio")
+        .order_by(UserContent.created_at.desc())
+        .limit(15)
+        .all()
+    )
+    jobs = []
+    for row in raw_jobs:
+        try:
+            meta = json.loads(row.content_metadata or "{}")
+        except (TypeError, ValueError):
+            meta = {}
+        jobs.append({"record": row, "meta": meta})
+
+    return render_template('main/movie_studio/script_studio.html', jobs=jobs)
+
+
+@movie_studio_bp.route('/script-studio/parse', methods=['POST'])
+@login_required
+@limiter.exempt
+def script_studio_parse():
+    if not can_access_movie_studio(current_user):
+        return jsonify({"ok": False, "error": "Director tier required."}), 403
+    from services.instructional_video import parse_production_script
+
+    payload = request.get_json(silent=True) or {}
+    raw_script = payload.get("script") or request.form.get("script") or ""
+    parsed = parse_production_script(raw_script)
+    return jsonify({"ok": True, "parsed": parsed})
+
+
+@movie_studio_bp.route('/script-studio/render', methods=['POST'])
+@login_required
+@limiter.exempt
+def script_studio_render():
+    if not can_access_movie_studio(current_user):
+        return jsonify({"ok": False, "error": "Director tier required."}), 403
+    from services.instructional_video import start_instructional_production_job
+
+    raw_script = (request.form.get("script") or "").strip()
+    language_mode = request.form.get("language_mode", "both")
+    visual_mode = request.form.get("visual_mode", "storyboard")
+    voice_id = request.form.get("voice_id", "en-NG-AbeoNeural")
+
+    if not raw_script:
+        flash("Please paste a structured production script first.", "warning")
+        return redirect(url_for("movie_studio.script_studio"))
+
+    ok, info = start_instructional_production_job(
+        app_obj=current_app._get_current_object(),
+        user_id=current_user.id,
+        raw_script=raw_script,
+        language_mode=language_mode,
+        visual_mode=visual_mode,
+        voice_id=voice_id,
+        sync=bool(current_app.config.get("TESTING")),
+    )
+    if request.headers.get("Accept") == "application/json":
+        return jsonify({"ok": ok, **info}), (200 if ok else 400)
+
+    if ok:
+        flash("1080p Broadcast production queued! Your EN / Pidgin masters are rendering below.", "success")
+    else:
+        flash(info.get("error", "Could not start script render."), "danger")
+    return redirect(url_for("movie_studio.script_studio"))
+
+
+@movie_studio_bp.route('/script-studio/jobs/<int:job_id>', methods=['GET'])
+@login_required
+def script_studio_job_status(job_id):
+    row = db.session.get(UserContent, job_id)
+    if not row or row.user_id != current_user.id or row.source != "script_studio":
+        return jsonify({"ok": False, "error": "Not found"}), 404
+    try:
+        meta = json.loads(row.content_metadata or "{}")
+    except (TypeError, ValueError):
+        meta = {}
+    return jsonify({
+        "ok": True,
+        "id": row.id,
+        "status": row.status,
+        "title": row.title,
+        "progress": meta.get("progress", 0),
+        "stage": meta.get("stage", ""),
+        "outputs": meta.get("outputs", {}),
+        "spec": meta.get("spec", ""),
+        "error": meta.get("error"),
+    })
 

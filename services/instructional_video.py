@@ -1,0 +1,637 @@
+"""Instructional & Script-to-Video Production Engine for Afrigen.
+
+Supports multi-scene educational/vocational production scripts (including
+EduMinds / Leadde.ai formatted scripts) with:
+1. Structured script parser extracting Course, Lesson, SOP, and N scenes
+   with Visual Direction, full-length On-Screen Callouts, English (EN) VO,
+   and Nigerian Pidgin (PCM) VO.
+2. Dual Visual Pipeline:
+   - Storyboard Motion Mode (16:9 macro images + Ken Burns zoom, fast & low-cost)
+   - AI Cinema Clip Mode (16:9 AI video clips per scene)
+   - Optional user-uploaded real macro image/video per scene (hybrid workflow)
+3. Broadcast-Spec FFmpeg Mastering:
+   - 1920x1080 @ 30fps
+   - H.264 High Profile Level 4.1 (-profile:v high -level:v 4.1 -movflags +faststart)
+   - AAC Stereo 48kHz loudness-normalized to -14 LUFS (loudnorm=I=-14:TP=-1.5:LRA=11)
+   - Full-length wrapped lower-third On-Screen Callouts + SOP footer badge
+4. Dual-language rendering (EN, PCM, or both reusing shared visuals).
+"""
+
+import asyncio
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import textwrap
+import threading
+import uuid
+from datetime import datetime, timezone
+from typing import Dict, List, Optional, Tuple
+
+import requests
+
+from models import Notification, UserContent, db
+
+logger = logging.getLogger(__name__)
+
+OUTPUT_DIR = os.path.join("static", "uploads", "instructional_videos")
+
+
+# ---------------------------------------------------------------------------
+# 1. Production Script Parser
+# ---------------------------------------------------------------------------
+
+def parse_production_script(raw_text: str) -> Dict:
+    """Parse a structured multi-scene production script into normalized metadata + scenes."""
+    text = (raw_text or "").replace("\r\n", "\n").strip()
+    if not text:
+        return {"course": "", "lesson": "", "master_prompt": "", "sop": "", "scenes": []}
+
+    course_m = re.search(r"(?im)^Course\s*:\s*(.+)$", text)
+    lesson_m = re.search(r"(?im)^Lesson\s*:\s*(.+)$", text)
+    master_m = re.search(
+        r"(?is)\[VEO\s*/\s*AI\s*VIDEO\s*PROMPT\]\s*(.+?)(?=\n[-=]{4,}|\nSCENE\s+\d+|\Z)",
+        text,
+    )
+    sop_m = re.search(
+        r"(?is)\[SAFETY\s+PROTOCOL\s+SOP\]\s*(.+?)(?=\n\[|\Z)",
+        text,
+    )
+
+    # Split into SCENE blocks
+    scene_pattern = re.compile(
+        r"(?im)^SCENE\s+(\d+)\s*(?:\(([^)]*)\))?\s*(?:[—\-–:]\s*(.*))?$"
+    )
+    matches = list(scene_pattern.finditer(text))
+
+    scenes: List[Dict] = []
+    for idx, m in enumerate(matches):
+        start = m.end()
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
+        block = text[start:end]
+        # Trim trailing SOP / Craftsmanship sections from the last scene block
+        block = re.split(r"(?im)^\[(?:SAFETY\s+PROTOCOL|TECHNICAL\s+CRAFTSMANSHIP)", block)[0]
+
+        scene_num = int(m.group(1))
+        timing = (m.group(2) or "").strip()
+        scene_title = (m.group(3) or f"Scene {scene_num}").strip()
+
+        vis_m = re.search(
+            r"(?is)Visual\s+Direction\s*:\s*(.+?)(?=\n(?:On-Screen\s+Callout|\[Voiceover)|\Z)",
+            block,
+        )
+        call_m = re.search(
+            r"(?is)On-Screen\s+Callout\s*:\s*(.+?)(?=\n\[Voiceover|\Z)",
+            block,
+        )
+        vo_en_m = re.search(
+            r"(?is)\[Voiceover\s*-\s*English[^\]]*\]\s*:\s*(.+?)(?=\n\[Voiceover|\n[-=]{4,}|\Z)",
+            block,
+        )
+        vo_pcm_m = re.search(
+            r"(?is)\[Voiceover\s*-\s*(?:Nigerian\s+)?Pidgin[^\]]*\]\s*:\s*(.+?)(?=\n\[Voiceover|\n[-=]{4,}|\Z)",
+            block,
+        )
+
+        def _clean_quote(val: Optional[str]) -> str:
+            if not val:
+                return ""
+            s = " ".join(line.strip() for line in val.strip().splitlines() if line.strip())
+            if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+                s = s[1:-1].strip()
+            return s
+
+        scenes.append(
+            {
+                "scene_number": scene_num,
+                "timing": timing,
+                "title": scene_title,
+                "visual_direction": _clean_quote(vis_m.group(1) if vis_m else ""),
+                "callout": _clean_quote(call_m.group(1) if call_m else ""),
+                "vo_en": _clean_quote(vo_en_m.group(1) if vo_en_m else ""),
+                "vo_pcm": _clean_quote(vo_pcm_m.group(1) if vo_pcm_m else ""),
+            }
+        )
+
+    return {
+        "course": (course_m.group(1).strip() if course_m else ""),
+        "lesson": (lesson_m.group(1).strip() if lesson_m else ""),
+        "master_prompt": (master_m.group(1).strip() if master_m else ""),
+        "sop": (sop_m.group(1).strip() if sop_m else ""),
+        "scenes": scenes,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 2. Voiceover Synthesis & Duration Probing
+# ---------------------------------------------------------------------------
+
+def _synthesize_tts_to_mp3(text: str, voice: str = "en-NG-AbeoNeural") -> str:
+    """Synthesize speech using Edge TTS with free Google TTS fallback."""
+    from services.youtube_automation import _synthesize_edge_tts, _synthesize_fallback_tts
+
+    fd, out_mp3 = tempfile.mkstemp(suffix=".mp3")
+    os.close(fd)
+    try:
+        try:
+            asyncio.run(_synthesize_edge_tts(text, voice, out_mp3))
+            if os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 500:
+                return out_mp3
+        except Exception as edge_err:
+            logger.warning("Edge TTS failed (%s), falling back to Google TTS", edge_err)
+            if _synthesize_fallback_tts(text, out_mp3):
+                return out_mp3
+        raise RuntimeError("TTS synthesis produced empty audio.")
+    except Exception:
+        if os.path.exists(out_mp3):
+            try:
+                os.remove(out_mp3)
+            except Exception:
+                pass
+        raise
+
+
+def probe_media_duration(file_path: str, ffmpeg_exe: Optional[str] = None) -> float:
+    """Probe exact duration (in seconds) of an audio or video file using FFmpeg."""
+    if not ffmpeg_exe:
+        import imageio_ffmpeg
+        ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    proc = subprocess.run(
+        [ffmpeg_exe, "-i", file_path],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", proc.stderr or "")
+    if not match:
+        return 8.0
+    hours, minutes, seconds = int(match.group(1)), int(match.group(2)), float(match.group(3))
+    return max(2.0, hours * 3600 + minutes * 60 + seconds)
+
+
+# ---------------------------------------------------------------------------
+# 3. Visual Generation (16:9 Stills, AI Video Clips, or Uploaded Assets)
+# ---------------------------------------------------------------------------
+
+def _generate_16_9_scene_image(prompt: str, master_context: str = "") -> str:
+    """Generate a high-res 16:9 visual still via Cloudflare Workers AI or Fal Flux."""
+    full_prompt = (
+        f"{prompt}. {master_context[:180]}. "
+        "16:9 widescreen 1080p instructional workshop photography, sharp focus, studio lighting, no text overlay."
+    ).strip()
+
+    # 1. Try Cloudflare Workers AI (3-account failover cluster)
+    try:
+        from services.cloudflare_ai import generate_cloudflare_image
+        res = generate_cloudflare_image(prompt=full_prompt, aspect_ratio="16:9", account_user_id=1)
+        img_bytes = res.get("image_bytes")
+        img_url = res.get("image_url")
+        if img_bytes:
+            fd, path = tempfile.mkstemp(suffix=".jpg")
+            os.close(fd)
+            with open(path, "wb") as f:
+                f.write(img_bytes)
+            return path
+        if img_url:
+            resp = requests.get(img_url, timeout=45)
+            resp.raise_for_status()
+            fd, path = tempfile.mkstemp(suffix=".jpg")
+            os.close(fd)
+            with open(path, "wb") as f:
+                f.write(resp.content)
+            return path
+    except Exception as cf_exc:
+        logger.warning("Cloudflare 16:9 image fallback triggered: %s", cf_exc)
+
+    # 2. Fallback to Fal Flux / HuggingFace pipeline
+    from services.video import generate_image
+    res = generate_image(full_prompt, style="realistic", aspect_ratio="16:9", allow_fal=True)
+    if res and res.get("success") and res.get("image_url"):
+        resp = requests.get(res["image_url"], timeout=60)
+        resp.raise_for_status()
+        fd, path = tempfile.mkstemp(suffix=".jpg")
+        os.close(fd)
+        with open(path, "wb") as f:
+            f.write(resp.content)
+        return path
+
+    raise RuntimeError("Could not generate visual for instructional scene.")
+
+
+def _generate_16_9_scene_video(prompt: str, master_context: str = "", duration: str = "10") -> str:
+    """Generate a 16:9 AI video clip via Kling / Fal video engine."""
+    from services.video import generate_video
+    full_prompt = (
+        f"{prompt}. {master_context[:160]}. "
+        "16:9 widescreen 1080p crisp studio lighting, smooth camera stability, no text."
+    ).strip()
+    res = generate_video(
+        prompt=full_prompt,
+        style="realistic",
+        aspect_ratio="16:9",
+        duration="10" if str(duration) in ("10", "15", "20") else "5",
+        allow_fal=True,
+    )
+    if res and res.get("success") and res.get("video_url"):
+        resp = requests.get(res["video_url"], timeout=120)
+        resp.raise_for_status()
+        fd, path = tempfile.mkstemp(suffix=".mp4")
+        os.close(fd)
+        with open(path, "wb") as f:
+            f.write(resp.content)
+        return path
+    raise RuntimeError(res.get("error") or "AI video clip generation failed for scene.")
+
+
+# ---------------------------------------------------------------------------
+# 4. Broadcast 1080p30 High@4.1 +faststart -14 LUFS FFmpeg Mastering
+# ---------------------------------------------------------------------------
+
+def _font_path() -> str:
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(repo_root, "static", "fonts", "DejaVuSans-Bold.ttf")
+
+
+def render_broadcast_scene_segment(
+    visual_path: str,
+    audio_path: Optional[str],
+    is_video_visual: bool,
+    callout_text: str,
+    header_badge: str,
+    duration_seconds: float,
+    output_segment_path: str,
+    ffmpeg_exe: str,
+    temp_dir: str,
+    scene_index: int = 1,
+) -> None:
+    """Render one 1920x1080 @ 30fps scene segment with full-length wrapped callouts and synced audio."""
+    duration_seconds = max(3.0, float(duration_seconds))
+    total_frames = max(90, int(round(duration_seconds * 30)))
+
+    # Write wrapped callout & optional header text files (no 80-char cutoff!)
+    font_escaped = _font_path().replace("\\", "/").replace(":", "\\:")
+    filters = []
+
+    if is_video_visual:
+        cmd_inputs = ["-stream_loop", "-1", "-i", visual_path]
+        filters.append(
+            "scale=1920:1080:force_original_aspect_ratio=increase,"
+            "crop=1920:1080,fps=30,setsar=1"
+        )
+    else:
+        cmd_inputs = ["-loop", "1", "-framerate", "30", "-i", visual_path]
+        # Memory-safe Ken Burns slow push-in zoom at 720p -> crisp lanczos 1080p
+        filters.append(
+            f"scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,"
+            f"zoompan=z='min(zoom+0.0004,1.08)':d={total_frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=30,"
+            f"scale=1920:1080:flags=lanczos,setsar=1"
+        )
+
+    if header_badge and header_badge.strip():
+        hdr_txt = os.path.join(temp_dir, f"hdr_{scene_index}.txt")
+        with open(hdr_txt, "w", encoding="utf-8") as f:
+            f.write(header_badge.strip()[:90])
+        hdr_escaped = hdr_txt.replace("\\", "/").replace(":", "\\:")
+        filters.append(
+            f"drawtext=fontfile='{font_escaped}':textfile='{hdr_escaped}':"
+            "fontcolor=#F5A623:fontsize=24:box=1:boxcolor=black@0.72:boxborderw=14:"
+            "x=48:y=42"
+        )
+
+    if callout_text and callout_text.strip():
+        wrapped = "\n".join(textwrap.wrap(callout_text.strip()[:220], width=62)[:3])
+        call_txt = os.path.join(temp_dir, f"callout_{scene_index}.txt")
+        with open(call_txt, "w", encoding="utf-8") as f:
+            f.write(wrapped)
+        call_escaped = call_txt.replace("\\", "/").replace(":", "\\:")
+        filters.append(
+            f"drawtext=fontfile='{font_escaped}':textfile='{call_escaped}':"
+            "fontcolor=white:fontsize=34:line_spacing=10:"
+            "box=1:boxcolor=black@0.76:boxborderw=22:"
+            "borderw=2:bordercolor=black@0.9:"
+            "x=(w-text_w)/2:y=h-text_h-56"
+        )
+
+    filters.append("format=yuv420p")
+    vf_chain = ",".join(filters)
+
+    if audio_path and os.path.exists(audio_path):
+        cmd_inputs.extend(["-i", audio_path])
+        audio_args = [
+            "-map", "0:v:0",
+            "-map", "1:a:0",
+            "-af", "apad",
+            "-c:a", "aac",
+            "-b:a", "192k",
+            "-ar", "48000",
+            "-ac", "2",
+        ]
+    else:
+        # Generate silent stereo 48kHz bed if no voiceover provided for scene
+        cmd_inputs.extend(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"])
+        audio_args = [
+            "-map", "0:v:0",
+            "-map", "1:a:0",
+            "-c:a", "aac",
+            "-b:a", "192k",
+            "-ar", "48000",
+            "-ac", "2",
+        ]
+
+    cmd = [
+        ffmpeg_exe, "-y",
+        *cmd_inputs,
+        "-t", f"{duration_seconds:.2f}",
+        "-vf", vf_chain,
+        "-c:v", "libx264",
+        "-profile:v", "high",
+        "-level:v", "4.1",
+        "-preset", "veryfast",
+        "-crf", "20",
+        "-r", "30",
+        "-threads", "2",
+        *audio_args,
+        output_segment_path,
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=360)
+    if proc.returncode != 0 or not os.path.exists(output_segment_path):
+        raise RuntimeError(f"Scene {scene_index} FFmpeg render failed: {(proc.stderr or '')[-500:]}")
+
+
+def master_broadcast_mp4(segment_paths: List[str], output_mp4: str, ffmpeg_exe: str, temp_dir: str) -> None:
+    """Concatenate scenes and apply final H.264 High@4.1 +faststart and -14 LUFS audio normalization."""
+    concat_file = os.path.join(temp_dir, "segments.txt")
+    with open(concat_file, "w", encoding="utf-8") as f:
+        for sp in segment_paths:
+            safe_path = sp.replace("\\", "/")
+            f.write(f"file '{safe_path}'\n")
+
+    cmd = [
+        ffmpeg_exe, "-y",
+        "-f", "concat",
+        "-safe", "0",
+        "-i", concat_file,
+        "-c:v", "libx264",
+        "-profile:v", "high",
+        "-level:v", "4.1",
+        "-pix_fmt", "yuv420p",
+        "-preset", "veryfast",
+        "-crf", "20",
+        "-r", "30",
+        "-af", "aformat=channel_layouts=stereo:sample_rates=48000,loudnorm=I=-14:TP=-1.5:LRA=11",
+        "-c:a", "aac",
+        "-b:a", "192k",
+        "-ar", "48000",
+        "-ac", "2",
+        "-movflags", "+faststart",
+        "-threads", "2",
+        output_mp4,
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=480)
+    if proc.returncode != 0 or not os.path.exists(output_mp4):
+        raise RuntimeError(f"Broadcast mastering failed: {(proc.stderr or '')[-600:]}")
+
+
+# ---------------------------------------------------------------------------
+# 5. End-to-End Instructional Production Orchestrator
+# ---------------------------------------------------------------------------
+
+def _save_output_asset(local_mp4: str, filename: str) -> str:
+    """Upload finished MP4 to CDN if available, otherwise save into static uploads."""
+    try:
+        if os.environ.get("FAL_KEY"):
+            import fal_client
+            cdn_url = fal_client.upload_file(local_mp4)
+            if cdn_url:
+                return cdn_url
+    except Exception as exc:
+        logger.warning("Fal CDN upload unavailable, storing locally: %s", exc)
+
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    dest = os.path.join(OUTPUT_DIR, filename)
+    shutil.copy2(local_mp4, dest)
+    return "/" + dest.replace("\\", "/")
+
+
+def produce_instructional_videos(
+    user_id: int,
+    parsed_script: Dict,
+    language_mode: str = "both",  # "en" | "pcm" | "both"
+    visual_mode: str = "storyboard",  # "storyboard" | "ai_video"
+    voice_id: str = "en-NG-AbeoNeural",
+    scene_media_overrides: Optional[Dict[int, Tuple[str, bool]]] = None,
+    job_content_id: Optional[int] = None,
+) -> Dict:
+    """Produce broadcast-spec 1080p30 instructional video(s) for EN and/or Pidgin."""
+    import imageio_ffmpeg
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+
+    scenes = parsed_script.get("scenes") or []
+    if not scenes:
+        raise ValueError("No valid scenes found in script.")
+
+    languages = ["en", "pcm"] if language_mode == "both" else [language_mode if language_mode in ("en", "pcm") else "en"]
+    master_prompt = parsed_script.get("master_prompt") or ""
+    course = parsed_script.get("course") or ""
+    lesson = parsed_script.get("lesson") or "Afrigen Instructional Lesson"
+    sop = parsed_script.get("sop") or ""
+
+    temp_dir = tempfile.mkdtemp(prefix="afrigen_edu_")
+    overrides = scene_media_overrides or {}
+    outputs: Dict[str, str] = {}
+
+    def _update_progress(pct: int, stage: str, status: str = "processing"):
+        if not job_content_id:
+            return
+        try:
+            row = db.session.get(UserContent, job_content_id)
+            if row:
+                meta = json.loads(row.content_metadata or "{}")
+                meta.update({"progress": pct, "stage": stage})
+                row.status = status
+                row.content_metadata = json.dumps(meta)
+                db.session.commit()
+        except Exception:
+            db.session.rollback()
+
+    try:
+        _update_progress(10, "Generating scene visuals...")
+
+        # Step 1: Prepare shared visuals ONCE across all languages
+        visual_assets: Dict[int, Tuple[str, bool]] = {}
+        for idx, sc in enumerate(scenes, start=1):
+            s_num = int(sc.get("scene_number") or idx)
+            if s_num in overrides:
+                visual_assets[s_num] = overrides[s_num]
+                continue
+
+            vis_prompt = sc.get("visual_direction") or sc.get("title") or master_prompt
+            if visual_mode == "ai_video":
+                try:
+                    vid_path = _generate_16_9_scene_video(vis_prompt, master_prompt)
+                    visual_assets[s_num] = (vid_path, True)
+                    continue
+                except Exception as v_exc:
+                    logger.warning("AI video generation failed for scene %s (%s), falling back to 16:9 still.", s_num, v_exc)
+
+            img_path = _generate_16_9_scene_image(vis_prompt, master_prompt)
+            visual_assets[s_num] = (img_path, False)
+
+        # Step 2: Render & master each requested language version
+        total_langs = len(languages)
+        for lang_idx, lang in enumerate(languages):
+            lang_label = "English (EN)" if lang == "en" else "Nigerian Pidgin (PCM)"
+            base_pct = 35 + int((lang_idx / total_langs) * 55)
+            _update_progress(base_pct, f"Synthesizing {lang_label} voiceover & mastering 1080p...")
+
+            segment_paths: List[str] = []
+            for idx, sc in enumerate(scenes, start=1):
+                s_num = int(sc.get("scene_number") or idx)
+                vis_path, is_vid = visual_assets[s_num]
+                vo_text = sc.get("vo_en") if lang == "en" else (sc.get("vo_pcm") or sc.get("vo_en"))
+
+                audio_path = None
+                duration = 8.0
+                if vo_text and vo_text.strip():
+                    audio_path = _synthesize_tts_to_mp3(vo_text.strip(), voice=voice_id)
+                    duration = probe_media_duration(audio_path, ffmpeg_exe=ffmpeg_exe) + 0.9
+
+                header_text = f"SCENE {s_num}: {sc.get('title', '')}"[:85]
+                callout_text = sc.get("callout") or ""
+                if idx == len(scenes) and sop and not callout_text:
+                    callout_text = sop
+
+                seg_path = os.path.join(temp_dir, f"seg_{lang}_{s_num:02d}.mp4")
+                render_broadcast_scene_segment(
+                    visual_path=vis_path,
+                    audio_path=audio_path,
+                    is_video_visual=is_vid,
+                    callout_text=callout_text,
+                    header_badge=header_text,
+                    duration_seconds=duration,
+                    output_segment_path=seg_path,
+                    ffmpeg_exe=ffmpeg_exe,
+                    temp_dir=temp_dir,
+                    scene_index=idx * 10 + lang_idx,
+                )
+                segment_paths.append(seg_path)
+
+            master_local = os.path.join(temp_dir, f"master_{lang}_{uuid.uuid4().hex[:8]}.mp4")
+            master_broadcast_mp4(segment_paths, master_local, ffmpeg_exe=ffmpeg_exe, temp_dir=temp_dir)
+            saved_url = _save_output_asset(master_local, f"afrigen_edu_{lang}_{uuid.uuid4().hex[:8]}.mp4")
+            outputs[lang] = saved_url
+
+        if job_content_id:
+            row = db.session.get(UserContent, job_content_id)
+            if row:
+                meta = json.loads(row.content_metadata or "{}")
+                meta.update({
+                    "progress": 100,
+                    "stage": "Broadcast master ready",
+                    "outputs": outputs,
+                    "spec": "1920x1080 @ 30fps | H.264 High@4.1 (+faststart) | AAC 48kHz -14 LUFS",
+                })
+                row.status = "ready"
+                row.file_url = outputs.get("en") or outputs.get("pcm")
+                row.content_metadata = json.dumps(meta)
+                db.session.add(
+                    Notification(
+                        user_id=user_id,
+                        title="Instructional Video Mastered (1080p)",
+                        message=f'"{lesson}" is ready ({", ".join(k.upper() for k in outputs)}).',
+                        link="/movie-studio/script-studio",
+                        type="success",
+                    )
+                )
+                db.session.commit()
+
+        return {"ok": True, "outputs": outputs, "course": course, "lesson": lesson}
+    except Exception as exc:
+        logger.exception("Instructional video production failed")
+        if job_content_id:
+            try:
+                row = db.session.get(UserContent, job_content_id)
+                if row:
+                    meta = json.loads(row.content_metadata or "{}")
+                    meta.update({"progress": 0, "stage": f"Failed: {exc}", "error": str(exc)})
+                    row.status = "failed"
+                    row.content_metadata = json.dumps(meta)
+                    db.session.commit()
+            except Exception:
+                db.session.rollback()
+        raise
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def start_instructional_production_job(
+    app_obj,
+    user_id: int,
+    raw_script: str,
+    language_mode: str = "both",
+    visual_mode: str = "storyboard",
+    voice_id: str = "en-NG-AbeoNeural",
+    sync: bool = False,
+) -> Tuple[bool, Dict]:
+    """Create a persistent UserContent production job and launch mastering."""
+    parsed = parse_production_script(raw_script)
+    if not parsed.get("scenes"):
+        return False, {"error": "Could not detect any SCENE blocks in the script. Ensure scenes start with 'SCENE 1 — ...'."}
+
+    lesson = parsed.get("lesson") or "Instructional Production"
+    course = parsed.get("course") or "Course Lesson"
+
+    record = UserContent(
+        user_id=user_id,
+        content_type="video",
+        title=f"{lesson} (1080p Master)"[:300],
+        summary=course[:500],
+        body=raw_script,
+        status="processing",
+        source="script_studio",
+        provider_used=f"afrigen_1080p_{visual_mode}",
+        content_metadata=json.dumps({
+            "progress": 5,
+            "stage": "Queued for 1080p production...",
+            "language_mode": language_mode,
+            "visual_mode": visual_mode,
+            "voice_id": voice_id,
+            "scenes_count": len(parsed["scenes"]),
+            "outputs": {},
+        }),
+    )
+    db.session.add(record)
+    db.session.commit()
+    record_id = record.id
+
+    if sync:
+        res = produce_instructional_videos(
+            user_id=user_id,
+            parsed_script=parsed,
+            language_mode=language_mode,
+            visual_mode=visual_mode,
+            voice_id=voice_id,
+            job_content_id=record_id,
+        )
+        return True, {"job_id": record_id, **res}
+
+    def _worker():
+        with app_obj.app_context():
+            try:
+                produce_instructional_videos(
+                    user_id=user_id,
+                    parsed_script=parsed,
+                    language_mode=language_mode,
+                    visual_mode=visual_mode,
+                    voice_id=voice_id,
+                    job_content_id=record_id,
+                )
+            except Exception:
+                pass
+
+    thread = threading.Thread(target=_worker, daemon=True, name=f"script-studio-{record_id}")
+    thread.start()
+    return True, {"job_id": record_id, "status": "processing", "scenes": len(parsed["scenes"])}

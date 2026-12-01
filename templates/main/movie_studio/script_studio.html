@@ -1,0 +1,249 @@
+{% extends "base.html" %}
+
+{% block title %}Course & Script Studio (1080p) — Afrigen Movie Studio{% endblock %}
+
+{% block content %}
+<style>
+  .ss-shell { max-width: 1240px; margin: 0 auto; }
+  .ss-card {
+    background: #121A2A;
+    border: 1px solid #243148;
+    border-radius: 16px;
+    padding: 24px;
+    margin-bottom: 22px;
+  }
+  .ss-input {
+    background: #0A0F1A !important;
+    border: 1px solid #2E3D58 !important;
+    color: #F8FAFC !important;
+    border-radius: 10px !important;
+  }
+  .ss-input::placeholder { color: #94A3B8 !important; opacity: 1; }
+  .ss-input:focus { border-color: #F5A623 !important; box-shadow: 0 0 0 0.2rem rgba(245, 166, 35, 0.16) !important; }
+  .ss-scene-pill {
+    background: #0D1422;
+    border: 1px solid #263449;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 12px;
+  }
+  .ss-badge-spec {
+    background: rgba(52, 211, 153, 0.14);
+    color: #34D399;
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 99px;
+    font-weight: 700;
+  }
+</style>
+
+<div class="page-container ss-shell">
+  <div class="page-header mb-4">
+    <div>
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <span class="badge-director"><i class="fa-solid fa-crown me-1"></i> DIRECTOR STUDIO</span>
+        <span class="ss-badge-spec">1920&times;1080 @ 30fps &bull; H.264 High@4.1 (+faststart) &bull; AAC 48kHz (-14 LUFS)</span>
+      </div>
+      <h1 class="page-title">Course &amp; Script-to-Video Studio</h1>
+      <p class="page-subtitle" style="color: #CBD5E1;">
+        Paste a multi-scene educational or technical script with Visual Directions, On-Screen Callouts, English (EN), and Nigerian Pidgin (PCM) voiceovers to master broadcast 1080p lessons.
+      </p>
+    </div>
+    <div>
+      <a href="{{ url_for('movie_studio.index') }}" class="btn btn-outline-light">
+        &larr; Movie Projects
+      </a>
+    </div>
+  </div>
+
+  <div class="row g-4">
+    <!-- Left: Paste Script & Controls -->
+    <div class="col-lg-7">
+      <div class="ss-card">
+        <h5 class="text-warning fw-bold mb-3"><i class="fa-solid fa-file-lines me-2"></i>1. Paste Production Script</h5>
+        <form method="POST" action="{{ url_for('movie_studio.script_studio_render') }}" id="scriptRenderForm">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+          <div class="mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <label for="scriptTextarea" class="form-label text-light small fw-semibold mb-0">
+                Structured Script (Scenes, Callouts, EN &amp; PCM Voiceovers)
+              </label>
+              <button type="button" class="btn btn-sm btn-outline-info" onclick="previewParsedScript()">
+                <i class="fa-solid fa-wand-magic-sparkles me-1"></i> Parse &amp; Preview Scenes
+              </button>
+            </div>
+            <textarea
+              id="scriptTextarea"
+              name="script"
+              rows="16"
+              class="form-control ss-input font-monospace"
+              style="font-size: 13px;"
+              placeholder="Paste your Course/Lesson script here (with SCENE 1, Visual Direction, On-Screen Callout, [Voiceover - English (EN)], [Voiceover - Nigerian Pidgin (PCM)])..."
+              required
+            ></textarea>
+          </div>
+
+          <div class="row g-3 mb-4">
+            <div class="col-md-4">
+              <label class="form-label text-light small fw-semibold">Language Output</label>
+              <select name="language_mode" class="form-select ss-input">
+                <option value="both" selected>Both (EN + Pidgin MP4s)</option>
+                <option value="en">English (EN) Only</option>
+                <option value="pcm">Nigerian Pidgin (PCM) Only</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label text-light small fw-semibold">Visual Engine</label>
+              <select name="visual_mode" class="form-select ss-input">
+                <option value="storyboard" selected>16:9 Macro Stills + Motion (Fast)</option>
+                <option value="ai_video">16:9 AI Video Clips (Cinema)</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label text-light small fw-semibold">Neural Voice</label>
+              <select name="voice_id" class="form-select ss-input">
+                <option value="en-NG-AbeoNeural" selected>Abeo (Nigerian Male)</option>
+                <option value="en-NG-EzinneNeural">Ezinne (Nigerian Female)</option>
+              </select>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-gold w-100 py-2 fw-bold">
+            <i class="fa-solid fa-film me-2"></i> Render 1080p Broadcast Master(s)
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Right: Parsed Scene Inspector & Rendered Masters -->
+    <div class="col-lg-5">
+      <div class="ss-card">
+        <h5 class="text-warning fw-bold mb-3"><i class="fa-solid fa-list-check me-2"></i>2. Scene Inspector</h5>
+        <div id="parsedPreviewContainer" style="max-height: 360px; overflow-y: auto;">
+          <div class="text-center py-4" style="color: #94A3B8;">
+            <i class="fa-solid fa-clapperboard fa-2x mb-2"></i>
+            <p class="small mb-0">Click <strong>Parse &amp; Preview Scenes</strong> to verify each scene's Visual Direction, On-Screen Callout, and dual voiceover tracks.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="ss-card">
+        <h5 class="text-warning fw-bold mb-3"><i class="fa-solid fa-download me-2"></i>3. Mastered 1080p Renders</h5>
+        <div id="jobsList">
+          {% for item in jobs %}
+            {% set row = item.record %}
+            {% set meta = item.meta %}
+            <div class="ss-scene-pill" data-job-id="{{ row.id }}" data-job-status="{{ row.status }}">
+              <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                <div>
+                  <div class="text-white fw-bold" style="font-size: 14px;">{{ row.title }}</div>
+                  <div class="small" style="color: #94A3B8;">{{ row.summary or 'Instructional Lesson' }}</div>
+                </div>
+                <span class="badge {% if row.status == 'ready' %}bg-success{% elif row.status == 'failed' %}bg-danger{% else %}bg-warning text-dark{% endif %}">
+                  {{ row.status|upper }}
+                </span>
+              </div>
+
+              {% if row.status == 'processing' %}
+                <div class="small text-info mb-1 js-job-stage">{{ meta.stage or 'Processing...' }}</div>
+                <div class="progress" style="height: 6px; background: #0A0F1A;">
+                  <div class="progress-bar bg-warning js-job-progress" style="width: {{ meta.progress or 10 }}%;"></div>
+                </div>
+              {% elif row.status == 'ready' %}
+                <div class="small mb-2" style="color: #34D399;">
+                  <i class="fa-solid fa-check-circle me-1"></i> {{ meta.spec or '1080p30 High@4.1 -14 LUFS' }}
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                  {% for lang_code, url in (meta.outputs or {}).items() %}
+                    <a href="{{ url }}" target="_blank" class="btn btn-sm btn-outline-warning fw-semibold">
+                      <i class="fa-solid fa-play me-1"></i> Watch {{ lang_code|upper }} MP4
+                    </a>
+                    <a href="{{ url }}" download class="btn btn-sm btn-outline-light">
+                      <i class="fa-solid fa-download"></i>
+                    </a>
+                  {% endfor %}
+                </div>
+              {% else %}
+                <div class="small text-danger">{{ meta.error or meta.stage or 'Render failed.' }}</div>
+              {% endif %}
+            </div>
+          {% else %}
+            <div class="text-center py-3 small" style="color: #94A3B8;">
+              No 1080p instructional masters rendered yet.
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+async function previewParsedScript() {
+  const script = document.getElementById('scriptTextarea').value;
+  const container = document.getElementById('parsedPreviewContainer');
+  if (!script.trim()) return;
+
+  try {
+    const resp = await fetch("{{ url_for('movie_studio.script_studio_parse') }}", {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ script })
+    });
+    const data = await resp.json();
+    if (!data.ok || !data.parsed || !data.parsed.scenes.length) {
+      container.innerHTML = '<div class="alert alert-warning small mb-0">No SCENE blocks found. Format headers as <code>SCENE 1 — Title</code>.</div>';
+      return;
+    }
+
+    const p = data.parsed;
+    let html = `
+      <div class="mb-3 p-2 rounded" style="background:#0B101B;border:1px solid #222F43;">
+        <div class="small text-warning fw-bold">${p.lesson || 'Parsed Lesson'}</div>
+        <div class="small text-secondary">${p.course || ''} &bull; ${p.scenes.length} scene(s)</div>
+      </div>`;
+    p.scenes.forEach(s => {
+      html += `
+        <div class="ss-scene-pill">
+          <div class="d-flex justify-content-between mb-1">
+            <strong class="text-white small">SCENE ${s.scene_number}: ${s.title}</strong>
+            <span class="badge bg-dark border border-secondary">${s.timing || 'Auto Duration'}</span>
+          </div>
+          <div class="small mb-1" style="color:#CBD5E1;"><strong>Callout:</strong> ${s.callout || 'None'}</div>
+          <div class="small mb-1" style="color:#94A3B8;"><strong>EN:</strong> ${s.vo_en ? '✓ Ready (' + s.vo_en.split(' ').length + ' words)' : '—'}</div>
+          <div class="small" style="color:#94A3B8;"><strong>PCM:</strong> ${s.vo_pcm ? '✓ Ready (' + s.vo_pcm.split(' ').length + ' words)' : '—'}</div>
+        </div>`;
+    });
+    container.innerHTML = html;
+  } catch (err) {
+    container.innerHTML = '<div class="alert alert-danger small mb-0">Failed to parse script.</div>';
+  }
+}
+
+(function pollActiveJobs() {
+  const active = Array.from(document.querySelectorAll('[data-job-status="processing"]'));
+  if (!active.length) return;
+  setTimeout(async () => {
+    let anyChanged = false;
+    for (const el of active) {
+      const id = el.getAttribute('data-job-id');
+      try {
+        const res = await fetch(`/movie-studio/script-studio/jobs/${id}`);
+        const d = await res.json();
+        if (d.ok) {
+          const bar = el.querySelector('.js-job-progress');
+          const stage = el.querySelector('.js-job-stage');
+          if (bar) bar.style.width = `${d.progress || 15}%`;
+          if (stage && d.stage) stage.textContent = d.stage;
+          if (d.status !== 'processing') anyChanged = true;
+        }
+      } catch (_) {}
+    }
+    if (anyChanged) window.location.reload();
+    else pollActiveJobs();
+  }, 4000);
+})();
+</script>
+{% endblock %}
