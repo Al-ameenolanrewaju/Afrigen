@@ -42,20 +42,34 @@ def generate_video(
         try:
             print(f"Video attempt {attempt}/{MAX_RETRIES} - model: {model}")
 
-            result = fal_client.subscribe(model, arguments=arguments)
+            # Submit once, then poll deliberately. fal_client.subscribe() uses a
+            # tight internal polling loop that can hammer the queue API and hold
+            # Script Studio's only scheduler slot for the entire provider render.
+            handler = fal_client.submit(model, arguments=arguments)
+            request_id = getattr(handler, "request_id", None)
+            if not request_id:
+                raise RuntimeError("Fal did not return a video request ID.")
 
-            video_url = None
-            if isinstance(result, dict):
-                if result.get("video"):
-                    video = result.get("video")
-                    if isinstance(video, dict):
-                        video_url = video.get("url")
+            deadline = time.monotonic() + 900
+            poll_interval = 10
+            while time.monotonic() < deadline:
+                status = fal_client.status(model, request_id, logs=False)
+                state = str(getattr(status, "status", status)).upper()
+                if "COMPLETED" in state:
+                    result = fal_client.result(model, request_id)
+                    video_url = None
+                    if isinstance(result, dict) and isinstance(result.get("video"), dict):
+                        video_url = result["video"].get("url")
+                    if video_url:
+                        print(f"Video generated successfully on attempt {attempt}; request_id={request_id}")
+                        return {"success": True, "video_url": video_url}
+                    raise RuntimeError("Fal completed the video request without returning a video URL.")
+                if "FAILED" in state:
+                    raise RuntimeError(f"Fal video request failed (request_id={request_id}).")
+                time.sleep(poll_interval)
 
-            if video_url:
-                print(f"Video generated successfully on attempt {attempt}")
-                return {"success": True, "video_url": video_url}
-            else:
-                raise Exception("No video URL in response")
+            # A timeout is ambiguous: do not submit a duplicate billable job.
+            raise TimeoutError(f"Fal video request exceeded the 15-minute render limit (request_id={request_id}).")
 
         except Exception as e:
             error_str = str(e)
