@@ -135,7 +135,7 @@
           {% for item in jobs %}
             {% set row = item.record %}
             {% set meta = item.meta %}
-            <div class="ss-scene-pill" data-job-id="{{ row.id }}" data-job-status="{{ row.status }}">
+            <div class="ss-scene-pill" data-job-id="{{ row.id }}" data-job-status="{{ 'active' if row.status in ['queued', 'processing'] else row.status }}">
               <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
                 <div>
                   <div class="text-white fw-bold" style="font-size: 14px;">{{ row.title }}</div>
@@ -146,8 +146,8 @@
                 </span>
               </div>
 
-              {% if row.status == 'processing' %}
-                <div class="small text-info mb-1 js-job-stage">{{ meta.stage or 'Processing...' }}</div>
+              {% if row.status in ['queued', 'processing'] %}
+                <div class="small text-info mb-1 js-job-stage">{{ meta.stage or ('Waiting for a render slot...' if row.status == 'queued' else 'Processing...') }}</div>
                 <div class="progress" style="height: 6px; background: #0A0F1A;">
                   <div class="progress-bar bg-warning js-job-progress" style="width: {{ meta.progress or 10 }}%;"></div>
                 </div>
@@ -223,7 +223,7 @@ async function previewParsedScript() {
 }
 
 (function pollActiveJobs() {
-  const active = Array.from(document.querySelectorAll('[data-job-status="processing"]'));
+  const active = Array.from(document.querySelectorAll('[data-job-status="active"]'));
   if (!active.length) return;
   setTimeout(async () => {
     let anyChanged = false;
@@ -235,9 +235,9 @@ async function previewParsedScript() {
         if (d.ok) {
           const bar = el.querySelector('.js-job-progress');
           const stage = el.querySelector('.js-job-stage');
-          if (bar) bar.style.width = `${d.progress || 15}%`;
+          if (bar) bar.style.width = `${d.progress || 5}%`;
           if (stage && d.stage) stage.textContent = d.stage;
-          if (d.status !== 'processing') anyChanged = true;
+          if (d.status !== 'processing' && d.status !== 'queued') anyChanged = true;
         }
       } catch (_) {}
     }
