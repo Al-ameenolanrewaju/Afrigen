@@ -730,10 +730,11 @@ def _recover_original_job_69_assets() -> bool:
             existing = saved.get(str(scene_no)) or {}
             if existing.get("url") and existing.get("kind") == "video":
                 continue
+            # The installed fal_client SyncClient.status signature accepts
+            # only model and request_id (no logs keyword).
             status = fal_client.status(
                 "fal-ai/kling-video/v1/standard/text-to-video",
                 request_id,
-                logs=False,
             )
             state = str(getattr(status, "status", status)).upper()
             if "COMPLETED" not in state:
