@@ -699,12 +699,121 @@ def produce_instructional_videos(
         shutil.rmtree(temp_dir, ignore_errors=True)
 
 
+def _recover_original_job_69_assets() -> bool:
+    """Recover only the three already-submitted Kling results for legacy job 69.
+
+    This is read-only against Fal generation APIs: status/result only, never submit.
+    Returns True when the job has been queued for normal mastering.
+    """
+    row = db.session.get(UserContent, 69)
+    if not row or row.source != "script_studio" or row.status != "failed":
+        return False
+    try:
+        meta = json.loads(row.content_metadata or "{}")
+    except (TypeError, ValueError):
+        return False
+    if not meta.get("recovery_required") or meta.get("visual_mode") != "ai_video":
+        return False
+    parsed = parse_production_script(row.body or "")
+    if len(parsed.get("scenes") or []) != 3:
+        return False
+
+    request_ids = {
+        1: "01a23342-5260-7b12-a8b5-92ac215dd453",
+        2: "01a23345-edec-7b02-9c96-f5adcd55c5a7",
+        3: "01a23349-c06e-7b71-a172-76ac7e7d8621",
+    }
+    saved = meta.get("scene_assets") or {}
+    try:
+        import fal_client
+        for scene_no, request_id in request_ids.items():
+            existing = saved.get(str(scene_no)) or {}
+            if existing.get("url") and existing.get("kind") == "video":
+                continue
+            status = fal_client.status(
+                "fal-ai/kling-video/v1/standard/text-to-video",
+                request_id,
+                logs=False,
+            )
+            state = str(getattr(status, "status", status)).upper()
+            if "COMPLETED" not in state:
+                logger.info("Legacy job 69 scene %s still unavailable at Fal: %s", scene_no, state[:40])
+                return False
+            result = fal_client.result(
+                "fal-ai/kling-video/v1/standard/text-to-video",
+                request_id,
+            )
+            video = result.get("video") if isinstance(result, dict) else None
+            url = video.get("url") if isinstance(video, dict) else None
+            if not url or not str(url).startswith("https://"):
+                logger.warning("Legacy job 69 scene %s has no valid original video URL", scene_no)
+                return False
+
+            response = requests.get(url, timeout=(20, 240), stream=True)
+            response.raise_for_status()
+            fd, local_path = tempfile.mkstemp(prefix=f"afrigen_job69_scene{scene_no}_", suffix=".mp4")
+            os.close(fd)
+            try:
+                total = 0
+                with open(local_path, "wb") as target:
+                    for chunk in response.iter_content(chunk_size=1024 * 1024):
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > 250 * 1024 * 1024:
+                            raise RuntimeError("Recovered scene exceeds 250 MB limit")
+                        target.write(chunk)
+                if total < 1024:
+                    raise RuntimeError("Recovered scene is empty")
+                durable_url = _persist_scene_asset(local_path, scene_no, True)
+                if not durable_url:
+                    raise RuntimeError("No durable storage configured for recovered scene")
+            finally:
+                try:
+                    os.remove(local_path)
+                except OSError:
+                    pass
+
+            saved[str(scene_no)] = {
+                "url": durable_url,
+                "kind": "video",
+                "recovered_from_request_id": request_id,
+            }
+            meta["scene_assets"] = saved
+            row.content_metadata = json.dumps(meta)
+            row.updated_at = datetime.now(timezone.utc)
+            db.session.commit()
+
+        meta.update({
+            "progress": 30,
+            "stage": "Original scenes recovered — queued for voiceover and mastering",
+            "scene_assets": saved,
+            "recovery_required": False,
+            "safe_to_retry": True,
+            "error": None,
+        })
+        row.content_metadata = json.dumps(meta)
+        row.status = "queued"
+        row.updated_at = datetime.now(timezone.utc)
+        db.session.commit()
+        logger.info("Legacy Script Studio job 69 recovered from original Kling results and queued")
+        return True
+    except Exception:
+        db.session.rollback()
+        logger.exception("Automatic original-result recovery failed for Script Studio job 69")
+        return False
+
+
 def run_pending_instructional_video_jobs() -> bool:
     """Claim and execute one queued Script Studio job from the database queue."""
     now = datetime.now(timezone.utc)
     stale_before = now - timedelta(minutes=15)
     job_id = None
     try:
+        # Safely recover job 69 from its original Fal request IDs before normal queue work.
+        # This performs status/result retrieval only and never submits paid generations.
+        _recover_original_job_69_assets()
+
         # A stale processing row is not safe to auto-requeue: its external provider
         # request may still be billable, and older jobs may not have durable assets.
         # Mark it failed with an explicit safe-retry flag instead of silently
