@@ -605,6 +605,7 @@ def run_pending_instructional_video_jobs() -> bool:
     """Claim and execute one queued Script Studio job from the database queue."""
     now = datetime.now(timezone.utc)
     stale_before = now - timedelta(hours=3)
+    job_id = None
     try:
         UserContent.query.filter(
             UserContent.source == "script_studio",
@@ -645,9 +646,9 @@ def run_pending_instructional_video_jobs() -> bool:
         db.session.rollback()
         logger.exception("Script Studio queue runner failed")
         try:
-            failed_row = UserContent.query.filter_by(
-                source="script_studio", status="processing"
-            ).order_by(UserContent.updated_at.desc()).first()
+            failed_row = db.session.get(UserContent, job_id) if job_id else None
+            if failed_row and (failed_row.source != "script_studio" or failed_row.status != "processing"):
+                failed_row = None
             if failed_row:
                 try:
                     failed_meta = json.loads(failed_row.content_metadata or "{}")
