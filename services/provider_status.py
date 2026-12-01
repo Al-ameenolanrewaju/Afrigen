@@ -73,17 +73,43 @@ def get_provider_status() -> Dict[str, Dict[str, Any]]:
                     timeout=8,
                 )
                 if response.ok:
-                    payload = response.json()
-                    fal["credits"] = (
-                        payload.get("credits")
-                        or payload.get("balance")
-                        or payload.get("remaining")
-                    )
-                    fal["credits_detail"] = "Balance retrieved from FAL_CREDITS_URL."
+                    # Some configured balance URLs return an empty body, HTML, or
+                    # a plain-text gateway response. Do not let that break the
+                    # provider dashboard or misreport a healthy FAL API key.
+                    try:
+                        payload = response.json()
+                    except ValueError:
+                        payload = None
+
+                    if isinstance(payload, dict):
+                        balance = next(
+                            (payload.get(key) for key in ("credits", "balance", "remaining")
+                             if payload.get(key) is not None),
+                            None,
+                        )
+                        if isinstance(balance, (int, float, str)) and str(balance).strip():
+                            fal["credits"] = balance
+                            fal["credits_detail"] = "Balance retrieved from FAL_CREDITS_URL."
+                        else:
+                            fal["credits_detail"] = (
+                                "FAL API is healthy, but the configured credits endpoint "
+                                "did not include a credits, balance, or remaining field."
+                            )
+                    else:
+                        fal["credits_detail"] = (
+                            "FAL API is healthy, but the configured credits endpoint "
+                            f"returned a non-JSON response (HTTP {response.status_code}). "
+                            "Check FAL_CREDITS_URL; balance is unavailable."
+                        )
                 else:
-                    fal["credits_detail"] = _error_message(response)
-            except (requests.RequestException, ValueError) as exc:
-                fal["credits_detail"] = str(exc)[:240]
+                    fal["credits_detail"] = (
+                        f"Credits endpoint returned HTTP {response.status_code}: "
+                        f"{_error_message(response)}"
+                    )
+            except requests.RequestException as exc:
+                fal["credits_detail"] = (
+                    f"FAL API is healthy, but the credits endpoint could not be reached: {str(exc)[:180]}"
+                )
 
     hf_token = _huggingface_token()
     hf_model = os.environ.get("HF_IMAGE_MODEL", "black-forest-labs/FLUX.1-schnell")
