@@ -71,6 +71,12 @@ def generate_video(
             # A timeout is ambiguous: do not submit a duplicate billable job.
             raise TimeoutError(f"Fal video request exceeded the 15-minute render limit (request_id={request_id}).")
 
+        except TimeoutError as e:
+            # The provider may still be rendering after our wait window. Never
+            # retry an ambiguous accepted request: that could create a second
+            # billable video for the same scene.
+            print(f"Video request timed out without resubmission: {redact_secrets(str(e))}")
+            return {"success": False, "error": customer_error("video")}
         except Exception as e:
             error_str = str(e)
             last_error = error_str
