@@ -393,10 +393,10 @@ def render_broadcast_scene_segment(
         "-c:v", "libx264",
         "-profile:v", "high",
         "-level:v", "4.1",
-        "-preset", "veryfast",
+        "-preset", "ultrafast",
         "-crf", "20",
         "-r", "30",
-        "-threads", "2",
+        "-threads", "1",
         *audio_args,
         output_segment_path,
     ]
@@ -421,7 +421,7 @@ def master_broadcast_mp4(segment_paths: List[str], output_mp4: str, ffmpeg_exe: 
         "-profile:v", "high",
         "-level:v", "4.1",
         "-pix_fmt", "yuv420p",
-        "-preset", "veryfast",
+        "-preset", "ultrafast",
         "-crf", "20",
         "-r", "30",
         "-af", "aformat=channel_layouts=stereo:sample_rates=48000,loudnorm=I=-14:TP=-1.5:LRA=11",
@@ -430,7 +430,7 @@ def master_broadcast_mp4(segment_paths: List[str], output_mp4: str, ffmpeg_exe: 
         "-ar", "48000",
         "-ac", "2",
         "-movflags", "+faststart",
-        "-threads", "2",
+        "-threads", "1",
         output_mp4,
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=480)
@@ -506,11 +506,18 @@ def _persist_scene_asset(local_path: str, scene_number: int, is_video: bool) -> 
 
 
 def _download_scene_asset(url: str, destination: str) -> str:
-    response = requests.get(url, timeout=(20, 180))
+    response = requests.get(url, timeout=(20, 180), stream=True)
     response.raise_for_status()
+    total = 0
     with open(destination, "wb") as target:
-        target.write(response.content)
-    if not os.path.exists(destination) or os.path.getsize(destination) < 1024:
+        for chunk in response.iter_content(chunk_size=1024 * 1024):
+            if not chunk:
+                continue
+            total += len(chunk)
+            if total > 300 * 1024 * 1024:
+                raise RuntimeError("Persisted scene asset exceeds 300 MB limit.")
+            target.write(chunk)
+    if total < 1024:
         raise RuntimeError("Persisted scene asset download was empty.")
     return destination
 
@@ -829,13 +836,36 @@ def run_pending_instructional_video_jobs() -> bool:
                 stale_meta = json.loads(stale_row.content_metadata or "{}")
             except (TypeError, ValueError):
                 stale_meta = {}
-            stale_meta.update({
-                "stage": "Interrupted — manual recovery required",
-                "error": "Production stopped updating. No automatic provider resubmission was made.",
-                "recovery_required": True,
-                "safe_to_retry": bool(stale_meta.get("scene_assets")),
-            })
-            stale_row.status = "failed"
+            # If every original scene is already durable, resume only the
+            # voiceover/mastering stage. Never submit new paid visual generations.
+            assets = stale_meta.get("scene_assets") or {}
+            scene_count = int(stale_meta.get("scenes_count") or 0)
+            complete_saved_video_set = (
+                scene_count > 0
+                and len(assets) >= scene_count
+                and all(
+                    (assets.get(str(n)) or {}).get("kind") == "video"
+                    and (assets.get(str(n)) or {}).get("url", "").startswith("https://")
+                    for n in range(1, scene_count + 1)
+                )
+            )
+            if complete_saved_video_set:
+                stale_meta.update({
+                    "progress": 30,
+                    "stage": "Resuming from saved scenes — voiceover and mastering",
+                    "error": None,
+                    "recovery_required": False,
+                    "safe_to_retry": True,
+                })
+                stale_row.status = "queued"
+            else:
+                stale_meta.update({
+                    "stage": "Interrupted — manual recovery required",
+                    "error": "Production stopped updating. No automatic provider resubmission was made.",
+                    "recovery_required": True,
+                    "safe_to_retry": bool(assets),
+                })
+                stale_row.status = "failed"
             stale_row.content_metadata = json.dumps(stale_meta)
             stale_row.updated_at = now
         if stale_rows:
