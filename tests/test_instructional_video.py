@@ -186,3 +186,21 @@ def test_script_studio_endpoints_and_dual_language_render(monkeypatch):
         assert "en" in payload["outputs"]
         assert "pcm" in payload["outputs"]
         assert mock_prod.call_count == 1
+
+
+
+def test_script_studio_job_is_persisted_to_database_queue():
+    with app.app_context():
+        director = User(username="queued_director", email="queued-director@afrigen.com", password="x", plan="director")
+        db.session.add(director)
+        db.session.commit()
+        from services.instructional_video import start_instructional_production_job
+        ok, result = start_instructional_production_job(
+            app_obj=app, user_id=director.id, raw_script=EDUMINDS_SAMPLE_SCRIPT,
+            language_mode="both", visual_mode="storyboard", sync=False,
+        )
+        assert ok is True
+        row = db.session.get(UserContent, result["job_id"])
+        assert row.status == "queued"
+        assert row.source == "script_studio"
+        assert "Barbing & Modern Grooming" in row.body
