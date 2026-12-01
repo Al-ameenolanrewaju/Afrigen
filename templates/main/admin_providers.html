@@ -1,106 +1,106 @@
 {% extends "admin_base.html" %}
 
-{% block title %}Admin - AI Providers{% endblock %}
+{% block title %}AI Provider Status | Afrigen{% endblock %}
 
 {% block content %}
-<div class="container mt-4">
-    <h2>AI Provider Manager</h2>
-    <p class="text-muted">Monitor configured AI providers and their recent request health.</p>
+<style>
+.provider-status-page{max-width:1180px;margin:0 auto;padding:24px 12px 48px}
+.provider-status-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:24px}
+.provider-status-head h2{font-weight:750;letter-spacing:-.03em;margin:0}
+.provider-status-subtitle{color:var(--bs-secondary-color,#6c757d);margin:6px 0 0}
+.provider-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px}
+.provider-card{height:100%;border:1px solid var(--bs-border-color,#dee2e6);border-radius:16px;background:var(--bs-body-bg,#fff);box-shadow:0 8px 24px rgba(0,0,0,.045);overflow:hidden}
+.provider-card-top{padding:20px 20px 16px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:1px solid var(--bs-border-color,#dee2e6)}
+.provider-name{font-size:1.12rem;font-weight:750;margin:0}
+.provider-detail{font-size:.9rem;color:var(--bs-secondary-color,#6c757d);margin:8px 0 0;line-height:1.5;overflow-wrap:anywhere}
+.provider-card-body{padding:18px 20px}
+.provider-metric{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--bs-border-color,#dee2e6);font-size:.9rem}
+.provider-metric:last-child{border-bottom:0}
+.provider-metric strong{font-weight:650;text-align:right;overflow-wrap:anywhere}
+.provider-section-label{font-size:.76rem;text-transform:uppercase;letter-spacing:.08em;font-weight:750;color:var(--bs-secondary-color,#6c757d);margin:18px 0 8px}
+.provider-account{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--bs-border-color,#dee2e6);border-radius:10px;margin-top:8px;font-size:.88rem}
+.provider-account small{display:block;color:var(--bs-secondary-color,#6c757d);margin-top:3px}
+.provider-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:999px;font-size:.75rem;font-weight:750;white-space:nowrap}
+.provider-pill.healthy{background:#dcfce7;color:#166534}.provider-pill.configured{background:#dbeafe;color:#1d4ed8}
+.provider-pill.incomplete,.provider-pill.degraded{background:#fef3c7;color:#92400e}
+.provider-pill.offline,.provider-pill.not_configured{background:#fee2e2;color:#991b1b}
+.provider-pill.unknown{background:#e5e7eb;color:#374151}
+.provider-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.provider-empty{padding:12px 0;color:var(--bs-secondary-color,#6c757d);font-size:.9rem}
+@media(max-width:575px){.provider-status-page{padding:16px 8px 32px}.provider-card-top,.provider-card-body{padding-left:16px;padding-right:16px}}
+</style>
 
-    <div class="row mt-4">
-        {% for provider in providers %}
-        <div class="col-md-4">
-            <div class="card mb-4 shadow-sm border-0 {% if provider.status == 'offline' %}bg-light opacity-50{% endif %}">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h5 class="card-title mb-0">{{ provider.provider_name }}</h5>
-                        {% if provider.status == 'healthy' %}
-                            <span class="badge bg-success">Healthy</span>
-                        {% elif provider.status == 'degraded' %}
-                            <span class="badge bg-warning">Degraded</span>
-                        {% else %}
-                            <span class="badge bg-danger">Offline</span>
-                        {% endif %}
+<div class="provider-status-page">
+    <div class="provider-status-head">
+        <div>
+            <h2>AI Provider Status</h2>
+            <p class="provider-status-subtitle">Check provider connectivity, configured accounts, model access and storage readiness.</p>
+        </div>
+        <button type="button" class="btn btn-outline-secondary" onclick="window.location.reload()">
+            <i class="fa-solid fa-rotate me-1" aria-hidden="true"></i> Refresh status
+        </button>
+    </div>
+
+    <div class="provider-grid">
+        {% for key, provider in providers.items() %}
+        <section class="provider-card">
+            <div class="provider-card-top">
+                <div>
+                    <h3 class="provider-name">{{ provider.name }}</h3>
+                    <p class="provider-detail">{{ provider.detail }}</p>
+                </div>
+                <span class="provider-pill {{ provider.status|lower }}">
+                    {% if provider.status == 'healthy' %}● Healthy
+                    {% elif provider.status == 'configured' %}● Configured
+                    {% elif provider.status == 'incomplete' %}● Incomplete
+                    {% elif provider.status == 'not_configured' %}● Not configured
+                    {% elif provider.status == 'degraded' %}● Degraded
+                    {% else %}● Offline{% endif %}
+                </span>
+            </div>
+            <div class="provider-card-body">
+                {% if provider.model %}
+                <div class="provider-metric"><span>Active model</span><strong>{{ provider.model }}</strong></div>
+                {% endif %}
+                {% if provider.accounts_count is defined %}
+                <div class="provider-metric"><span>Configured accounts</span><strong>{{ provider.accounts_count }}</strong></div>
+                {% endif %}
+                {% if provider.credits is defined %}
+                <div class="provider-metric"><span>Available credits</span><strong>{% if provider.credits is not none %}{{ provider.credits }}{% else %}Not connected{% endif %}</strong></div>
+                <p class="provider-detail">{{ provider.credits_detail }}</p>
+                {% endif %}
+                {% if provider.storage_status is defined %}
+                <div class="provider-metric"><span>Media storage</span><strong>{{ provider.storage_status }}</strong></div>
+                {% endif %}
+
+                {% if provider.accounts %}
+                <div class="provider-section-label">Account pool</div>
+                {% for account in provider.accounts %}
+                <div class="provider-account">
+                    <div>
+                        <strong>{{ account.name or ('Account ' ~ loop.index) }}</strong>
+                        <small>{% if account.in_cooldown %}Cooling down · {{ account.cooldown_remaining }}s remaining{% else %}Ready for use{% endif %}</small>
                     </div>
-                    
-                    <ul class="list-group list-group-flush small mb-3">
-                        <li class="list-group-item d-flex justify-content-between px-0">
-                            <span>Requests:</span>
-                            <strong>{{ provider.total_requests }}</strong>
-                        </li>
-                        <li class="list-group-item d-flex justify-content-between px-0">
-                            <span>Success Rate:</span>
-                            <strong>
-                                {% if provider.total_requests > 0 %}
-                                    {{ ((provider.success_count / provider.total_requests) * 100)|round }}%
-                                {% else %}
-                                    0%
-                                {% endif %}
-                            </strong>
-                        </li>
-                        <li class="list-group-item d-flex justify-content-between px-0">
-                            <span>Avg Latency:</span>
-                            <strong>{{ provider.avg_latency|round(2) }}s</strong>
-                        </li>
-                        {% if provider.last_error %}
-                        <li class="list-group-item px-0 text-danger text-truncate" title="{{ provider.last_error }}">
-                            <small>Error: {{ provider.last_error }}</small>
-                        </li>
-                        {% endif %}
-                    </ul>
+                    {% if account.in_cooldown %}
+                    <span class="provider-pill degraded">Cooldown</span>
+                    {% else %}
+                    <span class="provider-pill healthy">Ready</span>
+                    {% endif %}
+                </div>
+                {% endfor %}
+                {% endif %}
 
-                    <button class="btn btn-outline-primary btn-sm w-100 test-btn" data-provider="{{ provider.provider_name }}">
-                        Test Connection
-                    </button>
-                    <div class="test-result mt-2 small text-center" style="display: none;"></div>
+                <div class="provider-actions">
+                    {% if provider.dashboard_url %}
+                    <a class="btn btn-sm btn-outline-primary" href="{{ provider.dashboard_url }}" target="_blank" rel="noopener noreferrer">
+                        Open provider dashboard <i class="fa-solid fa-arrow-up-right-from-square ms-1" aria-hidden="true"></i>
+                    </a>
+                    {% endif %}
                 </div>
             </div>
-        </div>
-        {% else %}
-        <div class="col-12">
-            <div class="alert alert-info">No providers have been registered yet. They will appear here once the first request is routed to them.</div>
-        </div>
+        </section>
         {% endfor %}
     </div>
+    <p class="provider-status-subtitle mt-4"><i class="fa-solid fa-shield-halved me-1" aria-hidden="true"></i> Secret keys, access tokens and account identifiers are never displayed here.</p>
 </div>
-
-<script>
-document.addEventListener('DOMContentLoaded', () => {
-    document.querySelectorAll('.test-btn').forEach(btn => {
-        btn.addEventListener('click', async (e) => {
-            const provider = e.target.getAttribute('data-provider');
-            const resultDiv = e.target.nextElementSibling;
-            
-            e.target.disabled = true;
-            e.target.innerText = "Testing...";
-            resultDiv.style.display = 'block';
-            resultDiv.className = "test-result mt-2 small text-center text-muted";
-            resultDiv.innerText = "Pinging API...";
-            
-            try {
-                const res = await fetch('/admin/providers/test', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({provider: provider})
-                });
-                const data = await res.json();
-                
-                if(data.success) {
-                    resultDiv.className = "test-result mt-2 small text-center text-success";
-                    resultDiv.innerText = `Success (${data.latency}s): "${data.response}"`;
-                } else {
-                    resultDiv.className = "test-result mt-2 small text-center text-danger";
-                    resultDiv.innerText = `Failed: ${data.error}`;
-                }
-            } catch (err) {
-                resultDiv.className = "test-result mt-2 small text-center text-danger";
-                resultDiv.innerText = `Network Error`;
-            } finally {
-                e.target.disabled = false;
-                e.target.innerText = "Test Connection";
-            }
-        });
-    });
-});
-</script>
 {% endblock %}
