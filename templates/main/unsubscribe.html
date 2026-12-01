@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}Email Preferences — Afrigen{% endblock %}
+
+{% block content %}
+<div class="container py-5" style="max-width: 560px;">
+  <div class="card bg-dark border-secondary shadow-lg rounded-4 p-4 text-center">
+    <div class="mb-3">
+      <div class="d-inline-flex align-items-center justify-content-center rounded-circle" style="width: 56px; height: 56px; background: rgba(245, 166, 35, 0.14); color: #F5A623;">
+        <i class="fa-solid fa-envelope-circle-check fa-lg"></i>
+      </div>
+    </div>
+
+    {% if unsubscribed %}
+      <h3 class="text-white fw-bold mb-2">You've Been Unsubscribed</h3>
+      <p class="text-secondary mb-4">
+        <strong class="text-light">{{ email }}</strong> has been removed from Afrigen newsletter dispatches. You can still receive essential account or password emails.
+      </p>
+      <a href="{{ url_for('main.index') }}" class="btn btn-warning fw-bold px-4 rounded-pill">Return to Afrigen</a>
+    {% else %}
+      <h3 class="text-white fw-bold mb-2">Manage Newsletter Subscription</h3>
+      <p class="text-secondary mb-4">
+        Enter your email address or confirm below to opt out of Afrigen Creator Dispatch emails.
+      </p>
+      <form method="POST" action="{{ url_for('main.unsubscribe') }}" class="text-start">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if token %}
+        <input type="hidden" name="token" value="{{ token }}">
+        {% endif %}
+        <div class="mb-3">
+          <label for="unsubEmail" class="form-label text-light small fw-semibold">Email Address</label>
+          <input type="email" id="unsubEmail" name="email" value="{{ email or '' }}" class="form-control bg-dark text-white border-secondary" placeholder="you@example.com" required>
+        </div>
+        <button type="submit" class="btn btn-outline-danger w-100 rounded-pill fw-semibold">
+          Unsubscribe from Newsletter
+        </button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

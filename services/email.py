@@ -406,3 +406,84 @@ def send_feedback_email(user_email, rating, feedback_text, feature):
         print("Feedback email sent!")
     except Exception as e:
         print(f"Feedback email error: {e}")
+
+
+def wrap_newsletter_email_html(body_html, unsubscribe_url=None, preheader=""):
+    """Wrap newsletter HTML content in Afrigen's responsive dark-gold magazine frame."""
+    unsub_href = unsubscribe_url or f"{BASE_URL}/unsubscribe"
+    safe_preheader = html.escape(preheader or "Creative AI dispatches & studio tools from Afrigen.")
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Afrigen Dispatch</title>
+</head>
+<body style="margin:0;padding:0;background-color:#070A12;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">{safe_preheader}</div>
+  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color:#070A12;">
+    <tr>
+      <td align="center" style="padding:36px 16px;">
+        <table width="580" border="0" cellspacing="0" cellpadding="0" style="max-width:580px;width:100%;background-color:#0E1422;border:1px solid #1F2A3F;border-radius:16px;overflow:hidden;">
+          <tr><td style="height:3px;background:linear-gradient(90deg,#F5A623,#FFD175,#F5A623);"></td></tr>
+          <tr>
+            <td style="padding:28px 32px 16px 32px;border-bottom:1px solid #1B2538;">
+              <table width="100%" border="0" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td align="left">
+                    <span style="color:#F5A623;font-size:15px;font-weight:800;letter-spacing:2px;text-transform:uppercase;">AFRIGEN</span>
+                    <span style="color:#64748B;font-size:12px;margin-left:8px;">CREATOR DISPATCH</span>
+                  </td>
+                  <td align="right">
+                    <a href="{BASE_URL}" target="_blank" style="color:#94A3B8;font-size:12px;text-decoration:none;">afrigen.com.ng</a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:32px;">
+              {body_html}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 32px 28px 32px;border-top:1px solid #1B2538;background-color:#0A0F1A;">
+              <p style="color:#94A3B8;font-size:12px;line-height:1.6;margin:0 0 8px 0;">
+                Africa Creates, AI Generates 🌍 · <a href="{BASE_URL}/create" style="color:#F5A623;text-decoration:none;">Open Creation Studio</a>
+              </p>
+              <p style="color:#64748B;font-size:11px;line-height:1.5;margin:0;">
+                You received this dispatch because you opted in to Afrigen updates.
+                <a href="{unsub_href}" style="color:#94A3B8;text-decoration:underline;margin-left:6px;">Unsubscribe</a>
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+
+
+def send_newsletter_email(to_email, subject, html_body, unsubscribe_url=None, preheader=""):
+    """Send a single newsletter dispatch via Resend with List-Unsubscribe headers.
+
+    Returns (ok: bool, error_message: Optional[str]).
+    """
+    try:
+        unsub_href = unsubscribe_url or f"{BASE_URL}/unsubscribe"
+        payload = {
+            "from": FROM_EMAIL,
+            "to": to_email,
+            "subject": subject,
+            "html": wrap_newsletter_email_html(html_body, unsubscribe_url=unsub_href, preheader=preheader),
+            "headers": {
+                "List-Unsubscribe": f"<{unsub_href}>",
+                "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+            },
+        }
+        resend.Emails.send(payload)
+        return True, None
+    except Exception as exc:
+        logger.warning("Newsletter email failed for %s: %s", to_email, exc)
+        return False, str(exc)

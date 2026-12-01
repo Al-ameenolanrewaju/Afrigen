@@ -1,0 +1,398 @@
+{% extends "admin_base.html" %}
+
+{% block title %}Newsletter Studio{% endblock %}
+
+{% block content %}
+<style>
+  .nl-shell { max-width: 1240px; margin: 0 auto; }
+  .nl-hero {
+    background: linear-gradient(135deg, #111827 0%, #151E30 100%);
+    border: 1px solid #263449;
+    border-radius: 16px;
+    padding: 24px 26px;
+    margin-bottom: 22px;
+  }
+  .nl-stat-card {
+    background: #131B2A;
+    border: 1px solid #222F43;
+    border-radius: 14px;
+    padding: 18px 20px;
+    height: 100%;
+  }
+  .nl-stat-label { color: #94A3B8; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+  .nl-stat-value { color: #F8FAFC; font-size: 26px; font-weight: 800; margin-top: 6px; }
+  .nl-panel {
+    background: #131B2A;
+    border: 1px solid #222F43;
+    border-radius: 16px;
+    padding: 24px;
+    margin-bottom: 22px;
+  }
+  .nl-panel-title { color: #F5A623; font-size: 16px; font-weight: 700; margin-bottom: 16px; display: flex; align-items: center; gap: 10px; }
+  .nl-input {
+    background: #0B101B !important;
+    border: 1px solid #2C3A52 !important;
+    color: #F8FAFC !important;
+    border-radius: 10px !important;
+  }
+  .nl-input::placeholder { color: #94A3B8 !important; opacity: 1; }
+  .nl-input:focus { border-color: #F5A623 !important; box-shadow: 0 0 0 0.2rem rgba(245, 166, 35, 0.16) !important; }
+  .nl-preview-frame {
+    background: #070A12;
+    border: 1px solid #263449;
+    border-radius: 14px;
+    padding: 24px;
+    min-height: 360px;
+    max-height: 520px;
+    overflow-y: auto;
+    color: #E2E8F0;
+    line-height: 1.7;
+  }
+  .nl-btn-gold {
+    background: #F5A623;
+    color: #0B0F19;
+    font-weight: 700;
+    border: none;
+    border-radius: 10px;
+    padding: 10px 18px;
+  }
+  .nl-btn-gold:hover { background: #FBBF49; color: #0B0F19; }
+</style>
+
+<div class="nl-shell">
+  <!-- Header -->
+  <div class="nl-hero d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div>
+      <span class="badge mb-2" style="background: rgba(52, 211, 153, 0.16); color: #34D399; border: 1px solid rgba(52, 211, 153, 0.35);">
+        MANUAL AUTHORING &bull; {{ daily_batch_limit }}/DAY BATCH ENGINE
+      </span>
+      <h3 class="text-white fw-bold mb-1"><i class="fa-solid fa-envelope-open-text me-2 text-warning"></i>Newsletter Studio</h3>
+      <p class="mb-0" style="color: #CBD5E1; font-size: 14px;">
+        Write your own issue, preview &amp; test, approve, and deliver automatically in safe batches of <strong>{{ daily_batch_limit }} recipients per day</strong>.
+      </p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <form method="POST" action="{{ url_for('main.admin_newsletter_sync') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="sync_users">
+        <button type="submit" class="btn btn-sm" style="background: #1F2937; color: #E2E8F0; border: 1px solid #374151; padding: 9px 14px; border-radius: 8px; font-weight: 600;">
+          <i class="fa-solid fa-rotate me-1 text-info"></i> Sync Users to List
+        </button>
+      </form>
+      <a href="{{ url_for('main.admin') }}" class="btn btn-sm" style="background: #1F2937; color: #CBD5E1; border: 1px solid #374151; padding: 9px 14px; border-radius: 8px;">
+        &larr; Command Center
+      </a>
+    </div>
+  </div>
+
+  <!-- Stats Row -->
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+      <div class="nl-stat-card">
+        <div class="nl-stat-label">Active Recipients</div>
+        <div class="nl-stat-value" style="color: #34D399;">{{ stats.active_recipients }}</div>
+        <div class="small mt-1" style="color: #94A3B8;">Opted-in &amp; deliverable</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="nl-stat-card">
+        <div class="nl-stat-label">Daily Batch Cap</div>
+        <div class="nl-stat-value" style="color: #F5A623;">{{ daily_batch_limit }} / day</div>
+        <div class="small mt-1" style="color: #94A3B8;">09:00 WAT daily schedule</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="nl-stat-card">
+        <div class="nl-stat-label">Opt-Outs</div>
+        <div class="nl-stat-value" style="color: #F87171;">{{ stats.opt_outs }}</div>
+        <div class="small mt-1" style="color: #94A3B8;">Excluded automatically</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="nl-stat-card">
+        <div class="nl-stat-label">Completed Issues</div>
+        <div class="nl-stat-value">{{ stats.sent_issues }}</div>
+        <div class="small mt-1" style="color: #94A3B8;">100% delivered</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Active Approved Daily Batch Campaign -->
+  {% if active_campaign and campaign_progress %}
+  <div class="nl-panel" style="border-color: rgba(52, 211, 153, 0.45); background: linear-gradient(135deg, rgba(16, 185, 129, 0.08), #131B2A);">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+      <div>
+        <div class="d-flex align-items-center gap-2 mb-1">
+          <span class="badge {% if active_campaign.status == 'approved' %}bg-success{% elif active_campaign.status == 'paused' %}bg-secondary{% else %}bg-warning text-dark{% endif %}">
+            {{ active_campaign.status|upper }}
+          </span>
+          <span class="small" style="color: #94A3B8;">Issue #{{ active_campaign.id }} &bull; Daily Limit: {{ campaign_progress.daily_limit }}/day</span>
+        </div>
+        <h4 class="text-white fw-bold mb-1">{{ active_campaign.subject }}</h4>
+        <div class="small" style="color: #CBD5E1;">
+          Delivered: <strong class="text-success">{{ campaign_progress.delivered }}</strong> / {{ campaign_progress.total_audience }}
+          &bull; Remaining: <strong class="text-warning">{{ campaign_progress.remaining }}</strong>
+          &bull; Sent Today: <strong>{{ campaign_progress.sent_today }} / {{ campaign_progress.daily_limit }}</strong>
+          {% if campaign_progress.failed %}&bull; Failed: <strong class="text-danger">{{ campaign_progress.failed }}</strong>{% endif %}
+        </div>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        {% if active_campaign.status == 'approved' %}
+        <form method="POST" action="{{ url_for('main.admin_newsletter_send_batch') }}" onsubmit="return confirm('Send today\'s batch (up to {{ campaign_progress.remaining_today_allowance }} recipients) now?');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="issue_id" value="{{ active_campaign.id }}">
+          <button type="submit" class="nl-btn-gold" {% if campaign_progress.daily_cap_reached or campaign_progress.remaining == 0 %}disabled{% endif %}>
+            <i class="fa-solid fa-paper-plane me-1"></i>
+            {% if campaign_progress.daily_cap_reached %}
+              Today's {{ campaign_progress.daily_limit }} Sent
+            {% else %}
+              Send Batch Now ({{ [campaign_progress.remaining, campaign_progress.remaining_today_allowance]|min }})
+            {% endif %}
+          </button>
+        </form>
+        {% endif %}
+        <form method="POST" action="{{ url_for('main.admin_newsletter_pause') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="issue_id" value="{{ active_campaign.id }}">
+          <button type="submit" class="btn btn-outline-light fw-semibold">
+            {% if active_campaign.status == 'paused' %}<i class="fa-solid fa-play me-1"></i> Resume{% else %}<i class="fa-solid fa-pause me-1"></i> Pause{% endif %}
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Progress Bar -->
+    <div class="progress" style="height: 10px; background: #0B101B; border-radius: 99px;">
+      <div class="progress-bar bg-success" role="progressbar" style="width: {{ campaign_progress.percent }}%;" aria-valuenow="{{ campaign_progress.percent }}" aria-valuemin="0" aria-valuemax="100"></div>
+    </div>
+    <div class="d-flex justify-content-between small mt-2" style="color: #94A3B8;">
+      <span>{{ campaign_progress.percent }}% complete</span>
+      <span>
+        {% if campaign_progress.daily_cap_reached and campaign_progress.remaining > 0 %}
+          Next automatic batch of {{ campaign_progress.daily_limit }} runs tomorrow at 09:00 WAT.
+        {% elif campaign_progress.remaining > 0 %}
+          Runs daily automatically at 09:00 WAT ({{ campaign_progress.daily_limit }}/day) or click "Send Batch Now".
+        {% else %}
+          All opted-in recipients delivered!
+        {% endif %}
+      </span>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Write -> Approve Draft Editor & Live Preview -->
+  <div class="row g-4 mb-4">
+    <div class="col-lg-6">
+      <div class="nl-panel h-100 mb-0">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <div class="nl-panel-title mb-0"><i class="fa-solid fa-pen-to-square"></i> Write &amp; Approve Issue</div>
+          {% if draft %}
+          <span class="badge bg-info text-dark">DRAFT #{{ draft.id }}</span>
+          {% else %}
+          <span class="badge bg-secondary">NEW ISSUE</span>
+          {% endif %}
+        </div>
+
+        <form method="POST" action="{{ url_for('main.admin_newsletter_save') }}" id="newsletterEditForm">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          {% if draft %}
+          <input type="hidden" name="issue_id" value="{{ draft.id }}">
+          {% endif %}
+
+          <div class="mb-3">
+            <label class="form-label text-light small fw-semibold">Email Subject Line</label>
+            <input type="text" name="subject" id="nlSubjectInput" class="form-control nl-input" value="{{ draft.subject if draft else '' }}" placeholder="Write your newsletter subject..." required>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label text-light small fw-semibold">
+              Newsletter Content <span class="text-muted fw-normal">(Plain text paragraphs or HTML supported)</span>
+            </label>
+            <textarea name="body" id="nlBodyInput" rows="13" class="form-control nl-input" style="font-size: 14px;" placeholder="Write your newsletter here...&#10;&#10;Separate paragraphs with a blank line, or paste clean HTML." required>{{ draft.body if draft else '' }}</textarea>
+          </div>
+
+          <div class="d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-outline-light fw-semibold">
+              <i class="fa-solid fa-floppy-disk me-1"></i> Save Draft
+            </button>
+
+            <button type="submit" formaction="{{ url_for('main.admin_newsletter_approve') }}" class="nl-btn-gold" onclick="return confirm('Approve this issue for daily batch delivery at {{ daily_batch_limit }} recipients/day?');">
+              <i class="fa-solid fa-check-double me-1"></i> Approve ({{ daily_batch_limit }}/day)
+            </button>
+
+            {% if draft %}
+            <button type="submit" formaction="{{ url_for('main.admin_newsletter_delete') }}" class="btn btn-outline-danger ms-auto" onclick="return confirm('Delete this draft?');">
+              <i class="fa-solid fa-trash"></i>
+            </button>
+            {% endif %}
+          </div>
+        </form>
+
+        <hr style="border-color: #222F43; margin: 20px 0;">
+
+        <!-- Test Send Before Approving -->
+        <form method="POST" action="{{ url_for('main.admin_newsletter_test') }}" class="d-flex gap-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="subject" id="testSubjectSync">
+          <input type="hidden" name="body" id="testBodySync">
+          <input type="email" name="test_email" class="form-control nl-input" value="{{ current_user.email }}" placeholder="Test email address..." required>
+          <button type="submit" class="btn btn-outline-info text-nowrap fw-semibold" onclick="syncTestFields()">
+            <i class="fa-solid fa-flask me-1"></i> Send Test
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="nl-panel h-100 mb-0">
+        <div class="nl-panel-title"><i class="fa-solid fa-eye"></i> Live Email Preview</div>
+        <div class="small mb-2" style="color: #94A3B8;">
+          Subject: <strong class="text-white" id="nlPreviewSubject">{{ draft.subject if draft else 'Write a subject line to preview' }}</strong>
+        </div>
+        <div class="nl-preview-frame" id="nlPreviewFrame">
+          {% if preview_html %}
+            {{ preview_html|safe }}
+          {% else %}
+            <div class="text-center py-5" style="color: #64748B;">
+              <i class="fa-solid fa-pen-nib fa-2x mb-3"></i>
+              <p class="mb-0">Start typing your newsletter on the left to preview how it will appear in subscribers' inboxes.</p>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Subscribers & Campaign History -->
+  <div class="row g-4">
+    <div class="col-lg-5">
+      <div class="nl-panel h-100 mb-0">
+        <div class="nl-panel-title"><i class="fa-solid fa-user-plus"></i> Subscribers ({{ stats.opted_in_subscribers }} Opted-In)</div>
+        <form method="POST" action="{{ url_for('main.admin_newsletter_sync') }}" class="row g-2 mb-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="add_subscriber">
+          <div class="col-5">
+            <input type="text" name="name" class="form-control form-control-sm nl-input" placeholder="Name">
+          </div>
+          <div class="col-5">
+            <input type="email" name="email" class="form-control form-control-sm nl-input" placeholder="email@domain.com" required>
+          </div>
+          <div class="col-2 d-grid">
+            <button type="submit" class="btn btn-sm btn-warning fw-bold">+</button>
+          </div>
+        </form>
+
+        <div class="table-responsive" style="max-height: 320px; overflow-y: auto;">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>Subscriber</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for sub in recent_subscribers %}
+              <tr>
+                <td>
+                  <div class="text-white fw-semibold" style="font-size: 13px;">{{ sub.name }}</div>
+                  <div style="color: #94A3B8; font-size: 12px;">{{ sub.email }}</div>
+                </td>
+                <td>
+                  {% if sub.newsletter %}
+                  <span class="badge bg-success bg-opacity-25 text-success">OPTED IN</span>
+                  {% else %}
+                  <span class="badge bg-secondary bg-opacity-25 text-secondary">OPTED OUT</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% else %}
+              <tr><td colspan="2" class="text-center text-muted py-3">No subscribers yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-7">
+      <div class="nl-panel h-100 mb-0">
+        <div class="nl-panel-title"><i class="fa-solid fa-clock-rotate-left"></i> Completed Newsletter History</div>
+        <div class="table-responsive">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>Issue</th>
+                <th>Status</th>
+                <th>Delivered</th>
+                <th>Failed</th>
+                <th>Completed</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for issue in past_issues %}
+              <tr>
+                <td>
+                  <div class="text-white fw-semibold" style="font-size: 13px;">{{ issue.subject }}</div>
+                </td>
+                <td>
+                  {% if issue.status == 'sent' %}
+                  <span class="badge bg-success bg-opacity-25 text-success">SENT</span>
+                  {% else %}
+                  <span class="badge bg-danger bg-opacity-25 text-danger">{{ issue.status|upper }}</span>
+                  {% endif %}
+                </td>
+                <td class="text-success fw-bold">{{ issue.recipients_count or 0 }}</td>
+                <td class="text-danger">{{ issue.failed_count or 0 }}</td>
+                <td style="color: #94A3B8; font-size: 12px;">
+                  {{ (issue.sent_at or issue.created_at).strftime('%b %d, %Y %H:%M') if (issue.sent_at or issue.created_at) else '—' }}
+                </td>
+              </tr>
+              {% else %}
+              <tr><td colspan="5" class="text-center text-muted py-3">No completed newsletter broadcasts yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const subjInput = document.getElementById('nlSubjectInput');
+  const bodyInput = document.getElementById('nlBodyInput');
+  const prevSubj = document.getElementById('nlPreviewSubject');
+  const prevFrame = document.getElementById('nlPreviewFrame');
+
+  function formatPreview(raw) {
+    if (!raw || !raw.trim()) return '';
+    if (/<(p|div|h[1-6]|table|ul|ol|blockquote|br)\b/i.test(raw)) {
+      return raw;
+    }
+    const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return raw.trim().split(/\r?\n\s*\r?\n/).map(block => {
+      const lines = block.split(/\r?\n/).map(l => esc(l.trim())).filter(Boolean);
+      if (!lines.length) return '';
+      return `<p style="color:#E2E8F0;font-size:15px;line-height:1.7;margin:0 0 16px 0;">${lines.join('<br>')}</p>`;
+    }).join('');
+  }
+
+  if (subjInput && prevSubj) {
+    subjInput.addEventListener('input', () => {
+      prevSubj.textContent = subjInput.value || 'Write a subject line to preview';
+    });
+  }
+  if (bodyInput && prevFrame) {
+    bodyInput.addEventListener('input', () => {
+      prevFrame.innerHTML = formatPreview(bodyInput.value) || '<div class="text-center py-5" style="color:#64748B;">Start typing to preview...</div>';
+    });
+  }
+})();
+
+function syncTestFields() {
+  document.getElementById('testSubjectSync').value = document.getElementById('nlSubjectInput').value;
+  document.getElementById('testBodySync').value = document.getElementById('nlBodyInput').value;
+}
+</script>
+{% endblock %}

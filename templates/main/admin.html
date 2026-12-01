@@ -26,6 +26,9 @@
         <a href="{{ url_for('main.admin_youtube_automation') }}" class="btn btn-sm d-inline-flex align-items-center gap-2" style="background: rgba(239, 68, 68, 0.15); color: #F87171; border: 1px solid rgba(239, 68, 68, 0.4); font-weight: 700; border-radius: 6px; padding: 7px 14px; text-decoration: none;">
             <i class="fa-brands fa-youtube" style="color: #FF4444;"></i> YouTube Autopilot
         </a>
+        <a href="{{ url_for('main.admin_newsletter') }}" class="btn btn-sm d-inline-flex align-items-center gap-2" style="background: rgba(52, 211, 153, 0.15); color: #34D399; border: 1px solid rgba(52, 211, 153, 0.4); font-weight: 700; border-radius: 6px; padding: 7px 14px; text-decoration: none;">
+            <i class="fa-solid fa-envelope-open-text"></i> Newsletter Studio
+        </a>
         <a href="{{ url_for('main.admin_promo_campaigns') }}" class="btn btn-sm d-inline-flex align-items-center gap-2" style="background: #F5A623; color: #0B0F19; font-weight: 700; border-radius: 6px; padding: 7px 14px; text-decoration: none;">
             <i class="fa-solid fa-bullhorn"></i> Blast Promo Campaign
         </a>
@@ -186,12 +189,26 @@
                 <div class="col-12 admin-stat-sub">No website visits recorded in the last 30 days.</div>
             {% endfor %}
         </div>
+        {% if visit_country_breakdown %}
+        <hr style="border-color: #1F2937; margin: 16px 0 12px 0;">
+        <div class="small fw-bold text-muted mb-2">TOP VISITOR COUNTRIES (30 DAYS)</div>
+        <div class="row g-2">
+            {% for vcountry, vcount in visit_country_breakdown.items() %}
+                <div class="col-6 col-md-3">
+                    <div class="p-2 rounded d-flex justify-content-between align-items-center" style="background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.2);">
+                        <span style="font-size: 13px; color: #E2E8F0;"><i class="fa-solid fa-earth-africa me-1 text-success"></i>{{ vcountry }}</span>
+                        <strong style="color: #34D399; font-size: 13px;">{{ vcount }}</strong>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+        {% endif %}
     </div>
 
     <!-- Breakdown Grid: Sources, Countries, Referrals -->
     <div class="row g-4">
         <!-- Signup Sources -->
-        <div class="col-md-6">
+        <div class="col-md-4">
             <div class="admin-chart-container h-100 mb-0">
                 <h5 class="admin-chart-title mb-3"><i class="fa-solid fa-arrow-right-to-bracket me-2 text-info"></i>Signup Sources</h5>
                 {% for source, count in source_breakdown.items() %}
@@ -209,8 +226,27 @@
             </div>
         </div>
 
+        <!-- Top Signup Countries -->
+        <div class="col-md-4">
+            <div class="admin-chart-container h-100 mb-0">
+                <h5 class="admin-chart-title mb-3"><i class="fa-solid fa-globe me-2 text-warning"></i>Creator Countries</h5>
+                {% for country_name, count in top_countries %}
+                    {% set percentage = (count / total_users * 100) if total_users else 0 %}
+                    <div class="d-flex justify-content-between align-items-center mb-2 p-2 rounded" style="background: rgba(255,255,255,0.02);">
+                        <span style="font-size: 13px;">{{ country_name }}</span>
+                        <span>
+                            <strong style="color: #F5A623;">{{ count }}</strong>
+                            <span class="admin-stat-sub">({{ "{:.1f}".format(percentage) }}%)</span>
+                        </span>
+                    </div>
+                {% else %}
+                    <div class="admin-stat-sub">No country data recorded yet.</div>
+                {% endfor %}
+            </div>
+        </div>
+
         <!-- Referral Conversion -->
-        <div class="col-md-6">
+        <div class="col-md-4">
             <div class="admin-chart-container h-100 mb-0">
                 <h5 class="admin-chart-title mb-3"><i class="fa-solid fa-gift me-2 text-success"></i>Referral Engine</h5>
                 <div class="d-flex justify-content-between mb-2"><span>Codes Generated</span><strong style="color: #F0F6FC;">{{ referral_codes_total }}</strong></div>
@@ -279,7 +315,7 @@
                         <td>
                             <div class="fw-bold" style="color: white; font-size: 14px;">{{ user.username }}</div>
                             <div style="font-size: 11px; color: var(--admin-text);">
-                                {{ user.signup_source or 'direct' }}
+                                {{ user.signup_source or 'direct' }}{% if user.country and user.country != 'Unknown' %} · <span style="color: #F5A623;">{{ user.country }}</span>{% endif %}
                             </div>
                         </td>
                         <td style="color: #C9D1D9; font-size: 13px;">{{ user.email }}</td>
@@ -917,6 +953,15 @@
                         </div>
                         <a href="{{ url_for('main.admin_youtube_automation') }}" class="btn-admin text-decoration-none" style="color: #F87171; border-color: rgba(239, 68, 68, 0.4);">
                             Launch &rarr;
+                        </a>
+                    </div>
+                    <div class="p-3 rounded d-flex justify-content-between align-items-center" style="background: rgba(52, 211, 153, 0.08); border: 1px solid rgba(52, 211, 153, 0.25);">
+                        <div>
+                            <strong style="color: #34D399;"><i class="fa-solid fa-envelope-open-text me-1"></i> Newsletter Studio</strong>
+                            <div class="small text-muted">Write, approve &amp; send daily batches at 80 recipients/day with opt-out sync</div>
+                        </div>
+                        <a href="{{ url_for('main.admin_newsletter') }}" class="btn-admin text-decoration-none" style="color: #34D399; border-color: rgba(52, 211, 153, 0.4);">
+                            Open Studio &rarr;
                         </a>
                     </div>
                     <div class="p-3 rounded d-flex justify-content-between align-items-center" style="background: #111827; border: 1px solid #1F2937;">

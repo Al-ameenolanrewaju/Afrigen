@@ -95,7 +95,7 @@ class User(UserMixin, db.Model):
     # Profile & Settings
     profile_picture = db.Column(db.String(500), nullable=True)
     email_notifications = db.Column(db.Boolean, default=True)
-    marketing_emails = db.Column(db.Boolean, default=False)
+    marketing_emails = db.Column(db.Boolean, default=True)
     product_updates = db.Column(db.Boolean, default=True)
     default_ai_provider = db.Column(db.String(50), nullable=True, default='gemini')
 
@@ -130,6 +130,7 @@ class WebsiteVisit(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     source = db.Column(db.String(120), nullable=False, index=True)
+    country = db.Column(db.String(100), nullable=True, index=True)
     landing_page = db.Column(db.String(500), nullable=False)
     created_at = db.Column(
         db.DateTime,
@@ -387,27 +388,47 @@ class Subscriber(db.Model):
 
 
 class NewsletterIssue(db.Model):
-    """A weekly newsletter. The most recent row with status='draft' is the
-    'current draft' the admin can edit before it ships."""
+    """A newsletter written and approved by the admin, delivered in daily batches."""
     __tablename__ = "newsletter_issues"
 
     id = db.Column(db.Integer, primary_key=True)
     subject = db.Column(db.String(300), nullable=False, default="")
     body = db.Column(db.Text, nullable=False, default="")  # HTML body, editable
-    research_sources_json = db.Column(db.Text, nullable=True)  # Editorial evidence shown in admin review
-    status = db.Column(db.String(20), default="draft")      # draft | sent
-    auto_generated = db.Column(db.Boolean, default=True)
+    research_sources_json = db.Column(db.Text, nullable=True)  # Legacy metadata
+    status = db.Column(db.String(20), default="draft")      # draft | approved | sending | paused | sent | failed
+    auto_generated = db.Column(db.Boolean, default=False)
+    daily_batch_size = db.Column(db.Integer, default=80)
     recipients_count = db.Column(db.Integer, default=0)
     attempted_count = db.Column(db.Integer, nullable=True)
     failed_count = db.Column(db.Integer, nullable=True)
     delivery_failures = db.Column(db.Text, nullable=True)
     send_attempted_at = db.Column(db.DateTime, nullable=True)
+    approved_at = db.Column(db.DateTime, nullable=True)
+    last_batch_at = db.Column(db.DateTime, nullable=True)
 
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     sent_at = db.Column(db.DateTime, nullable=True)
 
     def __repr__(self):
         return f"<NewsletterIssue {self.id} {self.status}>"
+
+
+class NewsletterDelivery(db.Model):
+    """Per-recipient delivery ledger so daily 80-recipient batches never duplicate."""
+    __tablename__ = "newsletter_deliveries"
+    __table_args__ = (
+        db.UniqueConstraint("issue_id", "email", name="uq_newsletter_delivery_issue_email"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    issue_id = db.Column(db.Integer, db.ForeignKey("newsletter_issues.id", ondelete="CASCADE"), nullable=False, index=True)
+    email = db.Column(db.String(120), nullable=False, index=True)
+    status = db.Column(db.String(20), nullable=False, default="sent")  # sent | failed
+    error = db.Column(db.Text, nullable=True)
+    batch_date = db.Column(db.String(10), nullable=True, index=True)  # YYYY-MM-DD
+    sent_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+
+    issue = db.relationship("NewsletterIssue", backref=db.backref("deliveries", cascade="all, delete-orphan"))
 
 class UserContent(db.Model):
     """Unified user-owned content library for generated assets.

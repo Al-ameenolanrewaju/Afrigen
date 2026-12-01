@@ -120,6 +120,13 @@ def _dashboard_data(days, start, end, previous_start):
             Generation.created_at >= day_start, Generation.created_at < day_end
         )))
 
+    countries = db.session.query(
+        User.country, func.count(User.id).label("total")
+    ).filter(
+        User.signup_at >= start, User.signup_at < end,
+        User.country.isnot(None), User.country != "", User.country != "Unknown"
+    ).group_by(User.country).order_by(func.count(User.id).desc()).limit(8).all()
+
     sources = db.session.query(
         User.signup_source, func.count(User.id).label("total")
     ).filter(
@@ -168,7 +175,8 @@ def _dashboard_data(days, start, end, previous_start):
         "referral_signups": referral_signups, "active_incidents": active_incidents,
         "labels": daily_labels, "daily_signups": daily_signups,
         "daily_generations": daily_generations,
-                "sources": [{"name": row[0] or "Unknown", "count": int(row[1])} for row in sources],
+        "countries": [{"name": row[0], "count": int(row[1])} for row in countries],
+        "sources": [{"name": row[0] or "Unknown", "count": int(row[1])} for row in sources],
         "generation_types": [{"name": row[0] or "Unknown", "count": int(row[1])} for row in generation_types],
         "incidents": incidents, "monitor_snapshots": list(latest.values()),
         "provider_health": provider_health, "recent_generations": recent_generations,

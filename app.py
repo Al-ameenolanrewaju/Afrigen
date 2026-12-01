@@ -119,12 +119,22 @@ def add_security_headers(response):
 
 @app.before_request
 def capture_signup_tracking():
-    utm_source = request.args.get('utm_source')
+    from services.tracking import resolve_signup_source, get_country_from_request
+
     ref_code = request.args.get('ref')
-    if utm_source and 'signup_source' not in session:
-        session['signup_source'] = utm_source
     if ref_code and 'ref_code' not in session:
         session['ref_code'] = ref_code
+
+    existing_source = (session.get('signup_source') or '').strip().lower()
+    if not existing_source or existing_source == 'direct':
+        detected_source = resolve_signup_source(request, sess=None, default='')
+        if detected_source and detected_source != 'direct':
+            session['signup_source'] = detected_source
+
+    if not session.get('signup_country') or session.get('signup_country') == 'Unknown':
+        header_country = get_country_from_request(request, allow_network=False)
+        if header_country and header_country != 'Unknown':
+            session['signup_country'] = header_country
 
 
 @app.after_request
@@ -147,16 +157,22 @@ def track_website_visit(response):
     except (TypeError, ValueError):
         pass
 
-    utm_source = re.sub(r'[^a-zA-Z0-9._-]+', '-', request.args.get('utm_source', '').strip()).strip('-')[:120]
-    if utm_source:
-        source = utm_source.lower()
-    else:
-        referrer_host = urlparse(request.referrer or '').hostname
-        current_host = urlparse(request.host_url).hostname
-        source = referrer_host.lower()[:120] if referrer_host and referrer_host.lower() != (current_host or '').lower() else 'direct'
+    from services.tracking import resolve_visit_source, get_country_from_request
+
+    source = resolve_visit_source(request)
+    country = get_country_from_request(request, allow_network=not app.config.get("TESTING", False))
+    if country and country != 'Unknown':
+        session['signup_country'] = country
 
     try:
-        db.session.add(WebsiteVisit(source=source, landing_page=request.path[:500], created_at=now))
+        db.session.add(
+            WebsiteVisit(
+                source=source,
+                country=country if country != 'Unknown' else None,
+                landing_page=request.path[:500],
+                created_at=now,
+            )
+        )
         db.session.commit()
         session['_website_visit_at'] = now.timestamp()
     except Exception:
@@ -226,7 +242,7 @@ def ensure_legacy_schema_columns():
             if not inspector.has_table('telegram_users'):
                 TelegramUser.__table__.create(bind=db.engine, checkfirst=True)
             from models import (
-                Notification, NewsletterCampaign, MovieProject, MovieCharacter,
+                Notification, NewsletterCampaign, NewsletterDelivery, MovieProject, MovieCharacter,
                 MovieScene, MovieShot, StoryboardFrame, MovieAudioTrack,
                 MovieTimeline, MovieRenderJob,
                 DramaSeries, DramaCharacter, DramaEpisode, DramaEpisodeCharacter,
@@ -239,6 +255,8 @@ def ensure_legacy_schema_columns():
             # Retained as backing storage for social campaign outcomes.
             if not inspector.has_table('newsletter_campaigns'):
                 NewsletterCampaign.__table__.create(bind=db.engine, checkfirst=True)
+            if not inspector.has_table('newsletter_deliveries'):
+                NewsletterDelivery.__table__.create(bind=db.engine, checkfirst=True)
             for movie_table in (
                 MovieProject, MovieCharacter, MovieScene, MovieShot,
                 StoryboardFrame, MovieAudioTrack, MovieTimeline, MovieRenderJob,
@@ -264,11 +282,17 @@ def ensure_legacy_schema_columns():
                     ('last_quota_reset_at', 'TIMESTAMPTZ', None),
                 ],
                 # Additive compatibility repairs only; no records or tables are removed.
+                'website_visits': [
+                    ('country', 'VARCHAR(100)', None),
+                ],
                 'subscribers': [
                     ('updated_at', 'TIMESTAMPTZ', "UPDATE subscribers SET updated_at = created_at WHERE updated_at IS NULL")
                 ],
                 'newsletter_issues': [
                     ('research_sources_json', 'TEXT', None),
+                    ('daily_batch_size', 'INTEGER DEFAULT 80', "UPDATE newsletter_issues SET daily_batch_size = 80 WHERE daily_batch_size IS NULL"),
+                    ('approved_at', 'TIMESTAMPTZ', None),
+                    ('last_batch_at', 'TIMESTAMPTZ', None),
                 ],
                 'newsletter_campaigns': [
                     ('social_results', 'TEXT', None),
@@ -434,6 +458,17 @@ def generate_daily_content():
             pipeline.run_automatic()
         except Exception as e:
             print(f"Daily Content Engine generation failed: {e}")
+
+
+@scheduler.task('cron', id='daily_newsletter_batch', hour=8, minute=0)
+def daily_newsletter_batch_job():
+    """Send up to 80 daily recipients for the admin-approved newsletter issue (09:00 WAT)."""
+    with app.app_context():
+        try:
+            from services.newsletter import run_daily_approved_newsletter_batch
+            run_daily_approved_newsletter_batch()
+        except Exception as e:
+            logger.warning("Daily newsletter batch failed: %s", e)
 
 
 @scheduler.task('cron', id='monthly_quota_reset', day=1, hour=0, minute=0)

@@ -1473,6 +1473,20 @@ def admin():
         func.count(Generation.id).desc()
     ).limit(5).all()
 
+    # Country breakdown
+    top_countries = db.session.query(
+        User.country,
+        func.count(User.id).label('user_count'),
+    ).filter(
+        User.country.isnot(None),
+        User.country != 'Unknown',
+        User.country != '',
+    ).group_by(
+        User.country
+    ).order_by(
+        func.count(User.id).desc()
+    ).limit(8).all()
+
     # Source breakdown
     source_breakdown = dict(
         db.session.query(
@@ -1491,6 +1505,7 @@ def admin():
     visit_now = datetime.now(timezone.utc)
     website_visits_total = website_visits_7days = website_visits_30days = 0
     visit_source_breakdown = {}
+    visit_country_breakdown = {}
     try:
         visit_counts = db.session.query(
             func.count(WebsiteVisit.id).label('total'),
@@ -1505,6 +1520,19 @@ def admin():
             .filter(WebsiteVisit.created_at >= visit_now - timedelta(days=30))
             .group_by(WebsiteVisit.source)
             .order_by(func.count(WebsiteVisit.id).desc())
+            .all()
+        )
+        visit_country_breakdown = dict(
+            db.session.query(WebsiteVisit.country, func.count(WebsiteVisit.id))
+            .filter(
+                WebsiteVisit.created_at >= visit_now - timedelta(days=30),
+                WebsiteVisit.country.isnot(None),
+                WebsiteVisit.country != 'Unknown',
+                WebsiteVisit.country != '',
+            )
+            .group_by(WebsiteVisit.country)
+            .order_by(func.count(WebsiteVisit.id).desc())
+            .limit(8)
             .all()
         )
     except SQLAlchemyError:
@@ -1649,11 +1677,13 @@ def admin():
         admin_provider_error=_admin_provider_error,
         generations_7days=generations_7days,
         top_users=top_users,
+        top_countries=top_countries,
         source_breakdown=source_breakdown,
         website_visits_total=website_visits_total,
         website_visits_7days=website_visits_7days,
         website_visits_30days=website_visits_30days,
         visit_source_breakdown=visit_source_breakdown,
+        visit_country_breakdown=visit_country_breakdown,
         referral_codes_total=referral_codes_total,
         referral_codes_used=referral_codes_used,
         referral_conversion_rate=referral_conversion_rate,
@@ -3829,6 +3859,243 @@ def admin_youtube_automation_run():
     return redirect(url_for('main.admin_youtube_automation'))
 
 
+# ---------- Newsletter Engine Routes (Write -> Approve -> 80/Day Batches) ----------
+
+@main.route('/admin/newsletter', methods=['GET'])
+@admin_required
+def admin_newsletter():
+    from models import NewsletterIssue, Subscriber
+    from services.newsletter import (
+        DAILY_BATCH_SIZE,
+        format_newsletter_body,
+        get_active_campaign,
+        get_audience_stats,
+        get_current_draft,
+        get_issue_progress,
+    )
+
+    draft = get_current_draft()
+    active_campaign = get_active_campaign()
+    campaign_progress = get_issue_progress(active_campaign) if active_campaign else None
+    stats = get_audience_stats()
+    past_issues = (
+        NewsletterIssue.query.filter(NewsletterIssue.status.in_(('sent', 'failed')))
+        .order_by(NewsletterIssue.id.desc())
+        .limit(20)
+        .all()
+    )
+    recent_subscribers = Subscriber.query.order_by(Subscriber.created_at.desc()).limit(50).all()
+    preview_html = format_newsletter_body(draft.body) if (draft and draft.body) else ""
+    return render_template(
+        'main/newsletter_admin.html',
+        draft=draft,
+        active_campaign=active_campaign,
+        campaign_progress=campaign_progress,
+        daily_batch_limit=DAILY_BATCH_SIZE,
+        preview_html=preview_html,
+        stats=stats,
+        past_issues=past_issues,
+        recent_subscribers=recent_subscribers,
+    )
+
+
+@main.route('/admin/newsletter/save', methods=['POST'])
+@admin_required
+@limiter.exempt
+def admin_newsletter_save():
+    from services.newsletter import save_draft
+
+    issue_id = request.form.get('issue_id', type=int)
+    subject = (request.form.get('subject') or '').strip()
+    body = (request.form.get('body') or '').strip()
+    if not subject or not body:
+        flash('Subject and newsletter body are both required.', 'danger')
+        return redirect(url_for('main.admin_newsletter'))
+
+    draft = save_draft(subject=subject, body=body, issue_id=issue_id)
+    flash(f'Draft #{draft.id} saved.', 'success')
+    return redirect(url_for('main.admin_newsletter'))
+
+
+@main.route('/admin/newsletter/test', methods=['POST'])
+@admin_required
+@limiter.exempt
+def admin_newsletter_test():
+    from services.newsletter import get_current_draft, send_test_newsletter
+
+    draft = get_current_draft()
+    subject = (request.form.get('subject') or (draft.subject if draft else '')).strip()
+    body = (request.form.get('body') or (draft.body if draft else '')).strip()
+    test_email = (request.form.get('test_email') or current_user.email or '').strip()
+
+    if not subject or not body:
+        flash('Please write a subject and body before sending a test preview.', 'warning')
+        return redirect(url_for('main.admin_newsletter'))
+
+    ok, err = send_test_newsletter(subject=subject, body=body, test_email=test_email)
+    if ok:
+        flash(f'Test preview sent to {test_email}.', 'success')
+    else:
+        flash(f'Test email failed: {err or "Check email provider credentials."}', 'danger')
+    return redirect(url_for('main.admin_newsletter'))
+
+
+@main.route('/admin/newsletter/approve', methods=['POST'])
+@admin_required
+@limiter.exempt
+def admin_newsletter_approve():
+    from services.newsletter import DAILY_BATCH_SIZE, approve_issue
+
+    issue_id = request.form.get('issue_id', type=int)
+    subject = (request.form.get('subject') or '').strip() or None
+    body = (request.form.get('body') or '').strip() or None
+    try:
+        issue = approve_issue(
+            issue_id=issue_id,
+            subject=subject,
+            body=body,
+            daily_batch_size=DAILY_BATCH_SIZE,
+        )
+        flash(
+            f'Issue #{issue.id} ("{issue.subject}") approved for daily delivery at {issue.daily_batch_size} recipients/day!',
+            'success',
+        )
+    except ValueError as exc:
+        flash(str(exc), 'danger')
+    return redirect(url_for('main.admin_newsletter'))
+
+
+@main.route('/admin/newsletter/send-batch', methods=['POST'])
+@admin_required
+@limiter.exempt
+def admin_newsletter_send_batch():
+    from services.newsletter import (
+        dispatch_next_batch_async,
+        get_active_campaign,
+        send_next_batch,
+    )
+
+    issue_id = request.form.get('issue_id', type=int)
+    active = get_active_campaign() if not issue_id else None
+    target_id = issue_id or (active.id if active else None)
+    if not target_id:
+        flash('No approved newsletter campaign found to send.', 'warning')
+        return redirect(url_for('main.admin_newsletter'))
+
+    if current_app.config.get('TESTING'):
+        result = send_next_batch(
+            target_id,
+            admin_user_id=current_user.id,
+            pace_seconds=0,
+        )
+        if result.get('ok'):
+            if result.get('completed'):
+                flash(
+                    f"Campaign completed! {result['sent']} sent in final batch ({result.get('total_sent', 0)} total delivered).",
+                    'success',
+                )
+            else:
+                flash(
+                    f"Daily batch sent: {result['sent']} delivered, {result['failed']} failed. {result['remaining']} remaining for tomorrow.",
+                    'success',
+                )
+        else:
+            flash(result.get('error') or 'Could not send batch.', 'warning' if result.get('daily_cap_reached') else 'danger')
+    else:
+        dispatch_next_batch_async(current_app._get_current_object(), target_id, admin_user_id=current_user.id)
+        flash('Daily batch (up to 80 recipients) started in background! You will be notified upon completion.', 'info')
+
+    return redirect(url_for('main.admin_newsletter'))
+
+
+@main.route('/admin/newsletter/pause', methods=['POST'])
+@admin_required
+@limiter.exempt
+def admin_newsletter_pause():
+    from services.newsletter import toggle_pause_issue
+
+    issue_id = request.form.get('issue_id', type=int)
+    issue = toggle_pause_issue(issue_id) if issue_id else None
+    if issue:
+        flash(f'Campaign #{issue.id} is now {issue.status}.', 'info')
+    return redirect(url_for('main.admin_newsletter'))
+
+
+@main.route('/admin/newsletter/delete', methods=['POST'])
+@admin_required
+@limiter.exempt
+def admin_newsletter_delete():
+    from services.newsletter import delete_draft
+
+    issue_id = request.form.get('issue_id', type=int)
+    if issue_id and delete_draft(issue_id):
+        flash(f'Draft #{issue_id} deleted.', 'info')
+    else:
+        flash('Only draft or paused issues can be deleted.', 'warning')
+    return redirect(url_for('main.admin_newsletter'))
+
+
+@main.route('/admin/newsletter/sync', methods=['POST'])
+@admin_required
+@limiter.exempt
+def admin_newsletter_sync():
+    from services.newsletter import subscribe_public_email, sync_all_users_to_subscribers
+
+    action = (request.form.get('action') or 'sync_users').strip()
+    if action == 'add_subscriber':
+        email = request.form.get('email') or ''
+        name = request.form.get('name') or ''
+        ok, msg = subscribe_public_email(email=email, name=name)
+        flash(msg, 'success' if ok else 'danger')
+    else:
+        changed = sync_all_users_to_subscribers()
+        flash(f'Synchronized subscriber list ({changed} records updated).', 'success')
+    return redirect(url_for('main.admin_newsletter'))
+
+
+@main.route('/newsletter/subscribe', methods=['POST'])
+@limiter.limit("20 per hour")
+def newsletter_subscribe():
+    from services.newsletter import subscribe_public_email
+
+    if request.is_json:
+        payload = request.get_json() or {}
+        email = payload.get('email', '')
+        name = payload.get('name', '')
+    else:
+        email = request.form.get('email', '')
+        name = request.form.get('name', '')
+
+    ok, msg = subscribe_public_email(email=email, name=name)
+    if request.is_json or request.headers.get('Accept') == 'application/json':
+        return jsonify({'ok': ok, 'message': msg}), (200 if ok else 400)
+
+    flash(msg, 'success' if ok else 'danger')
+    return redirect(request.referrer or url_for('main.index'))
+
+
+@main.route('/unsubscribe', methods=['GET', 'POST'])
+def unsubscribe():
+    from services.newsletter import process_unsubscribe, verify_unsubscribe_token
+
+    if request.method == 'POST':
+        email = (request.form.get('email') or '').strip().lower()
+        token = (request.form.get('token') or '').strip()
+        if not email:
+            flash('Please enter your email address.', 'warning')
+            return render_template('main/unsubscribe.html', unsubscribed=False, email=email, token=token)
+        process_unsubscribe(email)
+        return render_template('main/unsubscribe.html', unsubscribed=True, email=email)
+
+    email = (request.args.get('email') or '').strip().lower()
+    token = (request.args.get('token') or '').strip()
+    if email and token and verify_unsubscribe_token(email, token):
+        process_unsubscribe(email)
+        return render_template('main/unsubscribe.html', unsubscribed=True, email=email)
+
+    return render_template('main/unsubscribe.html', unsubscribed=False, email=email, token=token)
+
+
 # ---------- Notifications API ----------
 
 _NOTIFICATION_CATEGORY_TERMS = {
@@ -4892,6 +5159,11 @@ def settings():
             current_user.marketing_emails = bool(request.form.get('marketing_emails') in ('on', 'true', '1', True))
             current_user.product_updates = bool(request.form.get('product_updates') in ('on', 'true', '1', True))
             db.session.commit()
+            try:
+                from services.newsletter import sync_user_email_preferences
+                sync_user_email_preferences(current_user)
+            except Exception as exc:
+                logger.warning("Could not sync newsletter preferences: %s", exc)
             flash('Notification preferences saved.', 'success')
             return redirect(url_for('main.settings'))
 
