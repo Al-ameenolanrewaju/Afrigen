@@ -64,7 +64,9 @@ def get_provider_status() -> Dict[str, Dict[str, Any]]:
         except requests.RequestException as exc:
             fal["detail"] = str(exc)[:240]
 
-        credits_url = os.environ.get("FAL_CREDITS_URL") or "https://api.fal.ai/v1/account/billing?expand=credits"
+        # Always use FAL's official billing API. The legacy FAL_CREDITS_URL override
+        # may point at an unrelated/obsolete endpoint and must not shadow this route.
+        credits_url = "https://api.fal.ai/v1/account/billing?expand=credits"
         if credits_url:
             try:
                 response = requests.get(
@@ -105,7 +107,7 @@ def get_provider_status() -> Dict[str, Dict[str, Any]]:
                         fal["credits_detail"] = (
                             "FAL API is healthy, but the configured credits endpoint "
                             f"returned a non-JSON response (HTTP {response.status_code}). "
-                            "Check FAL_CREDITS_URL; balance is unavailable."
+                            "The official FAL billing endpoint did not return a readable balance."
                         )
                 else:
                     fal["credits_detail"] = (
