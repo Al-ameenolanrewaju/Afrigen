@@ -45,23 +45,18 @@ OUTPUT_DIR = os.path.join("static", "uploads", "instructional_videos")
 
 def parse_production_script(raw_text: str) -> Dict:
     """Parse a structured multi-scene production script into normalized metadata + scenes."""
-    text = (raw_text or "").replace("\r
-", "
-").strip()
+    text = (raw_text or "").replace("\r\n", "\n").strip()
     if not text:
         return {"course": "", "lesson": "", "master_prompt": "", "sop": "", "scenes": []}
 
     course_m = re.search(r"(?im)^Course\s*:\s*(.+)$", text)
     lesson_m = re.search(r"(?im)^Lesson\s*:\s*(.+)$", text)
     master_m = re.search(
-        r"(?is)\[VEO\s*/\s*AI\s*VIDEO\s*PROMPT\]\s*(.+?)(?=
-[-=]{4,}|
-SCENE\s+\d+|\Z)",
+        r"(?is)\[VEO\s*/\s*AI\s*VIDEO\s*PROMPT\]\s*(.+?)(?=\n[-=]{4,}|\nSCENE\s+\d+|\Z)",
         text,
     )
     sop_m = re.search(
-        r"(?is)\[SAFETY\s+PROTOCOL\s+SOP\]\s*(.+?)(?=
-\[|\Z)",
+        r"(?is)\[SAFETY\s+PROTOCOL\s+SOP\]\s*(.+?)(?=\n\[|\Z)",
         text,
     )
 
@@ -84,25 +79,19 @@ SCENE\s+\d+|\Z)",
         scene_title = (m.group(3) or f"Scene {scene_num}").strip()
 
         vis_m = re.search(
-            r"(?is)Visual\s+Direction\s*:\s*(.+?)(?=
-(?:On-Screen\s+Callout|\[Voiceover)|\Z)",
+            r"(?is)Visual\s+Direction\s*:\s*(.+?)(?=\n(?:On-Screen\s+Callout|\[Voiceover)|\Z)",
             block,
         )
         call_m = re.search(
-            r"(?is)On-Screen\s+Callout\s*:\s*(.+?)(?=
-\[Voiceover|\Z)",
+            r"(?is)On-Screen\s+Callout\s*:\s*(.+?)(?=\n\[Voiceover|\Z)",
             block,
         )
         vo_en_m = re.search(
-            r"(?is)\[Voiceover\s*-\s*English[^\]]*\]\s*:\s*(.+?)(?=
-\[Voiceover|
-[-=]{4,}|\Z)",
+            r"(?is)\[Voiceover\s*-\s*English[^\]]*\]\s*:\s*(.+?)(?=\n\[Voiceover|\n[-=]{4,}|\Z)",
             block,
         )
         vo_pcm_m = re.search(
-            r"(?is)\[Voiceover\s*-\s*(?:Nigerian\s+)?Pidgin[^\]]*\]\s*:\s*(.+?)(?=
-\[Voiceover|
-[-=]{4,}|\Z)",
+            r"(?is)\[Voiceover\s*-\s*(?:Nigerian\s+)?Pidgin[^\]]*\]\s*:\s*(.+?)(?=\n\[Voiceover|\n[-=]{4,}|\Z)",
             block,
         )
 
@@ -198,10 +187,8 @@ def _generate_16_9_scene_image(prompt: str, master_context: str = "") -> str:
     result = generate_cloudflare_image(prompt=full_prompt, aspect_ratio="16:9")
     image_url = result.get("image_url") if isinstance(result, dict) else None
     if not result or not result.get("success") or not image_url:
-        raise RuntimeError(
-            (result or {}).get("error") if isinstance(result, dict)
-            else "Cloudflare image generation returned no result."
-        )
+        error = result.get("error") if isinstance(result, dict) else None
+        raise RuntimeError(error or "Cloudflare image generation returned no result.")
 
     response = requests.get(image_url, timeout=(20, 90))
     response.raise_for_status()
@@ -209,8 +196,6 @@ def _generate_16_9_scene_image(prompt: str, master_context: str = "") -> str:
     from io import BytesIO
     with Image.open(BytesIO(response.content)) as source:
         image = source.convert("RGB")
-        # Workers AI FLUX Schnell may return square images. Crop centrally to
-        # a true 16:9 frame before applying the cinematic pan/zoom treatment.
         target_ratio = 16 / 9
         width, height = image.size
         if width / height > target_ratio:
@@ -225,7 +210,6 @@ def _generate_16_9_scene_image(prompt: str, master_context: str = "") -> str:
         os.close(fd)
         image.save(path, format="JPEG", quality=94, optimize=True)
     return path
-
 
 def _generate_16_9_scene_video(prompt: str, master_context: str = "", duration: str = "10") -> str:
     """Generate a 16:9 AI video clip via Kling / Fal video engine."""
@@ -292,8 +276,7 @@ def _create_scene_text_overlay(
         callout_font = ImageFont.load_default()
 
     if header_badge and header_badge.strip():
-        header = "
-".join(textwrap.wrap(header_badge.strip()[:90], width=54))
+        header = "\n".join(textwrap.wrap(header_badge.strip()[:90], width=54))
         bbox = draw.multiline_textbbox((0, 0), header, font=header_font, spacing=6, stroke_width=1)
         width, height = bbox[2] - bbox[0], bbox[3] - bbox[1]
         x, y, pad = 48, 42, 16
@@ -308,8 +291,7 @@ def _create_scene_text_overlay(
         )
 
     if callout_text and callout_text.strip():
-        callout = "
-".join(textwrap.wrap(callout_text.strip()[:220], width=62)[:3])
+        callout = "\n".join(textwrap.wrap(callout_text.strip()[:220], width=62)[:3])
         bbox = draw.multiline_textbbox((0, 0), callout, font=callout_font, spacing=10, align="center", stroke_width=1)
         width, height = bbox[2] - bbox[0], bbox[3] - bbox[1]
         pad_x, pad_y = 28, 22
@@ -419,8 +401,7 @@ def master_broadcast_mp4(segment_paths: List[str], output_mp4: str, ffmpeg_exe: 
     with open(concat_file, "w", encoding="utf-8") as f:
         for sp in segment_paths:
             safe_path = sp.replace("\\", "/")
-            f.write(f"file '{safe_path}'
-")
+            f.write(f"file '{safe_path}'\n")
 
     # Scene segments are already encoded to the required 1080p30 H.264/AAC
     # profile. Stream-copy concatenation avoids a second full 1080p encode,
@@ -465,7 +446,7 @@ def _save_output_asset(local_mp4: str, filename: str) -> str:
         except Exception as exc:
             logger.exception("Supabase Storage upload failed for instructional video: %s", exc)
 
-    # No FAL CDN fallback: use configured Supabase Storage or local storage only.
+    # Zero-FAL pipeline: persist through Supabase Storage or local storage only.
 
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     dest = os.path.join(OUTPUT_DIR, filename)
@@ -493,7 +474,7 @@ def _persist_scene_asset(local_path: str, scene_number: int, is_video: bool) -> 
             )
         response.raise_for_status()
         return f"{supabase_url}/storage/v1/object/public/{bucket}/{object_path}"
-    # No FAL uploads or generation in the zero-FAL storyboard pipeline.
+    # Zero-FAL pipeline: no provider uploads or generation fallback.
     logger.warning("Scene asset %s was not persisted: no durable storage configured", scene_number)
     return None
 
@@ -820,7 +801,7 @@ def run_pending_instructional_video_jobs() -> bool:
     stale_before = now - timedelta(minutes=15)
     job_id = None
     try:
-        # Zero-FAL production queue: do not call Fal generation or recovery APIs.
+        # Zero-FAL queue: skip all Fal generation and recovery APIs.
 
         # A stale processing row is not safe to auto-requeue: its external provider
         # request may still be billable, and older jobs may not have durable assets.
