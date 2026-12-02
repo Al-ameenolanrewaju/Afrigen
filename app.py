@@ -216,15 +216,18 @@ if enable_scheduler:
 
     # Each web process may run the scheduler; the queue uses DB compare-and-swap
     # claiming so only one process can execute a particular production job.
-    scheduler.add_job(
-        id="instructional_video_queue",
-        func=run_instructional_video_queue_job,
-        trigger="interval",
-        seconds=20,
-        replace_existing=True,
-        coalesce=True,
-        max_instances=1,
-    )
+    # Video rendering runs in a dedicated background worker, not the web process.
+    # Set ENABLE_INSTRUCTIONAL_VIDEO_QUEUE=true only for legacy single-service setups.
+    if os.environ.get("ENABLE_INSTRUCTIONAL_VIDEO_QUEUE", "false").lower() in ("1", "true", "yes"):
+        scheduler.add_job(
+            id="instructional_video_queue",
+            func=run_instructional_video_queue_job,
+            trigger="interval",
+            seconds=20,
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+        )
     scheduler.add_job(
         id="monitoring_daily_report",
         func=generate_daily_intelligence_report_job,
