@@ -36,25 +36,30 @@
     border-radius: 99px;
     font-weight: 700;
   }
+
+  .ss-shell{max-width:1440px}.ss-card{background:linear-gradient(145deg,#141e2e,#0e1624);border:1px solid #2a3850;border-radius:17px;box-shadow:0 12px 30px rgba(0,0,0,.12)}
+  .ss-hero{position:relative;overflow:hidden;padding:28px;border:1px solid #2a3850;border-radius:20px;background:radial-gradient(circle at 90% 20%,rgba(215,165,66,.18),transparent 32%),linear-gradient(120deg,#0b1220,#172235);margin-bottom:20px}
+  .ss-hero h1{font-size:clamp(1.8rem,4vw,2.8rem);font-weight:850;letter-spacing:-.04em;margin:13px 0 8px}.ss-hero h1 span{color:#f5c65d}.ss-hero p{max-width:760px;color:#bdc8d8;margin:0}
+  .ss-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:18px 0 22px}.ss-step{display:flex;align-items:center;gap:10px;padding:12px;background:#111a29;border:1px solid #29364b;border-radius:12px;color:#aab7c9;font-size:12px}.ss-step strong{display:block;color:#f8fafc;font-size:13px}.ss-step-num{width:28px;height:28px;flex:0 0 28px;border-radius:50%;display:grid;place-items:center;background:#28354a;color:#fff;font-weight:800}.ss-step.active{border-color:#9b742f;background:linear-gradient(120deg,#352a18,#151d2b)}.ss-step.active .ss-step-num{background:#efbb4d;color:#171717}
+  .ss-generate{background:linear-gradient(100deg,#f4c45b,#d99a2c);border:0;color:#171717;font-weight:850;border-radius:11px;box-shadow:0 7px 24px rgba(214,160,53,.18)}.ss-generate:hover{filter:brightness(1.06);color:#111}
+  @media(max-width:767px){.ss-hero{padding:21px 17px}.ss-steps{grid-template-columns:repeat(2,1fr)}.ss-step{padding:9px;gap:7px}.ss-step strong{font-size:11px}.ss-card{padding:16px}}
 </style>
 
 <div class="page-container ss-shell">
-  <div class="page-header mb-4">
-    <div>
-      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-        <span class="badge-director"><i class="fa-solid fa-crown me-1"></i> DIRECTOR STUDIO</span>
-        <span class="ss-badge-spec">1920&times;1080 @ 30fps &bull; H.264 High@4.1 (+faststart) &bull; AAC 48kHz (-14 LUFS)</span>
-      </div>
-      <h1 class="page-title">Course &amp; Script-to-Video Studio</h1>
-      <p class="page-subtitle" style="color: #CBD5E1;">
-        Paste a multi-scene educational or technical script with Visual Directions, On-Screen Callouts, English (EN), and Nigerian Pidgin (PCM) voiceovers to master broadcast 1080p lessons.
-      </p>
+  <section class="ss-hero">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+      <span class="badge-director"><i class="fa-solid fa-crown me-1"></i> DIRECTOR STUDIO</span>
+      <span class="ss-badge-spec">1920×1080 · 30fps · H.264 · AAC 48kHz</span>
     </div>
-    <div>
-      <a href="{{ url_for('movie_studio.index') }}" class="btn btn-outline-light">
-        &larr; Movie Projects
-      </a>
-    </div>
+    <h1 class="page-title">Course &amp; Script-to-<span>Video</span> Studio</h1>
+    <p>Turn a structured lesson script into a complete video. Afrigen generates scenes from your visual directions, adds callouts and voiceovers, then masters your final video.</p>
+    <div class="mt-3"><a href="{{ url_for('movie_studio.index') }}" class="btn btn-sm btn-outline-light">← Studio dashboard</a></div>
+  </section>
+  <div class="ss-steps">
+    <div class="ss-step active"><span class="ss-step-num">1</span><div><strong>Paste Script</strong>Add your lesson script</div></div>
+    <div class="ss-step"><span class="ss-step-num">2</span><div><strong>Preview Scenes</strong>Review generated scenes</div></div>
+    <div class="ss-step"><span class="ss-step-num">3</span><div><strong>Generate Video</strong>Create scenes &amp; voiceovers</div></div>
+    <div class="ss-step"><span class="ss-step-num">4</span><div><strong>Final Video</strong>Watch or download</div></div>
   </div>
 
   <div class="row g-4">
@@ -110,7 +115,7 @@
             </div>
           </div>
 
-          <button type="submit" class="btn btn-gold w-100 py-2 fw-bold">
+          <button type="submit" class="btn ss-generate w-100 py-3 fw-bold">
             <i class="fa-solid fa-film me-2"></i> Render 1080p Broadcast Master(s)
           </button>
         </form>
@@ -120,7 +125,7 @@
     <!-- Right: Parsed Scene Inspector & Rendered Masters -->
     <div class="col-lg-5">
       <div class="ss-card">
-        <h5 class="text-warning fw-bold mb-3"><i class="fa-solid fa-list-check me-2"></i>2. Scene Inspector</h5>
+        <h5 class="text-warning fw-bold mb-3"><i class="fa-solid fa-list-check me-2"></i>2. Scene Preview</h5>
         <div id="parsedPreviewContainer" style="max-height: 360px; overflow-y: auto;">
           <div class="text-center py-4" style="color: #94A3B8;">
             <i class="fa-solid fa-clapperboard fa-2x mb-2"></i>
@@ -130,7 +135,7 @@
       </div>
 
       <div class="ss-card">
-        <h5 class="text-warning fw-bold mb-3"><i class="fa-solid fa-download me-2"></i>3. Mastered 1080p Renders</h5>
+        <h5 class="text-warning fw-bold mb-3"><i class="fa-solid fa-download me-2"></i>3. Your Videos</h5>
         <div id="jobsList">
           {% for item in jobs %}
             {% set row = item.record %}
