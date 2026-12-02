@@ -216,9 +216,13 @@
               </div>
 
               {% if row.status in ['queued', 'processing'] %}
-                <div class="small text-info mb-1 js-job-stage">{{ meta.stage or ('Waiting for a render slot...' if row.status == 'queued' else 'Processing...') }}</div>
-                <div class="progress" style="height: 6px; background: #0A0F1A;">
-                  <div class="progress-bar bg-warning js-job-progress" style="width: {{ meta.progress or 10 }}%;"></div>
+                <div class="small text-info mb-2 js-job-stage">{{ meta.stage or ('Waiting for a render slot...' if row.status == 'queued' else 'Processing...') }}</div>
+                <div class="d-flex justify-content-between align-items-center small mb-1" style="color:#CBD5E1;">
+                  <span>Render progress</span>
+                  <strong class="js-job-percent" style="color:#FBBF24;">{{ meta.progress|default(0, true) }}%</strong>
+                </div>
+                <div class="progress" role="progressbar" aria-label="Video render progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ meta.progress|default(0, true) }}" style="height: 10px; background: #0A0F1A; border-radius: 999px;">
+                  <div class="progress-bar bg-warning js-job-progress" style="width: {{ meta.progress|default(0, true) }}%;"></div>
                 </div>
               {% elif row.status == 'ready' %}
                 <div class="small mb-2" style="color: #34D399;">
@@ -308,8 +312,13 @@ async function previewParsedScript() {
         if (d.ok) {
           const bar = el.querySelector('.js-job-progress');
           const stage = el.querySelector('.js-job-stage');
-          if (bar) bar.style.width = `${d.progress || 5}%`;
+          const percent = el.querySelector('.js-job-percent');
+          const value = Math.max(0, Math.min(100, Number(d.progress) || 0));
+          if (bar) bar.style.width = `${value}%`;
+          if (percent) percent.textContent = `${value}%`;
           if (stage && d.stage) stage.textContent = d.stage;
+          const track = el.querySelector('[role="progressbar"]');
+          if (track) track.setAttribute('aria-valuenow', String(value));
           if (d.status !== 'processing' && d.status !== 'queued') anyChanged = true;
         }
       } catch (_) {}
