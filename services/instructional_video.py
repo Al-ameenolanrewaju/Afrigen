@@ -44,7 +44,7 @@ OUTPUT_DIR = os.path.join("static", "uploads", "instructional_videos")
 # ---------------------------------------------------------------------------
 
 def parse_production_script(raw_text: str) -> Dict:
-    """Parse a structured multi-scene production script into normalized metadata + scenes."""
+    """Parse both tagged Script Studio scripts and the client's Narration/Timing brief."""
     text = (raw_text or "").replace("\r\n", "\n").strip()
     if not text:
         return {"course": "", "lesson": "", "master_prompt": "", "sop": "", "scenes": []}
@@ -55,71 +55,82 @@ def parse_production_script(raw_text: str) -> Dict:
         r"(?is)\[VEO\s*/\s*AI\s*VIDEO\s*PROMPT\]\s*(.+?)(?=\n[-=]{4,}|\nSCENE\s+\d+|\Z)",
         text,
     )
-    sop_m = re.search(
-        r"(?is)\[SAFETY\s+PROTOCOL\s+SOP\]\s*(.+?)(?=\n\[|\Z)",
-        text,
-    )
+    sop_m = re.search(r"(?is)\[SAFETY\s+PROTOCOL\s+SOP\]\s*(.+?)(?=\n\[|\Z)", text)
 
-    # Split into SCENE blocks
+    def clean(value: Optional[str]) -> str:
+        if not value:
+            return ""
+        value = " ".join(line.strip() for line in value.strip().splitlines() if line.strip())
+        return value.strip().strip('“”" ')
+
     scene_pattern = re.compile(
         r"(?im)^SCENE\s+(\d+)\s*(?:\(([^)]*)\))?\s*(?:[—\-–:]\s*(.*))?$"
     )
     matches = list(scene_pattern.finditer(text))
-
     scenes: List[Dict] = []
-    for idx, m in enumerate(matches):
-        start = m.end()
+    for idx, match in enumerate(matches):
+        start = match.end()
         end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
         block = text[start:end]
-        # Trim trailing SOP / Craftsmanship sections from the last scene block
         block = re.split(r"(?im)^\[(?:SAFETY\s+PROTOCOL|TECHNICAL\s+CRAFTSMANSHIP)", block)[0]
-
-        scene_num = int(m.group(1))
-        timing = (m.group(2) or "").strip()
-        scene_title = (m.group(3) or f"Scene {scene_num}").strip()
+        scene_num = int(match.group(1))
+        timing = (match.group(2) or "").strip()
+        scene_title = (match.group(3) or f"Scene {scene_num}").strip()
 
         vis_m = re.search(
-            r"(?is)Visual\s+Direction\s*:\s*(.+?)(?=\n(?:On-Screen\s+Callout|\[Voiceover)|\Z)",
+            r"(?is)(?:Visual\s+Direction|Visual\s+direction)\s*:?\\s*(.+?)(?=\n(?:On-Screen\s+Callout|Narration|\[Voiceover)|\Z)",
             block,
         )
         call_m = re.search(
-            r"(?is)On-Screen\s+Callout\s*:\s*(.+?)(?=\n\[Voiceover|\Z)",
+            r"(?is)On-Screen\s+Callout\s*:?\\s*(.+?)(?=\n(?:Narration|\[Voiceover)|\Z)",
             block,
         )
         vo_en_m = re.search(
-            r"(?is)\[Voiceover\s*-\s*English[^\]]*\]\s*:\s*(.+?)(?=\n\[Voiceover|\n[-=]{4,}|\Z)",
+            r"(?is)(?:\[Voiceover\s*-\s*English[^\]]*\]\s*:|^Narration\s*:?)\s*[“\"]?(.+?)[”\"]?\s*(?=\n(?:SCENE\s+\d+|OPENING|CONCLUSION|[-=]{4,})|\Z)",
             block,
         )
         vo_pcm_m = re.search(
             r"(?is)\[Voiceover\s*-\s*(?:Nigerian\s+)?Pidgin[^\]]*\]\s*:\s*(.+?)(?=\n\[Voiceover|\n[-=]{4,}|\Z)",
             block,
         )
-
-        def _clean_quote(val: Optional[str]) -> str:
-            if not val:
-                return ""
-            s = " ".join(line.strip() for line in val.strip().splitlines() if line.strip())
-            if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
-                s = s[1:-1].strip()
-            return s
-
-        scenes.append(
-            {
-                "scene_number": scene_num,
-                "timing": timing,
-                "title": scene_title,
-                "visual_direction": _clean_quote(vis_m.group(1) if vis_m else ""),
-                "callout": _clean_quote(call_m.group(1) if call_m else ""),
-                "vo_en": _clean_quote(vo_en_m.group(1) if vo_en_m else ""),
-                "vo_pcm": _clean_quote(vo_pcm_m.group(1) if vo_pcm_m else ""),
-            }
+        timing_m = re.search(
+            r"(?im)^Timing\s*:\s*(\d+):(\d+)\s*[–—-]\s*(\d+):(\d+)",
+            block,
         )
+        planned_duration = 0.0
+        if timing_m:
+            start_seconds = int(timing_m.group(1)) * 60 + int(timing_m.group(2))
+            end_seconds = int(timing_m.group(3)) * 60 + int(timing_m.group(4))
+            planned_duration = max(0.0, end_seconds - start_seconds)
+
+        scenes.append({
+            "scene_number": scene_num,
+            "timing": timing,
+            "title": scene_title,
+            "visual_direction": clean(vis_m.group(1) if vis_m else ""),
+            "callout": clean(call_m.group(1) if call_m else ""),
+            "vo_en": clean(vo_en_m.group(1) if vo_en_m else ""),
+            "vo_pcm": clean(vo_pcm_m.group(1) if vo_pcm_m else ""),
+            "planned_duration": planned_duration,
+        })
+
+    def section_narration(label: str) -> str:
+        section_m = re.search(
+            rf"(?ims)^{label}\s*(?:[—–:-].*)?\n(.*?)(?=^(?:OPENING|SCENE\s+\d+|CONCLUSION)\b|\Z)",
+            text,
+        )
+        if not section_m:
+            return ""
+        narration_m = re.search(r"(?is)Narration\s*:?\s*[“\"]?(.*?)[”\"]?\s*\Z", section_m.group(1))
+        return clean(narration_m.group(1) if narration_m else "")
 
     return {
-        "course": (course_m.group(1).strip() if course_m else ""),
-        "lesson": (lesson_m.group(1).strip() if lesson_m else ""),
-        "master_prompt": (master_m.group(1).strip() if master_m else ""),
-        "sop": (sop_m.group(1).strip() if sop_m else ""),
+        "course": course_m.group(1).strip() if course_m else "",
+        "lesson": lesson_m.group(1).strip() if lesson_m else "",
+        "master_prompt": master_m.group(1).strip() if master_m else "",
+        "sop": sop_m.group(1).strip() if sop_m else "",
+        "opening_vo": section_narration("OPENING"),
+        "conclusion_vo": section_narration("CONCLUSION"),
         "scenes": scenes,
     }
 
@@ -610,16 +621,32 @@ def produce_instructional_videos(
             _update_progress(base_pct, f"Synthesizing {lang_label} voiceover & mastering 1080p...")
 
             segment_paths: List[str] = []
+            if lang == "en" and parsed_script.get("opening_vo"):
+                opening_audio = _synthesize_tts_to_mp3(parsed_script["opening_vo"], voice=voice_id)
+                opening_duration = max(10.0, probe_media_duration(opening_audio, ffmpeg_exe=ffmpeg_exe) + 0.9)
+                opening_path = os.path.join(temp_dir, "seg_en_00_opening.mp4")
+                first_visual, first_is_video = visual_assets[int(scenes[0].get("scene_number") or 1)]
+                render_broadcast_scene_segment(
+                    visual_path=first_visual, audio_path=opening_audio, is_video_visual=first_is_video,
+                    callout_text="", header_badge="EDUMINDS VOCATIONAL TRAINING | WEEK 3",
+                    duration_seconds=opening_duration, output_segment_path=opening_path,
+                    ffmpeg_exe=ffmpeg_exe, temp_dir=temp_dir, scene_index=90 + lang_idx,
+                )
+                segment_paths.append(opening_path)
             for idx, sc in enumerate(scenes, start=1):
                 s_num = int(sc.get("scene_number") or idx)
                 vis_path, is_vid = visual_assets[s_num]
                 vo_text = sc.get("vo_en") if lang == "en" else (sc.get("vo_pcm") or sc.get("vo_en"))
 
                 audio_path = None
-                duration = 8.0
+                if lang == "en" and not (vo_text and vo_text.strip()):
+                    raise ValueError(f"Scene {s_num} has no English narration; refusing to publish a silent master.")
+                duration = max(3.0, float(sc.get("planned_duration") or 0.0))
                 if vo_text and vo_text.strip():
                     audio_path = _synthesize_tts_to_mp3(vo_text.strip(), voice=voice_id)
-                    duration = probe_media_duration(audio_path, ffmpeg_exe=ffmpeg_exe) + 0.9
+                    duration = max(duration, probe_media_duration(audio_path, ffmpeg_exe=ffmpeg_exe) + 0.9)
+                else:
+                    duration = max(duration, 8.0)
 
                 header_text = f"SCENE {s_num}: {sc.get('title', '')}"[:85]
                 callout_text = sc.get("callout") or ""
@@ -640,6 +667,19 @@ def produce_instructional_videos(
                     scene_index=idx * 10 + lang_idx,
                 )
                 segment_paths.append(seg_path)
+            if lang == "en" and parsed_script.get("conclusion_vo"):
+                conclusion_audio = _synthesize_tts_to_mp3(parsed_script["conclusion_vo"], voice=voice_id)
+                conclusion_duration = max(10.0, probe_media_duration(conclusion_audio, ffmpeg_exe=ffmpeg_exe) + 0.9)
+                conclusion_path = os.path.join(temp_dir, "seg_en_99_conclusion.mp4")
+                last_visual, last_is_video = visual_assets[int(scenes[-1].get("scene_number") or len(scenes))]
+                render_broadcast_scene_segment(
+                    visual_path=last_visual, audio_path=conclusion_audio, is_video_visual=last_is_video,
+                    callout_text="Motor anatomy  |  Blade alignment  |  Taper adjustment  |  Power calibration",
+                    header_badge="LESSON SUMMARY", duration_seconds=conclusion_duration,
+                    output_segment_path=conclusion_path, ffmpeg_exe=ffmpeg_exe,
+                    temp_dir=temp_dir, scene_index=99 + lang_idx,
+                )
+                segment_paths.append(conclusion_path)
 
             master_local = os.path.join(temp_dir, f"master_{lang}_{uuid.uuid4().hex[:8]}.mp4")
             master_broadcast_mp4(segment_paths, master_local, ffmpeg_exe=ffmpeg_exe, temp_dir=temp_dir)
