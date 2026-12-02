@@ -1,7 +1,7 @@
 """Centralized Entitlements and Feature Access Service for Afrigen 2.0.
 
 Encodes exact feature gates based on plan tiers:
-- Spark / Free (Tier 0): 2 images/month, 1 free video token, basic tools.
+- Spark / Free (Tier 0): photo generation using free quota and photo credits; no video generation.
 - Creator / Pro (Tier 1): Full Kling video, unlimited image generation with credits, campaigns.
 - Studio (Tier 2): All Tier 1 features + Image-to-Video generation, 300 credits/mo, advanced marketing.
 - Director (Tier 3): All Tier 2 features + Movie Studio, Kling Pro cinematic scenes, 1000 credits/mo, full rendering pipeline.
@@ -51,6 +51,7 @@ def get_user_entitlements(user) -> dict:
         "plan": plan.upper(),
         "is_admin": admin,
         "is_paid": is_paid_plan(plan) or admin,
+        "video_generation": is_paid_plan(plan) or admin,
         "movie_studio": can_access_movie_studio(user),
         "image_to_video": can_access_image_to_video(user),
         "advanced_rendering": tier >= 3 or admin,
