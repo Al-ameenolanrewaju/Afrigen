@@ -25,10 +25,13 @@ class Config:
     SQLALCHEMY_ENGINE_OPTIONS = {}
     if not (SQLALCHEMY_DATABASE_URI or "").startswith("sqlite"):
         SQLALCHEMY_ENGINE_OPTIONS.update({
+            # Keep the pool small for Supabase shared connection limits.
             "pool_pre_ping": True,
-            "pool_recycle": 1800,
-            "pool_size": 10,
-            "max_overflow": 20,
+            "pool_recycle": 300,
+            "pool_size": 3,
+            "max_overflow": 2,
+            "pool_timeout": 20,
+            "pool_use_lifo": True,
         })
 
     # Groq API
