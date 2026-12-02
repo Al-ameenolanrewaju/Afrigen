@@ -78,11 +78,11 @@ def parse_production_script(raw_text: str) -> Dict:
         scene_title = (match.group(3) or f"Scene {scene_num}").strip()
 
         vis_m = re.search(
-            r"(?is)(?:Visual\s+Direction|Visual\s+direction)\s*:?\\s*(.+?)(?=\n(?:On-Screen\s+Callout|Narration|\[Voiceover)|\Z)",
+            r"(?is)(?:Visual\s+Direction|Visual\s+direction)\s*:?\s*(.+?)(?=\n(?:On-Screen\s+Callout|Narration|\[Voiceover)|\Z)",
             block,
         )
         call_m = re.search(
-            r"(?is)On-Screen\s+Callout\s*:?\\s*(.+?)(?=\n(?:Narration|\[Voiceover)|\Z)",
+            r"(?is)On-Screen\s+Callout\s*:?\s*(.+?)(?=\n(?:Narration|\[Voiceover)|\Z)",
             block,
         )
         vo_en_m = re.search(
