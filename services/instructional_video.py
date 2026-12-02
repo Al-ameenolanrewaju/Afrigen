@@ -647,7 +647,7 @@ def produce_instructional_videos(
             segment_paths: List[str] = []
             if lang == "en" and parsed_script.get("opening_vo"):
                 opening_audio = _synthesize_tts_to_mp3(parsed_script["opening_vo"], voice=voice_id)
-                opening_duration = max(10.0, probe_media_duration(opening_audio, ffmpeg_exe=ffmpeg_exe) + 0.9)
+                opening_duration = max(3.0, probe_media_duration(opening_audio, ffmpeg_exe=ffmpeg_exe) + 0.45)
                 opening_path = os.path.join(temp_dir, "seg_en_00_opening.mp4")
                 first_visual, first_is_video = visual_assets[int(scenes[0].get("scene_number") or 1)]
                 render_broadcast_scene_segment(
@@ -666,12 +666,16 @@ def produce_instructional_videos(
                 audio_path = None
                 if lang == "en" and not (vo_text and vo_text.strip()):
                     raise ValueError(f"Scene {s_num} has no English narration; refusing to publish a silent master.")
-                duration = max(3.0, float(sc.get("planned_duration") or 0.0))
+                # Do not hold a still scene open until its nominal timetable
+                # slot ends after the explanation has finished. Match each
+                # scene to its actual narration length, with only a short
+                # visual tail so learners are not left waiting on a frozen frame.
                 if vo_text and vo_text.strip():
                     audio_path = _synthesize_tts_to_mp3(vo_text.strip(), voice=voice_id)
-                    duration = max(duration, probe_media_duration(audio_path, ffmpeg_exe=ffmpeg_exe) + 0.9)
+                    narration_duration = probe_media_duration(audio_path, ffmpeg_exe=ffmpeg_exe)
+                    duration = max(3.0, narration_duration + 0.45)
                 else:
-                    duration = max(duration, 8.0)
+                    duration = max(3.0, float(sc.get("planned_duration") or 8.0))
 
                 header_text = f"EDUMINDS | WEEK 3 | SCENE {s_num}"[:85]
                 callout_text = sc.get("callout") or ""
@@ -713,7 +717,7 @@ def produce_instructional_videos(
                 )
             if lang == "en" and parsed_script.get("conclusion_vo"):
                 conclusion_audio = _synthesize_tts_to_mp3(parsed_script["conclusion_vo"], voice=voice_id)
-                conclusion_duration = max(10.0, probe_media_duration(conclusion_audio, ffmpeg_exe=ffmpeg_exe) + 0.9)
+                conclusion_duration = max(3.0, probe_media_duration(conclusion_audio, ffmpeg_exe=ffmpeg_exe) + 0.45)
                 conclusion_path = os.path.join(temp_dir, "seg_en_99_conclusion.mp4")
                 last_visual, last_is_video = visual_assets[int(scenes[-1].get("scene_number") or len(scenes))]
                 render_broadcast_scene_segment(
