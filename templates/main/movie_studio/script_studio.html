@@ -43,6 +43,39 @@
   .ss-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:18px 0 22px}.ss-step{display:flex;align-items:center;gap:10px;padding:12px;background:#111a29;border:1px solid #29364b;border-radius:12px;color:#aab7c9;font-size:12px}.ss-step strong{display:block;color:#f8fafc;font-size:13px}.ss-step-num{width:28px;height:28px;flex:0 0 28px;border-radius:50%;display:grid;place-items:center;background:#28354a;color:#fff;font-weight:800}.ss-step.active{border-color:#9b742f;background:linear-gradient(120deg,#352a18,#151d2b)}.ss-step.active .ss-step-num{background:#efbb4d;color:#171717}
   .ss-generate{background:linear-gradient(100deg,#f4c45b,#d99a2c);border:0;color:#171717;font-weight:850;border-radius:11px;box-shadow:0 7px 24px rgba(214,160,53,.18)}.ss-generate:hover{filter:brightness(1.06);color:#111}
   @media(max-width:767px){.ss-hero{padding:21px 17px}.ss-steps{grid-template-columns:repeat(2,1fr)}.ss-step{padding:9px;gap:7px}.ss-step strong{font-size:11px}.ss-card{padding:16px}}
+/* Studio mobile layout hardening */
+@media(max-width:767.98px){
+  .af-page-cinematic .app-content-body{padding:12px 10px calc(84px + env(safe-area-inset-bottom))!important;min-width:0;width:100%;overflow-x:hidden}
+  .ss-shell,.ss-shell.page-container{width:100%;max-width:100%;min-width:0;margin:0;padding:0!important;overflow-x:clip}
+  .ss-hero{padding:20px 16px;border-radius:16px;margin-bottom:14px}
+  .ss-hero h1,.ss-hero .page-title{font-size:clamp(1.55rem,7vw,2.1rem);line-height:1.15;overflow-wrap:anywhere}
+  .ss-hero p{font-size:.88rem;line-height:1.55}
+  .ss-steps{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:12px 0 16px}
+  .ss-step{min-width:0;padding:9px 8px;gap:7px;font-size:10px;line-height:1.3}
+  .ss-step strong{font-size:11px;line-height:1.25}
+  .ss-step-num{width:25px;height:25px;flex:0 0 25px;font-size:11px}
+  .ss-shell>.row{--bs-gutter-x:12px;margin-right:0;margin-left:0}
+  .ss-shell>.row>[class*="col-"]{width:100%;max-width:100%;padding-right:6px;padding-left:6px}
+  .ss-card{padding:14px;margin-bottom:12px;border-radius:15px;min-width:0}
+  .ss-card-title{font-size:14px;line-height:1.3}
+  .ss-input{min-width:0;max-width:100%;font-size:14px}
+  #scriptTextarea{min-height:260px;max-width:100%;font-size:12px!important;overflow-wrap:anywhere}
+  #scriptRenderForm .d-flex.justify-content-between{align-items:flex-start!important;flex-wrap:wrap;gap:8px}
+  #scriptRenderForm .d-flex.justify-content-between label{max-width:100%;line-height:1.4}
+  #scriptRenderForm .d-flex.justify-content-between button{white-space:normal;font-size:11px}
+  #scriptRenderForm .row.g-3>[class*="col-"]{width:100%;max-width:100%}
+  .ss-scene-pill,.ss-job{min-width:0;overflow-wrap:anywhere;padding:12px}
+  .ss-scene-pill .d-flex,.ss-job .d-flex{flex-wrap:wrap}
+  #parsedPreviewContainer{max-height:none!important;overflow:visible!important}
+  #jobsList{min-width:0}
+  #jobsList .btn{white-space:normal;font-size:11px}
+  .ss-generate{font-size:13px;white-space:normal;line-height:1.35}
+}
+@media(max-width:380px){
+  .ss-steps{grid-template-columns:1fr}
+  .ss-hero{padding:17px 14px}
+  .ss-card{padding:12px}
+}
 </style>
 
 <div class="page-container ss-shell">
