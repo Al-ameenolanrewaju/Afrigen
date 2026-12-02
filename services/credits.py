@@ -4,7 +4,7 @@ These pure helpers operate on a `User` instance plus the SQLAlchemy session and
 encode exactly one set of rules, so the website (`routes/main.py`) and the
 Telegram bot (`services/telegram_bot.py`) charge and gate generations identically.
 
-- Spark/free plan: daily free quota (2 images), then 2 credits per extra image; credits can also pay for basic video.
+- Spark/free plan: daily free quota (2 images), then 2 credits per extra image; credits are photo-only.
 - Creator/Pro plan (tier 1): pays credits per generation.
 - Studio plan (tier 2): pays credits; image-to-video unlocked.
 - Director plan (tier 3): pays credits; image-to-video unlocked.
@@ -67,8 +67,8 @@ def deduct_credits_atomic(user_id, amount, reason="Credit deduction"):
 def video_gate(user, style, extended=False, duration="5"):
     """Check whether `user` may generate a video.
 
-    Returns (ok, error_message, cost). `cost` is the credits charged on success,
-    except when a free user's administrator-granted video allowance covers it.
+    Returns (ok, error_message, cost). Video generation is paid-plan-only;
+    free-plan credits and legacy video gifts never grant video access.
     """
     duration = str(duration or "5")
     if duration not in {"5", "10", "15", "20"}:
@@ -79,16 +79,10 @@ def video_gate(user, style, extended=False, duration="5"):
 
     plan = getattr(user, 'plan', 'free') or 'free'
 
-    # Free users can use an administrator-granted video gift first, then pay
-    # the normal basic-generation credit price from their ordinary balance.
+    # Free/Spark accounts cannot generate videos, regardless of credit balance
+    # or legacy administrator-granted video allowances. Credits are photo-only.
     if not is_paid_plan(plan):
-        if style in KLING_PRO_STYLES:
-            return (False, "Movie Scene Studio video generation requires a Studio or Director plan.", cost)
-        if (getattr(user, 'free_video_allowance', 0) or 0) > 0:
-            return (True, None, 0)
-        if (getattr(user, 'credits', 0) or 0) >= cost:
-            return (True, None, cost)
-        return (False, f"You need {cost} credits for this video. Add credits or upgrade your plan.", cost)
+        return (False, "AI Video generation requires a paid plan. Your Free-plan credits can only be used for AI Photos. Please upgrade to continue.", cost)
 
     # Paid tiers — check credits
     if (user.credits or 0) < cost:
@@ -131,13 +125,10 @@ def record_credit_change(user, delta, reason):
 
 
 def charge_video(user, cost, reason="Video generation"):
-    """Record a successful video generation for a paid user or free user with free video allowance / credits."""
+    """Charge a video generation only for paid-plan users."""
     plan = getattr(user, 'plan', 'free') or 'free'
-
-    if not is_paid_plan(plan) and (getattr(user, 'free_video_allowance', 0) or 0) > 0 and cost == 0:
-        user.free_video_allowance = max(0, user.free_video_allowance - 1)
-        record_credit_change(user, 0, f"Free video allowance used (Remaining: {user.free_video_allowance})")
-        return
+    if not is_paid_plan(plan):
+        raise PermissionError("AI Video generation requires a paid plan. Free-plan credits are photo-only.")
 
     ok, err = deduct_credits_atomic(user.id, cost, reason)
     if not ok:
@@ -167,10 +158,7 @@ def charge_image_to_video(user, reason="Image-to-video generation"):
 def refund_video(user, cost, reason="Video generation refund"):
     """Refund a failed video generation exactly once."""
     plan = getattr(user, 'plan', 'free') or 'free'
-    if not is_paid_plan(plan) and cost == 0:
-        user.free_video_allowance = (getattr(user, 'free_video_allowance', 0) or 0) + 1
-        record_credit_change(user, 0, reason)
-    else:
+    if is_paid_plan(plan):
         user.credits = (user.credits or 0) + cost
         record_credit_change(user, cost, reason)
 
