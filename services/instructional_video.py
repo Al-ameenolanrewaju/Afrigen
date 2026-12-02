@@ -176,49 +176,40 @@ def probe_media_duration(file_path: str, ffmpeg_exe: Optional[str] = None) -> fl
 # ---------------------------------------------------------------------------
 
 def _generate_16_9_scene_image(prompt: str, master_context: str = "") -> str:
-    """Generate a high-res 16:9 visual still via Cloudflare Workers AI or Fal Flux."""
+    """Generate a scene still with Cloudflare Workers AI only; never call paid providers."""
     full_prompt = (
         f"{prompt}. {master_context[:180]}. "
-        "16:9 widescreen 1080p instructional workshop photography, sharp focus, studio lighting, no text overlay."
+        "Wide landscape 16:9 instructional barbering workshop image, realistic high-detail "
+        "clipper components, accurate blade geometry, professional studio lighting, no text."
     ).strip()
 
-    # 1. Try Cloudflare Workers AI (3-account failover cluster)
-    try:
-        from services.cloudflare_ai import generate_cloudflare_image
-        res = generate_cloudflare_image(prompt=full_prompt, aspect_ratio="16:9", account_user_id=1)
-        img_bytes = res.get("image_bytes")
-        img_url = res.get("image_url")
-        if img_bytes:
-            fd, path = tempfile.mkstemp(suffix=".jpg")
-            os.close(fd)
-            with open(path, "wb") as f:
-                f.write(img_bytes)
-            return path
-        if img_url:
-            resp = requests.get(img_url, timeout=45)
-            resp.raise_for_status()
-            fd, path = tempfile.mkstemp(suffix=".jpg")
-            os.close(fd)
-            with open(path, "wb") as f:
-                f.write(resp.content)
-            return path
-    except Exception as cf_exc:
-        logger.warning("Cloudflare 16:9 image fallback triggered: %s", cf_exc)
+    from services.cloudflare_ai import generate_cloudflare_image
+    result = generate_cloudflare_image(prompt=full_prompt, aspect_ratio="16:9")
+    image_url = result.get("image_url") if isinstance(result, dict) else None
+    if not result or not result.get("success") or not image_url:
+        error = result.get("error") if isinstance(result, dict) else None
+        raise RuntimeError(error or "Cloudflare image generation returned no result.")
 
-    # 2. Fallback to Fal Flux / HuggingFace pipeline
-    from services.video import generate_image
-    res = generate_image(full_prompt, style="realistic", aspect_ratio="16:9", allow_fal=True)
-    if res and res.get("success") and res.get("image_url"):
-        resp = requests.get(res["image_url"], timeout=60)
-        resp.raise_for_status()
+    response = requests.get(image_url, timeout=(20, 90))
+    response.raise_for_status()
+    from PIL import Image
+    from io import BytesIO
+    with Image.open(BytesIO(response.content)) as source:
+        image = source.convert("RGB")
+        target_ratio = 16 / 9
+        width, height = image.size
+        if width / height > target_ratio:
+            new_width = int(height * target_ratio)
+            left = (width - new_width) // 2
+            image = image.crop((left, 0, left + new_width, height))
+        else:
+            new_height = int(width / target_ratio)
+            top = (height - new_height) // 2
+            image = image.crop((0, top, width, top + new_height))
         fd, path = tempfile.mkstemp(suffix=".jpg")
         os.close(fd)
-        with open(path, "wb") as f:
-            f.write(resp.content)
-        return path
-
-    raise RuntimeError("Could not generate visual for instructional scene.")
-
+        image.save(path, format="JPEG", quality=94, optimize=True)
+    return path
 
 def _generate_16_9_scene_video(prompt: str, master_context: str = "", duration: str = "10") -> str:
     """Generate a 16:9 AI video clip via Kling / Fal video engine."""
@@ -455,14 +446,7 @@ def _save_output_asset(local_mp4: str, filename: str) -> str:
         except Exception as exc:
             logger.exception("Supabase Storage upload failed for instructional video: %s", exc)
 
-    try:
-        if os.environ.get("FAL_KEY"):
-            import fal_client
-            cdn_url = fal_client.upload_file(local_mp4)
-            if cdn_url:
-                return cdn_url
-    except Exception as exc:
-        logger.warning("Fal CDN upload unavailable; trying local storage: %s", exc)
+    # Zero-FAL pipeline: persist through Supabase Storage or local storage only.
 
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     dest = os.path.join(OUTPUT_DIR, filename)
@@ -490,9 +474,7 @@ def _persist_scene_asset(local_path: str, scene_number: int, is_video: bool) -> 
             )
         response.raise_for_status()
         return f"{supabase_url}/storage/v1/object/public/{bucket}/{object_path}"
-    if os.environ.get("FAL_KEY"):
-        import fal_client
-        return fal_client.upload_file(local_path)
+    # Zero-FAL pipeline: no provider uploads or generation fallback.
     logger.warning("Scene asset %s was not persisted: no durable storage configured", scene_number)
     return None
 
@@ -819,9 +801,7 @@ def run_pending_instructional_video_jobs() -> bool:
     stale_before = now - timedelta(minutes=15)
     job_id = None
     try:
-        # Safely recover job 69 from its original Fal request IDs before normal queue work.
-        # This performs status/result retrieval only and never submits paid generations.
-        _recover_original_job_69_assets()
+        # Zero-FAL queue: skip all Fal generation and recovery APIs.
 
         # A stale processing row is not safe to auto-requeue: its external provider
         # request may still be billable, and older jobs may not have durable assets.
