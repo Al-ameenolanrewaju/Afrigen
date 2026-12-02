@@ -67,8 +67,8 @@ def deduct_credits_atomic(user_id, amount, reason="Credit deduction"):
 def video_gate(user, style, extended=False, duration="5"):
     """Check whether `user` may generate a video.
 
-    Returns (ok, error_message, cost). Video generation is paid-plan-only;
-    free-plan credits and legacy video gifts never grant video access.
+    Returns (ok, error_message, cost). Paid plans use credits; Free users may
+    generate video only when an administrator has granted a video allowance.
     """
     duration = str(duration or "5")
     if duration not in {"5", "10", "15", "20"}:
@@ -79,10 +79,14 @@ def video_gate(user, style, extended=False, duration="5"):
 
     plan = getattr(user, 'plan', 'free') or 'free'
 
-    # Free/Spark accounts cannot generate videos, regardless of credit balance
-    # or legacy administrator-granted video allowances. Credits are photo-only.
+    # Free/Spark accounts cannot spend photo credits on video. Preserve the
+    # explicit administrator-granted video gift as the sole Free-plan exception.
     if not is_paid_plan(plan):
-        return (False, "AI Video generation requires a paid plan. Your Free-plan credits can only be used for AI Photos. Please upgrade to continue.", cost)
+        if style in KLING_PRO_STYLES:
+            return (False, "Movie Scene Studio video generation requires a Studio or Director plan.", cost)
+        if (getattr(user, "free_video_allowance", 0) or 0) > 0:
+            return (True, None, 0)
+        return (False, "AI Video requires a paid plan. Free-plan credits are for AI Photos only. An administrator-granted video gift can also be used.", cost)
 
     # Paid tiers — check credits
     if (user.credits or 0) < cost:
@@ -125,10 +129,14 @@ def record_credit_change(user, delta, reason):
 
 
 def charge_video(user, cost, reason="Video generation"):
-    """Charge a video generation only for paid-plan users."""
+    """Charge a paid video or consume one administrator-granted Free-plan video gift."""
     plan = getattr(user, 'plan', 'free') or 'free'
     if not is_paid_plan(plan):
-        raise PermissionError("AI Video generation requires a paid plan. Free-plan credits are photo-only.")
+        if cost != 0 or (getattr(user, "free_video_allowance", 0) or 0) <= 0:
+            raise PermissionError("Free-plan video generation requires an administrator-granted video gift. Credits are photo-only.")
+        user.free_video_allowance = max(0, user.free_video_allowance - 1)
+        record_credit_change(user, 0, f"Admin-granted video gift used (Remaining: {user.free_video_allowance})")
+        return
 
     ok, err = deduct_credits_atomic(user.id, cost, reason)
     if not ok:
@@ -161,6 +169,9 @@ def refund_video(user, cost, reason="Video generation refund"):
     if is_paid_plan(plan):
         user.credits = (user.credits or 0) + cost
         record_credit_change(user, cost, reason)
+    elif cost == 0:
+        user.free_video_allowance = (getattr(user, "free_video_allowance", 0) or 0) + 1
+        record_credit_change(user, 0, reason)
 
 
 def charge_image(user, reason="Image generation"):
