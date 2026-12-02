@@ -25,7 +25,7 @@ def test_free_user_video_gate_without_allowance():
         assert not ok
         assert "paid plan" in error.lower()
 
-def test_free_user_video_gate_with_legacy_allowance_is_blocked():
+def test_free_user_video_gate_allows_admin_granted_video_gift():
     with app.app_context():
         user = User(
             username="free_user_2",
@@ -39,10 +39,11 @@ def test_free_user_video_gate_with_legacy_allowance_is_blocked():
         db.session.commit()
 
         ok, error, cost = video_gate(user, "cinematic")
-        assert not ok
-        assert "paid plan" in error.lower()
+        assert ok
+        assert error is None
+        assert cost == 0
 
-def test_free_video_charge_is_rejected_even_with_legacy_allowance():
+def test_free_video_charge_consumes_admin_granted_gift():
     with app.app_context():
         user = User(
             username="free_user_3",
@@ -55,8 +56,15 @@ def test_free_video_charge_is_rejected_even_with_legacy_allowance():
         db.session.add(user)
         db.session.commit()
 
-        with pytest.raises(PermissionError, match="paid plan"):
-            charge_video(user, cost=0)
+        charge_video(user, cost=0)
+        db.session.commit()
+        assert user.free_video_allowance == 1
+        ledger = CreditLedger.query.filter_by(user_id=user.id).order_by(CreditLedger.id.desc()).first()
+        assert ledger is not None
+        assert "Admin-granted video gift used" in ledger.reason
+        refund_video(user, cost=0, reason="Video failed refund")
+        db.session.commit()
+        assert user.free_video_allowance == 2
 
 
 def test_free_user_cannot_pay_credits_for_basic_video_generation():
