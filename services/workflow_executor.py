@@ -110,7 +110,7 @@ class WorkflowExecutor:
                     if not ok:
                         raise ValueError(error)
                     refined = refine_prompt(prompt)
-                    res = generate_video(refined, allow_fal=(is_paid_plan(owner.plan) or (owner.free_video_allowance or 0) > 0 or (owner.credits or 0) >= video_cost))
+                    res = generate_video(refined, allow_fal=(is_paid_plan(owner.plan) or (owner.free_video_allowance or 0) > 0))
                     if isinstance(res, dict) and res.get("success") is False:
                         raise Exception(res.get("error"))
                     file_url = (
