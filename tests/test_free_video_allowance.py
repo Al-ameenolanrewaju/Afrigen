@@ -23,9 +23,9 @@ def test_free_user_video_gate_without_allowance():
 
         ok, error, cost = video_gate(user, "cinematic")
         assert not ok
-        assert "5 credits" in error
+        assert "paid plan" in error.lower()
 
-def test_free_user_video_gate_with_allowance():
+def test_free_user_video_gate_with_legacy_allowance_is_blocked():
     with app.app_context():
         user = User(
             username="free_user_2",
@@ -39,11 +39,10 @@ def test_free_user_video_gate_with_allowance():
         db.session.commit()
 
         ok, error, cost = video_gate(user, "cinematic")
-        assert ok
-        assert error is None
-        assert cost == 0
+        assert not ok
+        assert "paid plan" in error.lower()
 
-def test_charge_and_refund_free_video_allowance():
+def test_free_video_charge_is_rejected_even_with_legacy_allowance():
     with app.app_context():
         user = User(
             username="free_user_3",
@@ -56,49 +55,28 @@ def test_charge_and_refund_free_video_allowance():
         db.session.add(user)
         db.session.commit()
 
-        # Follow the same flow as the generation route: use the charge
-        # amount returned by video_gate, which must be zero for a gifted video.
-        ok, error, cost = video_gate(user, "cinematic")
-        assert ok
-        assert error is None
-        assert cost == 0
-
-        charge_video(user, cost=cost)
-        db.session.commit()
-
-        assert user.free_video_allowance == 1
-        ledger = CreditLedger.query.filter_by(user_id=user.id).order_by(CreditLedger.id.desc()).first()
-        assert ledger is not None
-        assert "Free video allowance used" in ledger.reason
-
-        # Refund one video
-        refund_video(user, cost=0, reason="Video failed refund")
-        db.session.commit()
-
-        assert user.free_video_allowance == 2
+        with pytest.raises(PermissionError, match="paid plan"):
+            charge_video(user, cost=0)
 
 
-def test_free_user_can_pay_credits_for_basic_video_generation():
+def test_free_user_cannot_pay_credits_for_basic_video_generation():
     with app.app_context():
         user = User(
             username="free_user_with_credits",
             email="free_credits@example.com",
             password="hash",
             plan="free",
-            credits=5,
+            credits=100,
             free_video_allowance=0,
         )
         db.session.add(user)
         db.session.commit()
 
         ok, error, cost = video_gate(user, "cinematic", duration="5")
-        assert ok
-        assert error is None
+        assert not ok
+        assert "paid plan" in error.lower()
         assert cost == 5
-
-        charge_video(user, cost=cost)
-        db.session.commit()
-        assert user.credits == 0
+        assert user.credits == 100
 
 
 
@@ -117,7 +95,7 @@ def test_free_user_cannot_use_premium_movie_video_style():
 
         ok, error, cost = video_gate(user, "movie", duration="5")
         assert not ok
-        assert "Studio or Director" in error
+        assert "paid plan" in error.lower()
 
 
 def test_free_user_without_enough_video_credits_is_blocked():
@@ -136,7 +114,7 @@ def test_free_user_without_enough_video_credits_is_blocked():
         ok, error, cost = video_gate(user, "cinematic", duration="5")
         assert not ok
         assert cost == 5
-        assert "5 credits" in error
+        assert "paid plan" in error.lower()
 
 
 def test_video_charge_fails_closed_when_atomic_deduction_fails():
