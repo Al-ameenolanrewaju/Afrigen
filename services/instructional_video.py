@@ -633,13 +633,12 @@ def produce_instructional_videos(
             vis_prompt = sc.get("visual_direction") or sc.get("title") or master_prompt
             asset_path, is_video = None, False
             if visual_mode == "ai_video":
-                try:
-                    asset_path = _generate_16_9_scene_video(vis_prompt, master_prompt)
-                    is_video = True
-                except Exception as v_exc:
-                    logger.warning("AI video generation failed for scene %s (%s), falling back to 16:9 still.", s_num, v_exc)
-
-            if not asset_path:
+                # User explicitly approved exactly three FAL scene generations.
+                # Never silently replace a failed paid video with a still image.
+                logger.info("Submitting approved FAL video generation for scene %s", s_num)
+                asset_path = _generate_16_9_scene_video(vis_prompt, master_prompt, duration="10")
+                is_video = True
+            else:
                 asset_path = _generate_16_9_scene_image(vis_prompt, master_prompt)
                 is_video = False
 
