@@ -285,7 +285,7 @@ def _create_scene_text_overlay(
         callout_font = ImageFont.load_default()
 
     if header_badge and header_badge.strip():
-        header = "\\n".join(textwrap.wrap(header_badge.strip()[:90], width=54))
+        header = "\n".join(textwrap.wrap(header_badge.strip()[:90], width=54))
         bbox = draw.multiline_textbbox((0, 0), header, font=header_font, spacing=6, stroke_width=1)
         width, height = bbox[2] - bbox[0], bbox[3] - bbox[1]
         x, y, pad = 48, 42, 16
@@ -300,7 +300,7 @@ def _create_scene_text_overlay(
         )
 
     if callout_text and callout_text.strip():
-        callout = "\\n".join(textwrap.wrap(callout_text.strip()[:220], width=62)[:3])
+        callout = "\n".join(textwrap.wrap(callout_text.strip()[:220], width=62)[:3])
         bbox = draw.multiline_textbbox((0, 0), callout, font=callout_font, spacing=10, align="center", stroke_width=1)
         width, height = bbox[2] - bbox[0], bbox[3] - bbox[1]
         pad_x, pad_y = 28, 22
@@ -578,7 +578,8 @@ def produce_instructional_videos(
                 continue
 
             saved = saved_assets.get(str(s_num)) or {}
-            if saved.get("url") and saved.get("kind") in ("video", "image"):
+            force_regenerate = bool(_read_job_meta().get("force_regenerate_scene_assets"))
+            if not force_regenerate and saved.get("url") and saved.get("kind") in ("video", "image"):
                 suffix = ".mp4" if saved["kind"] == "video" else ".jpg"
                 restored_path = os.path.join(temp_dir, f"restored_scene_{s_num}{suffix}")
                 try:
