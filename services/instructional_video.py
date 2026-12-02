@@ -242,6 +242,7 @@ def _generate_16_9_scene_video(prompt: str, master_context: str = "", duration: 
         aspect_ratio="16:9",
         duration="10" if str(duration) in ("10", "15", "20") else "5",
         allow_fal=True,
+        max_attempts=1,
     )
     if res and res.get("success") and res.get("video_url"):
         resp = requests.get(res["video_url"], timeout=120)
@@ -251,7 +252,12 @@ def _generate_16_9_scene_video(prompt: str, master_context: str = "", duration: 
         with open(path, "wb") as f:
             f.write(resp.content)
         return path
-    raise RuntimeError(res.get("error") or "AI video clip generation failed for scene.")
+    detail = (res or {}).get("error") or "Unknown FAL video generation error."
+    logger.error(
+        "FAL scene generation failed: request_id=%s detail=%s",
+        (res or {}).get("request_id"), detail,
+    )
+    raise RuntimeError(f"FAL scene generation failed: {detail}")
 
 
 # ---------------------------------------------------------------------------
