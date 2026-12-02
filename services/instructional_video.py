@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import textwrap
 import uuid
 from datetime import datetime, timezone, timedelta
@@ -146,15 +147,21 @@ def _synthesize_tts_to_mp3(text: str, voice: str = "en-NG-AbeoNeural") -> str:
     fd, out_mp3 = tempfile.mkstemp(suffix=".mp3")
     os.close(fd)
     try:
+        started = time.monotonic()
+        logger.info("TTS start: voice=%s chars=%s", voice, len(text))
         try:
-            asyncio.run(_synthesize_edge_tts(text, voice, out_mp3))
+            asyncio.run(asyncio.wait_for(_synthesize_edge_tts(text, voice, out_mp3), timeout=75))
             if os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 500:
+                logger.info("TTS complete: provider=edge duration_seconds=%.1f bytes=%s", time.monotonic() - started, os.path.getsize(out_mp3))
                 return out_mp3
+            raise RuntimeError("Edge TTS returned an empty audio file.")
         except Exception as edge_err:
-            logger.warning("Edge TTS failed (%s), falling back to Google TTS", edge_err)
+            logger.warning("Edge TTS failed or timed out after %.1fs (%s); trying bounded Google TTS fallback", time.monotonic() - started, edge_err)
+            fallback_started = time.monotonic()
             if _synthesize_fallback_tts(text, out_mp3):
+                logger.info("TTS complete: provider=google_fallback duration_seconds=%.1f bytes=%s", time.monotonic() - fallback_started, os.path.getsize(out_mp3))
                 return out_mp3
-        raise RuntimeError("TTS synthesis produced empty audio.")
+        raise RuntimeError("TTS synthesis failed: Edge TTS timed out/failed and Google fallback produced no audio.")
     except Exception:
         if os.path.exists(out_mp3):
             try:
@@ -914,7 +921,7 @@ def run_pending_instructional_video_jobs() -> bool:
                 scene_count > 0
                 and len(assets) >= scene_count
                 and all(
-                    (assets.get(str(n)) or {}).get("kind") == "video"
+                    (assets.get(str(n)) or {}).get("kind") in ("video", "image")
                     and (assets.get(str(n)) or {}).get("url", "").startswith("https://")
                     for n in range(1, scene_count + 1)
                 )
@@ -922,7 +929,7 @@ def run_pending_instructional_video_jobs() -> bool:
             if complete_saved_video_set:
                 stale_meta.update({
                     "progress": 30,
-                    "stage": "Resuming from saved scenes — voiceover and mastering",
+                    "stage": "Resuming from saved storyboard assets — voiceover and mastering",
                     "error": None,
                     "recovery_required": False,
                     "safe_to_retry": True,
