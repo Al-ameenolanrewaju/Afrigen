@@ -359,7 +359,24 @@ def render_broadcast_scene_segment(
     if (header_badge and header_badge.strip()) or (callout_text and callout_text.strip()):
         overlay_path = os.path.join(temp_dir, f"text_overlay_{scene_index}.png")
         _create_scene_text_overlay(overlay_path, header_badge, callout_text)
-        cmd_inputs.extend(["-loop", "1", "-framerate", "30", "-i", overlay_path])
+
+        # Flatten text into storyboard stills before FFmpeg. Keeping a second
+        # full-resolution alpha video input caused the 512 MiB Render instance
+        # to be OOM-killed while composing 1080p frames.
+        if not is_video_visual:
+            from PIL import Image, ImageOps
+            with Image.open(visual_path) as source_image:
+                base = ImageOps.fit(source_image.convert("RGB"), (1920, 1080), method=Image.Resampling.BILINEAR)
+            with Image.open(overlay_path) as overlay_image:
+                overlay = overlay_image.convert("RGBA")
+                base_rgba = base.convert("RGBA")
+                base_rgba.alpha_composite(overlay)
+                flattened_path = os.path.join(temp_dir, f"flattened_scene_{scene_index}.jpg")
+                base_rgba.convert("RGB").save(flattened_path, format="JPEG", quality=88, optimize=False)
+            cmd_inputs = ["-loop", "1", "-framerate", "30", "-i", flattened_path]
+            overlay_path = None
+        else:
+            cmd_inputs.extend(["-loop", "1", "-framerate", "30", "-i", overlay_path])
 
     filters.append("format=yuv420p")
     vf_chain = ",".join(filters)
@@ -391,7 +408,11 @@ def render_broadcast_scene_segment(
     ]
 
     cmd = [
-        ffmpeg_exe, "-y", *cmd_inputs,
+        ffmpeg_exe, "-y",
+        "-filter_threads", "1",
+        "-filter_complex_threads", "1",
+        "-threads", "1",
+        *cmd_inputs,
         "-t", f"{duration_seconds:.2f}",
         *video_args,
         "-c:v", "libx264",
