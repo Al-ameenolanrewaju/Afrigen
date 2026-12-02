@@ -612,6 +612,14 @@ def produce_instructional_videos(
                     scene_assets=saved_assets,
                 )
 
+        if job_content_id:
+            _update_progress(
+                30,
+                "Replacement visuals secured — voiceover and mastering",
+                force_regenerate_scene_assets=False,
+                scene_assets=saved_assets,
+            )
+
         # Step 2: Render & master each requested language version
         total_langs = len(languages)
         for lang_idx, lang in enumerate(languages):
