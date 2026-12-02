@@ -164,37 +164,35 @@
       <div class="ss-card">
         <h5 class="text-warning fw-bold mb-3"><i class="fa-solid fa-list-check me-2"></i>2. Scene Preview</h5>
         <div id="parsedPreviewContainer" style="max-height: 620px; overflow-y: auto;">
-          {% set has_scene_previews = namespace(value=false) %}
+          {% set has_final_preview = namespace(value=false) %}
           {% for item in jobs %}
             {% set row = item.record %}
             {% set meta = item.meta %}
-            {% set scene_assets = meta.scene_assets or {} %}
-            {% if scene_assets %}
-              {% set has_scene_previews.value = true %}
-              <div class="ss-preview-job mb-3">
-                <div class="small fw-bold text-white mb-2">{{ row.title }}</div>
-                {% for scene_no, asset in scene_assets|dictsort %}
-                  {% if asset.url %}
-                    <div class="ss-media-preview mb-3">
-                      <div class="d-flex justify-content-between align-items-center gap-2 mb-2 px-3 pt-2">
-                        <strong class="small text-white">Scene {{ scene_no }}</strong>
-                        <span class="badge bg-dark border border-secondary">{{ asset.kind|upper }}</span>
-                      </div>
-                      {% if asset.kind == 'video' %}
-                        <video class="ss-preview-media" controls playsinline preload="metadata" src="{{ asset.url }}"></video>
-                      {% else %}
-                        <img class="ss-preview-media" src="{{ asset.url }}" alt="Scene {{ scene_no }} visual preview" loading="lazy">
-                      {% endif %}
+            {% if row.status == 'ready' and meta.outputs %}
+              {% for lang_code, media_url in meta.outputs|dictsort %}
+                {% if media_url %}
+                  {% set has_final_preview.value = true %}
+                  <div class="ss-preview-job mb-3">
+                    <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                      <strong class="small text-white">{{ row.title }}</strong>
+                      <span class="badge bg-success">{{ lang_code|upper }} · FINAL</span>
                     </div>
-                  {% endif %}
-                {% endfor %}
-              </div>
+                    <div class="ss-media-preview">
+                      <video class="ss-preview-media" controls playsinline preload="metadata">
+                        <source src="{{ media_url }}" type="video/mp4">
+                        Your browser does not support video playback.
+                      </video>
+                    </div>
+                    <div class="small mt-2" style="color:#94A3B8;">Complete merged production · {{ lang_code|upper }}</div>
+                  </div>
+                {% endif %}
+              {% endfor %}
             {% endif %}
           {% endfor %}
-          {% if not has_scene_previews.value %}
+          {% if not has_final_preview.value %}
             <div class="text-center py-4" style="color: #94A3B8;">
-              <i class="fa-solid fa-clapperboard fa-2x mb-2"></i>
-              <p class="small mb-0">Parse your script to preview the storyboard. Actual scene media appears here once production generates it.</p>
+              <i class="fa-solid fa-film fa-2x mb-2"></i>
+              <p class="small mb-0">Your complete video preview will appear here after all scenes, voiceover and audio are merged into the final master.</p>
             </div>
           {% endif %}
         </div>
