@@ -27,7 +27,7 @@
     padding: 16px;
     margin-bottom: 12px;
   }
-  .ss-badge-spec {
+  .ss-preview-job{background:#0b1422;border:1px solid #29364b;border-radius:13px;padding:12px}\n  .ss-media-preview{background:#080e18;border:1px solid #263449;border-radius:12px;overflow:hidden}\n  .ss-preview-media{display:block;width:100%;max-height:360px;aspect-ratio:16/9;object-fit:contain;background:#05080e}\n  .ss-badge-spec {
     background: rgba(52, 211, 153, 0.14);
     color: #34D399;
     border: 1px solid rgba(52, 211, 153, 0.35);
@@ -64,7 +64,7 @@
   #scriptRenderForm .d-flex.justify-content-between label{max-width:100%;line-height:1.4}
   #scriptRenderForm .d-flex.justify-content-between button{white-space:normal;font-size:11px}
   #scriptRenderForm .row.g-3>[class*="col-"]{width:100%;max-width:100%}
-  .ss-scene-pill,.ss-job{min-width:0;overflow-wrap:anywhere;padding:12px}
+  .ss-scene-pill,.ss-job{min-width:0;overflow-wrap:anywhere;padding:12px}\n  .ss-preview-media{max-height:240px}
   .ss-scene-pill .d-flex,.ss-job .d-flex{flex-wrap:wrap}
   #parsedPreviewContainer{max-height:none!important;overflow:visible!important}
   #jobsList{min-width:0}
@@ -159,11 +159,40 @@
     <div class="col-lg-5">
       <div class="ss-card">
         <h5 class="text-warning fw-bold mb-3"><i class="fa-solid fa-list-check me-2"></i>2. Scene Preview</h5>
-        <div id="parsedPreviewContainer" style="max-height: 360px; overflow-y: auto;">
-          <div class="text-center py-4" style="color: #94A3B8;">
-            <i class="fa-solid fa-clapperboard fa-2x mb-2"></i>
-            <p class="small mb-0">Click <strong>Parse &amp; Preview Scenes</strong> to verify each scene's Visual Direction, On-Screen Callout, and dual voiceover tracks.</p>
-          </div>
+        <div id="parsedPreviewContainer" style="max-height: 620px; overflow-y: auto;">
+          {% set has_scene_previews = namespace(value=false) %}
+          {% for item in jobs %}
+            {% set row = item.record %}
+            {% set meta = item.meta %}
+            {% set scene_assets = meta.scene_assets or {} %}
+            {% if scene_assets %}
+              {% set has_scene_previews.value = true %}
+              <div class="ss-preview-job mb-3">
+                <div class="small fw-bold text-white mb-2">{{ row.title }}</div>
+                {% for scene_no, asset in scene_assets|dictsort %}
+                  {% if asset.url %}
+                    <div class="ss-media-preview mb-3">
+                      <div class="d-flex justify-content-between align-items-center gap-2 mb-2 px-3 pt-2">
+                        <strong class="small text-white">Scene {{ scene_no }}</strong>
+                        <span class="badge bg-dark border border-secondary">{{ asset.kind|upper }}</span>
+                      </div>
+                      {% if asset.kind == 'video' %}
+                        <video class="ss-preview-media" controls playsinline preload="metadata" src="{{ asset.url }}"></video>
+                      {% else %}
+                        <img class="ss-preview-media" src="{{ asset.url }}" alt="Scene {{ scene_no }} visual preview" loading="lazy">
+                      {% endif %}
+                    </div>
+                  {% endif %}
+                {% endfor %}
+              </div>
+            {% endif %}
+          {% endfor %}
+          {% if not has_scene_previews.value %}
+            <div class="text-center py-4" style="color: #94A3B8;">
+              <i class="fa-solid fa-clapperboard fa-2x mb-2"></i>
+              <p class="small mb-0">Parse your script to preview the storyboard. Actual scene media appears here once production generates it.</p>
+            </div>
+          {% endif %}
         </div>
       </div>
 
@@ -242,16 +271,20 @@ async function previewParsedScript() {
         <div class="small text-warning fw-bold">${p.lesson || 'Parsed Lesson'}</div>
         <div class="small text-secondary">${p.course || ''} &bull; ${p.scenes.length} scene(s)</div>
       </div>`;
+    const esc = value => String(value || '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
     p.scenes.forEach(s => {
       html += `
-        <div class="ss-scene-pill">
-          <div class="d-flex justify-content-between mb-1">
-            <strong class="text-white small">SCENE ${s.scene_number}: ${s.title}</strong>
-            <span class="badge bg-dark border border-secondary">${s.timing || 'Auto Duration'}</span>
+        <div class="ss-media-preview mb-3">
+          <div class="p-3">
+            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+              <strong class="text-white small">SCENE ${esc(s.scene_number)}: ${esc(s.title)}</strong>
+              <span class="badge bg-dark border border-secondary">${esc(s.timing || 'Preview')}</span>
+            </div>
+            <div class="small mb-2" style="color:#CBD5E1;"><strong>Visual direction</strong><br>${esc(s.visual_direction || 'No visual direction supplied.')}</div>
+            <div class="small mb-2" style="color:#CBD5E1;"><strong>On-screen callout</strong><br>${esc(s.callout || 'None')}</div>
+            <div class="small mb-1" style="color:#94A3B8;"><strong>English voiceover:</strong> ${s.vo_en ? esc(s.vo_en) : 'Not supplied'}</div>
+            <div class="small" style="color:#94A3B8;"><strong>Pidgin voiceover:</strong> ${s.vo_pcm ? esc(s.vo_pcm) : 'Not supplied'}</div>
           </div>
-          <div class="small mb-1" style="color:#CBD5E1;"><strong>Callout:</strong> ${s.callout || 'None'}</div>
-          <div class="small mb-1" style="color:#94A3B8;"><strong>EN:</strong> ${s.vo_en ? '✓ Ready (' + s.vo_en.split(' ').length + ' words)' : '—'}</div>
-          <div class="small" style="color:#94A3B8;"><strong>PCM:</strong> ${s.vo_pcm ? '✓ Ready (' + s.vo_pcm.split(' ').length + ' words)' : '—'}</div>
         </div>`;
     });
     container.innerHTML = html;
