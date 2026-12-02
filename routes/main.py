@@ -385,7 +385,7 @@ def generate():
             prompt=refined, style=style, aspect_ratio=aspect_ratio, webhook_url=webhook_url,
             extended=extended, duration=duration, request_id=request_id,
             original_prompt=prompt,
-            allow_fal=(is_paid_plan(locked_user.plan) or (locked_user.free_video_allowance or 0) > 0 or (locked_user.credits or 0) >= video_cost),
+            allow_fal=(is_paid_plan(locked_user.plan) or (locked_user.free_video_allowance or 0) > 0),
         )
 
         if not result["success"]:
@@ -1115,7 +1115,7 @@ def generate_video_from_retry(generation):
             ),
             extended=extended, duration=duration, request_id=request_id,
             original_prompt=generation.original_prompt,
-            allow_fal=(current_user.plan == 'pro'),
+            allow_fal=(is_paid_plan(current_user.plan) or (current_user.free_video_allowance or 0) > 0),
         )
         status = 'processing' if result.get('success') else 'failed'
         generation.refined_prompt = refined
@@ -1772,7 +1772,7 @@ def admin_force_retry(generation_id):
             webhook_url=url_for('main.fal_webhook', _external=True),
             duration='5', request_id=request_id,
             original_prompt=generation.original_prompt,
-            allow_fal=(owner.plan == 'pro'),
+            allow_fal=(is_paid_plan(owner.plan) or (owner.free_video_allowance or 0) > 0),
         )
         if not result.get('success'):
             raise RuntimeError(result.get('error', 'Retry submission failed'))
