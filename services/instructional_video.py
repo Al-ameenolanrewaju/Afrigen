@@ -691,6 +691,13 @@ def produce_instructional_videos(
                     scene_index=idx * 10 + lang_idx,
                 )
                 segment_paths.append(seg_path)
+                # Persist a heartbeat after each expensive render so the queue's
+                # stale-job recovery can distinguish active work from a dead worker.
+                scene_progress = base_pct + int((idx / max(1, len(scenes))) * 45)
+                _update_progress(
+                    min(88, scene_progress),
+                    f"{lang_label}: scene {s_num} rendered; continuing mastering...",
+                )
             if lang == "en" and parsed_script.get("conclusion_vo"):
                 conclusion_audio = _synthesize_tts_to_mp3(parsed_script["conclusion_vo"], voice=voice_id)
                 conclusion_duration = max(10.0, probe_media_duration(conclusion_audio, ffmpeg_exe=ffmpeg_exe) + 0.9)
@@ -704,6 +711,7 @@ def produce_instructional_videos(
                     temp_dir=temp_dir, scene_index=99 + lang_idx,
                 )
                 segment_paths.append(conclusion_path)
+                _update_progress(min(92, base_pct + 52), f"{lang_label}: conclusion rendered; assembling master...")
 
             master_local = os.path.join(temp_dir, f"master_{lang}_{uuid.uuid4().hex[:8]}.mp4")
             master_broadcast_mp4(segment_paths, master_local, ffmpeg_exe=ffmpeg_exe, temp_dir=temp_dir)
