@@ -1369,7 +1369,7 @@
 
             try {
                 const formData = new FormData(targetForm);
-                const res = await fetch(targetForm.action, {
+                const res = await fetch(targetForm.getAttribute('action'), {
                     method: 'POST',
                     headers: { 'Accept': 'application/json' },
                     body: formData
@@ -1422,7 +1422,7 @@
 
             try {
                 const formData = new FormData(targetForm);
-                const res = await fetch(targetForm.action, {
+                const res = await fetch(targetForm.getAttribute('action'), {
                     method: 'POST',
                     body: formData
                 });
@@ -1461,7 +1461,7 @@
 
             try {
                 const formData = new FormData(targetForm);
-                const res = await fetch(targetForm.action, {
+                const res = await fetch(targetForm.getAttribute('action'), {
                     method: 'POST',
                     headers: { 'Accept': 'application/json' },
                     body: formData

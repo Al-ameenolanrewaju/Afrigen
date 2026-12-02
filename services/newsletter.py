@@ -318,7 +318,7 @@ def get_audience_stats() -> Dict[str, int]:
 
 def get_current_draft() -> Optional[NewsletterIssue]:
     return (
-        NewsletterIssue.query.filter_by(status="draft")
+        NewsletterIssue.query.filter_by(status="draft", auto_generated=False)
         .order_by(NewsletterIssue.id.desc())
         .first()
     )
@@ -386,11 +386,29 @@ def approve_issue(
     if not issue.subject or not issue.body:
         raise ValueError("Both subject and newsletter body are required before approval.")
 
+    db.session.flush()
+    # Supersede any older approved or paused campaigns so only this issue runs at 9:00 AM
+    other_active = NewsletterIssue.query.filter(
+        NewsletterIssue.id != issue.id,
+        NewsletterIssue.status.in_(("approved", "paused")),
+    ).all()
+    for old_issue in other_active:
+        old_issue.status = "archived"
+
     issue.auto_generated = False
     issue.daily_batch_size = max(1, min(int(daily_batch_size or DAILY_BATCH_SIZE), DAILY_BATCH_SIZE))
     issue.status = "approved"
     if not issue.approved_at:
         issue.approved_at = datetime.now(timezone.utc)
+    db.session.commit()
+    return issue
+
+
+def archive_issue(issue_id: int) -> Optional[NewsletterIssue]:
+    issue = db.session.get(NewsletterIssue, issue_id)
+    if not issue or issue.status not in ("approved", "paused", "draft"):
+        return None
+    issue.status = "archived"
     db.session.commit()
     return issue
 
@@ -648,7 +666,7 @@ def dispatch_next_batch_async(app_obj, issue_id: int, admin_user_id: Optional[in
 
 def run_daily_approved_newsletter_batch() -> Optional[Dict]:
     """Scheduled daily job: deliver up to 80 recipients for the active approved issue."""
-    active = NewsletterIssue.query.filter_by(status="approved").order_by(NewsletterIssue.id.asc()).first()
+    active = NewsletterIssue.query.filter_by(status="approved").order_by(NewsletterIssue.id.desc()).first()
     if not active:
         return None
     is_testing = False

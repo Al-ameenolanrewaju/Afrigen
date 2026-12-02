@@ -151,7 +151,8 @@ def test_write_approve_and_80_per_day_batch_rollover(monkeypatch):
 
     assert len(sent_day1) == 80
 
-    with app.app_context():
+    with patch("services.newsletter._today_local_str", return_value="2026-12-01"), \
+         app.app_context():
         issue = db.session.get(NewsletterIssue, issue_id)
         assert issue.status == "approved"  # Still queued for tomorrow
         assert issue.recipients_count == 80
@@ -198,3 +199,34 @@ def test_write_approve_and_80_per_day_batch_rollover(monkeypatch):
         notif = Notification.query.filter_by(user_id=admin_id).order_by(Notification.id.desc()).first()
         assert notif is not None
         assert "Completed" in notif.title
+
+
+def test_stale_approved_issue_never_hijacks_active_daily_batch():
+    from services.newsletter import approve_issue, get_active_campaign
+
+    with app.app_context():
+        stale_old = NewsletterIssue(
+            subject="Old Leftover Issue",
+            body="Old body",
+            status="approved",
+            auto_generated=True,
+        )
+        db.session.add(stale_old)
+        for i in range(5):
+            db.session.add(Subscriber(name=f"Sub{i}", email=f"sub{i}@gmail.com", newsletter=True))
+        db.session.commit()
+        stale_id = stale_old.id
+
+        # Approving a new manual issue must archive the stale approved one
+        current = approve_issue(subject="New Manual Issue", body="Fresh content")
+        assert current.id > stale_id
+        assert db.session.get(NewsletterIssue, stale_id).status == "archived"
+        assert get_active_campaign().id == current.id
+
+        sent_subjects = []
+        with patch("services.newsletter._today_local_str", return_value="2026-12-02"), \
+             patch("services.newsletter.send_newsletter_email", side_effect=lambda **kw: (sent_subjects.append(kw["subject"]) or True, None)):
+            res = run_daily_approved_newsletter_batch()
+            assert res is not None and res["ok"] is True
+        assert all(s == "New Manual Issue" for s in sent_subjects)
+        assert len(sent_subjects) == 5

@@ -158,6 +158,13 @@
             {% if active_campaign.status == 'paused' %}<i class="fa-solid fa-play me-1"></i> Resume{% else %}<i class="fa-solid fa-pause me-1"></i> Pause{% endif %}
           </button>
         </form>
+        <form method="POST" action="{{ url_for('main.admin_newsletter_archive') }}" onsubmit="return confirm('Cancel this campaign and stop any future daily batches for it?');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="issue_id" value="{{ active_campaign.id }}">
+          <button type="submit" class="btn btn-outline-danger fw-semibold">
+            <i class="fa-solid fa-xmark me-1"></i> Cancel Campaign
+          </button>
+        </form>
       </div>
     </div>
 

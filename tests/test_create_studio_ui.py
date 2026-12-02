@@ -163,3 +163,12 @@ def test_free_user_with_video_credits_can_see_video_button():
     assert button is not None and not button.has_attr("hidden")
     assert warning is not None
     assert "Video generation unavailable" in warning.get_text()
+
+
+def test_create_studio_fetch_uses_get_attribute_action_not_shadowed_input():
+    client = _get_test_client()
+    res = client.get("/create?mode=video")
+    assert res.status_code == 200
+    html = res.data.decode("utf-8")
+    assert "targetForm.getAttribute('action')" in html
+    assert "targetForm.action" not in html

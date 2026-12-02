@@ -4036,6 +4036,19 @@ def admin_newsletter_delete():
     return redirect(url_for('main.admin_newsletter'))
 
 
+@main.route('/admin/newsletter/archive', methods=['POST'])
+@admin_required
+@limiter.exempt
+def admin_newsletter_archive():
+    from services.newsletter import archive_issue
+
+    issue_id = request.form.get('issue_id', type=int)
+    issue = archive_issue(issue_id) if issue_id else None
+    if issue:
+        flash(f'Campaign #{issue.id} cancelled and archived.', 'info')
+    return redirect(url_for('main.admin_newsletter'))
+
+
 @main.route('/admin/newsletter/sync', methods=['POST'])
 @admin_required
 @limiter.exempt
