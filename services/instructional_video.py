@@ -486,14 +486,23 @@ def _save_output_asset(local_mp4: str, filename: str) -> str:
             response.raise_for_status()
             return f"{supabase_url}/storage/v1/object/public/{bucket}/{object_path}"
         except Exception as exc:
-            logger.exception("Supabase Storage upload failed for instructional video: %s", exc)
+            response_body = getattr(locals().get("response"), "text", "")
+            logger.exception(
+                "Supabase Storage upload failed for instructional video: %s; response=%s",
+                exc, (response_body or "")[:2000],
+            )
+            # A local Render filesystem is ephemeral; never return a URL that
+            # appears successful but will disappear on restart/redeploy.
+            raise RuntimeError(
+                f"Supabase Storage upload failed: {exc}; "
+                f"details={(response_body or 'no response body')[:1000]}"
+            ) from exc
 
-    # Zero-FAL pipeline: persist through Supabase Storage or local storage only.
-
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    dest = os.path.join(OUTPUT_DIR, filename)
-    shutil.copy2(local_mp4, dest)
-    return "/" + dest.replace("\\", "/")
+    if not (supabase_url and service_key and bucket):
+        raise RuntimeError(
+            "Cannot persist instructional video: SUPABASE_URL, "
+            "SUPABASE_SERVICE_ROLE_KEY and SUPABASE_STORAGE_BUCKET are required."
+        )
 
 
 def _persist_scene_asset(local_path: str, scene_number: int, is_video: bool) -> Optional[str]:
