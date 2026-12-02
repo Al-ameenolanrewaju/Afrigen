@@ -571,6 +571,12 @@ def page_not_found(e):
 
 @app.errorhandler(500)
 def server_error(e):
+    # A failed DB request leaves the scoped session in a failed transaction.
+    # Roll it back before rendering the error page to avoid PendingRollbackError.
+    try:
+        db.session.rollback()
+    except Exception:
+        app.logger.exception("Failed to rollback SQLAlchemy session after HTTP 500")
     return render_template("errors/500.html"), 500
 
 
