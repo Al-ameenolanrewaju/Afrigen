@@ -32,15 +32,17 @@ def generate_video(
     extended=False,
     duration="5",
     allow_fal=False,
+    max_attempts=None,
 ):
     if not allow_fal:
         return {"success": False, "error": "Video generation is a Pro feature."}
     model, arguments = _build_t2v_request(prompt, style, aspect_ratio, extended, duration=duration)
     last_error = None
+    attempts = max(1, int(max_attempts if max_attempts is not None else MAX_RETRIES))
 
-    for attempt in range(1, MAX_RETRIES + 1):
+    for attempt in range(1, attempts + 1):
         try:
-            print(f"Video attempt {attempt}/{MAX_RETRIES} - model: {model}")
+            print(f"Video attempt {attempt}/{attempts} - model: {model}")
 
             # Submit once, then poll deliberately. fal_client.subscribe() uses a
             # tight internal polling loop that can hammer the queue API and hold
@@ -48,13 +50,15 @@ def generate_video(
             handler = fal_client.submit(model, arguments=arguments)
             request_id = getattr(handler, "request_id", None)
             if not request_id:
-                raise RuntimeError("Fal did not return a video request ID.")
+                raise RuntimeError("Fal accepted the request but returned no request ID.")
+            print(f"FAL video request accepted: model={model} request_id={request_id}")
 
             deadline = time.monotonic() + 900
             poll_interval = 10
             while time.monotonic() < deadline:
                 status = fal_client.status(model, request_id, logs=False)
                 state = str(getattr(status, "status", status)).upper()
+                print(f"FAL video status: request_id={request_id} state={state}")
                 if "COMPLETED" in state:
                     result = fal_client.result(model, request_id)
                     video_url = None
@@ -76,24 +80,31 @@ def generate_video(
             # retry an ambiguous accepted request: that could create a second
             # billable video for the same scene.
             print(f"Video request timed out without resubmission: {redact_secrets(str(e))}")
-            return {"success": False, "error": customer_error("video")}
+            return {"success": False, "error": redact_secrets(str(e)), "request_id": request_id if "request_id" in locals() else None}
         except Exception as e:
             error_str = str(e)
             last_error = error_str
-            print(f"Video attempt {attempt} failed: {redact_secrets(error_str)}")
+            print(
+                f"Video attempt {attempt}/{attempts} failed: "
+                f"{redact_secrets(error_str)}; request_id={request_id if 'request_id' in locals() else 'not-issued'}"
+            )
 
-            # Don't retry on balance/auth errors
-            if "Exhausted balance" in error_str or "403" in error_str or "401" in error_str:
+            # Never retry an accepted/ambiguous request: that could bill twice.
+            if (
+                "Exhausted balance" in error_str or "403" in error_str or "401" in error_str
+                or ("request_id" in locals() and request_id)
+                or attempt >= attempts
+            ):
                 return {
                     "success": False,
-                    "error": customer_error("video")
+                    "error": redact_secrets(error_str),
+                    "request_id": request_id if "request_id" in locals() else None,
                 }
 
-            if attempt < MAX_RETRIES:
-                print(f"Retrying in {RETRY_DELAY} seconds...")
-                time.sleep(RETRY_DELAY)
+            print(f"Retrying in {RETRY_DELAY} seconds...")
+            time.sleep(RETRY_DELAY)
 
-    return {"success": False, "error": customer_error("video")}
+    return {"success": False, "error": redact_secrets(last_error or "Unknown FAL video error.")}
 
 
 # Text-to-video models:
