@@ -652,7 +652,8 @@ def produce_instructional_videos(
                 first_visual, first_is_video = visual_assets[int(scenes[0].get("scene_number") or 1)]
                 render_broadcast_scene_segment(
                     visual_path=first_visual, audio_path=opening_audio, is_video_visual=first_is_video,
-                    callout_text="", header_badge="EDUMINDS VOCATIONAL TRAINING | WEEK 3",
+                    callout_text="CLIPPER ANATOMY  |  MOTOR TYPES  |  CALIBRATION",
+                    header_badge="EDUMINDS VOCATIONAL TRAINING | WEEK 3",
                     duration_seconds=opening_duration, output_segment_path=opening_path,
                     ffmpeg_exe=ffmpeg_exe, temp_dir=temp_dir, scene_index=90 + lang_idx,
                 )
@@ -672,8 +673,20 @@ def produce_instructional_videos(
                 else:
                     duration = max(duration, 8.0)
 
-                header_text = f"SCENE {s_num}: {sc.get('title', '')}"[:85]
+                header_text = f"EDUMINDS | WEEK 3 | SCENE {s_num}"[:85]
                 callout_text = sc.get("callout") or ""
+
+                # The client's supplied brief uses "Display" and inline
+                # measurement instructions rather than explicit On-Screen
+                # Callout tags. Add concise, lesson-specific graphics so the
+                # visuals never render as an unlabelled slideshow.
+                required_scene_labels = {
+                    1: "ELECTROMAGNETIC MOTOR  |  7,200 SPM\\nHIGH-TORQUE ROTARY MOTOR",
+                    2: "MOVING BLADE: 0.3–0.5 mm BEHIND\\nKEEP BLADES PARALLEL  |  TIGHTEN ALTERNATELY",
+                    3: "TAPER: 0.5 mm CLOSED  →  2.4 mm OPEN\\nPOWER SCREW: CLOCKWISE TO CHATTER, BACK ¼ TURN",
+                }
+                if lang == "en":
+                    callout_text = required_scene_labels.get(s_num, callout_text) or callout_text
                 if idx == len(scenes) and sop and not callout_text:
                     callout_text = sop
 
