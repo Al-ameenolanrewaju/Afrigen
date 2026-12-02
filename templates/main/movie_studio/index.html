@@ -3,6 +3,34 @@
 {% block content %}
 <style>
 .af-studio{max-width:1480px;margin:auto;color:#f8fafc}.af-hero{position:relative;overflow:hidden;border:1px solid #29364b;border-radius:22px;padding:32px;background:radial-gradient(circle at 85% 15%,rgba(213,157,56,.2),transparent 34%),linear-gradient(120deg,#0b1220,#151d2d 65%,#241d14);margin-bottom:26px}.af-kicker{display:inline-flex;gap:8px;align-items:center;color:#f4c65e;border:1px solid #80602c;background:#392b17;padding:6px 11px;border-radius:7px;font-size:12px;font-weight:800;letter-spacing:.08em}.af-hero h1{font-size:clamp(2rem,4vw,3.2rem);font-weight:850;letter-spacing:-.04em;margin:15px 0 8px}.af-hero h1 span{color:#f5c45b}.af-hero p{max-width:650px;color:#bac4d4;font-size:1.05rem}.af-feature-row{display:flex;flex-wrap:wrap;gap:22px;margin-top:24px}.af-feature{display:flex;align-items:center;gap:10px;color:#dbe4ef;font-size:13px}.af-feature i{font-size:20px;color:#f4bd4c}.af-section-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:28px 0 14px}.af-section-head h2{font-size:1.25rem;font-weight:800;margin:0}.af-studio-card{height:100%;background:linear-gradient(145deg,#151f31,#0e1625);border:1px solid #2a3850;border-radius:18px;padding:22px;transition:.2s}.af-studio-card:hover{border-color:#c99b3e;transform:translateY(-2px)}.af-card-icon{width:48px;height:48px;border-radius:13px;display:grid;place-items:center;background:#332817;color:#f4c45c;font-size:21px;margin-bottom:18px}.af-studio-card h3{font-size:1.12rem;font-weight:800}.af-studio-card p{color:#aeb9ca;min-height:48px;font-size:14px}.af-tag{display:inline-block;color:#f4c45c;background:#2b2418;border:1px solid #5b4827;border-radius:30px;padding:4px 9px;font-size:11px;font-weight:700}.af-project{overflow:hidden;background:#111a29;border:1px solid #29364b;border-radius:15px;height:100%}.af-project-media{aspect-ratio:16/9;background:linear-gradient(135deg,#202c3e,#101722);display:grid;place-items:center;color:#d7ad50;font-size:38px;overflow:hidden}.af-project-media img,.af-project-media video{width:100%;height:100%;object-fit:cover}.af-project-body{padding:15px}.af-project-body h4{font-size:14px;font-weight:800}.af-muted{color:#98a6ba;font-size:12px}.af-empty{border:1px dashed #3a4961;border-radius:16px;padding:36px;text-align:center;color:#aeb9ca;background:#101827}.af-empty i{font-size:34px;color:#d5a744;margin-bottom:12px}@media(max-width:767px){.af-hero{padding:23px 18px}.af-feature-row{gap:14px}.af-section-head{align-items:flex-start;flex-direction:column}}
+/* Studio mobile layout hardening */
+@media(max-width:767.98px){
+  .af-page-cinematic .app-content-body{padding:12px 10px calc(84px + env(safe-area-inset-bottom))!important;min-width:0;width:100%;overflow-x:hidden}
+  .af-studio,.af-studio.page-container{width:100%;max-width:100%;min-width:0;margin:0;padding:0!important;overflow-x:clip}
+  .af-hero{padding:21px 17px;margin:0 0 18px;border-radius:16px}
+  .af-hero h1{font-size:clamp(1.65rem,7vw,2.15rem);line-height:1.12;overflow-wrap:anywhere}
+  .af-hero p{font-size:.9rem;line-height:1.55}
+  .af-feature-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:18px}
+  .af-feature{min-width:0;align-items:flex-start;font-size:11px;line-height:1.35;gap:7px}
+  .af-feature i{font-size:16px;flex:0 0 16px}
+  .af-section-head{margin:20px 0 12px;gap:8px}
+  .af-section-head h2{font-size:1.05rem;line-height:1.3}
+  .af-studio>.row{--bs-gutter-x:12px;margin-right:0;margin-left:0}
+  .af-studio>.row>[class*="col-"]{width:100%;max-width:100%;padding-right:6px;padding-left:6px}
+  .af-studio-card{padding:18px;border-radius:15px}
+  .af-studio-card p{min-height:0;font-size:13px;line-height:1.5}
+  .af-studio-card .btn{display:inline-flex;align-items:center;white-space:normal;font-size:12px}
+  .af-project-body{padding:13px}
+  .af-project-body h4{min-width:0;overflow-wrap:anywhere}
+  .af-tag{max-width:48%;white-space:normal;text-align:center}
+  .af-empty{padding:24px 15px}
+  .af-studio .table-responsive{max-width:100%;overflow-x:auto}
+}
+@media(max-width:380px){
+  .af-feature-row{grid-template-columns:1fr}
+  .af-section-head{align-items:flex-start;flex-direction:column}
+  .af-studio-card{padding:15px}
+}
 </style>
 <div class="page-container af-studio">
   <section class="af-hero">
