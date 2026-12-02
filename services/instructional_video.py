@@ -619,8 +619,16 @@ def produce_instructional_videos(
                     _download_scene_asset(saved["url"], restored_path)
                     visual_assets[s_num] = (restored_path, saved["kind"] == "video")
                     continue
-                except Exception:
-                    logger.exception("Could not restore saved Script Studio scene %s; regenerating it", s_num)
+                except Exception as restore_err:
+                    # This zero-generation recovery path must never silently
+                    # regenerate storyboard assets if a durable saved asset
+                    # cannot be downloaded. Fail safely and preserve the job.
+                    logger.exception("Could not restore saved Script Studio scene %s", s_num)
+                    if saved.get("url"):
+                        raise RuntimeError(
+                            f"Saved storyboard scene {s_num} could not be restored; "
+                            "stopping without generating replacement visuals."
+                        ) from restore_err
 
             vis_prompt = sc.get("visual_direction") or sc.get("title") or master_prompt
             asset_path, is_video = None, False
