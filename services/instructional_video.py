@@ -347,10 +347,12 @@ def render_broadcast_scene_segment(
         )
     else:
         cmd_inputs = ["-loop", "1", "-framerate", "30", "-i", visual_path]
+        # Keep storyboard stills static during encoding. The previous
+        # per-frame zoompan + upscale filter exceeded the Render worker's
+        # 360-second limit on 45-second 1080p scenes.
         filters.append(
-            f"scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,"
-            f"zoompan=z='min(zoom+0.0004,1.08)':d={total_frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=30,"
-            f"scale=1920:1080:flags=lanczos,setsar=1"
+            "scale=1920:1080:force_original_aspect_ratio=increase,"
+            "crop=1920:1080,setsar=1"
         )
 
     overlay_path = None
@@ -402,7 +404,7 @@ def render_broadcast_scene_segment(
         *audio_args,
         output_segment_path,
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=360)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
     if proc.returncode != 0 or not os.path.exists(output_segment_path):
         raise RuntimeError(f"Scene {scene_index} FFmpeg render failed: {(proc.stderr or '')[-700:]}")
 
