@@ -879,7 +879,7 @@
                         Available: <strong class="text-white">{{ current_user.credits or 0 }} cr</strong>
                     </span>
 
-                    {% set can_generate_video = current_user.plan in ['pro', 'creator', 'studio', 'director'] or (current_user.free_video_allowance or 0) > 0 or (current_user.credits or 0) >= 5 %}
+                    {% set can_generate_video = current_user.plan in ['pro', 'creator', 'studio', 'director'] %}
                     <button type="button" id="btnSubmitGeneration" class="btn-create-submit" onclick="submitActiveGeneration()"
                         {% if (initial_mode or 'video') == 'video' and not can_generate_video %}hidden{% endif %}>
                         <span id="btnSubmitText">
@@ -898,7 +898,7 @@
                     <div id="videoAccessWarning" class="alert alert-warning mb-0" role="alert"
                         style="{% if (initial_mode or 'video') == 'video' and not can_generate_video %}display:block;{% else %}display:none;{% endif %} max-width: 420px;">
                         <strong><i class="fa-solid fa-lock me-1"></i> Video generation unavailable</strong>
-                        <div class="small mt-1">Basic video generation costs 5 credits. Premium models and longer durations may cost more. You can also use a free video gift if one was granted.</div>
+                        <div class="small mt-1">AI Video is available on paid plans only. Free-plan credits can be used for AI Photo generation, not video.</div>
                         <a href="{{ url_for('main.upgrade') }}" class="btn btn-sm btn-warning mt-2">View plans</a>
                     </div>
                 </div>
@@ -1091,7 +1091,7 @@
         }
     }
 
-    const canGenerateVideo = {{ 'true' if (current_user.plan in ['pro', 'creator', 'studio', 'director'] or (current_user.free_video_allowance or 0) > 0 or (current_user.credits or 0) >= 5) else 'false' }};
+    const canGenerateVideo = {{ 'true' if current_user.plan in ['pro', 'creator', 'studio', 'director'] else 'false' }};
 
     // Master Switch Mode function
     function switchMode(mode, updateHistory = true) {
@@ -1120,7 +1120,7 @@
             }
         });
 
-        // Video generation is only available to paid plans or users with an admin-granted free video.
+        // Video generation is available to paid plans only; free-plan credits are photo-only.
         const submitButton = document.getElementById('btnSubmitGeneration');
         const videoWarning = document.getElementById('videoAccessWarning');
         const videoLocked = mode === 'video' && !canGenerateVideo;
