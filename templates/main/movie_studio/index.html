@@ -1,201 +1,98 @@
 {% extends "base.html" %}
-
-{% block title %}Afrigen Movie Studio — Production Dashboard{% endblock %}
-
+{% block title %}Afrigen Studio — Creative Production{% endblock %}
 {% block content %}
-<div class="page-container">
-    <div class="page-header">
-        <div>
-            <div class="d-flex align-items-center gap-2 mb-1">
-                <span class="badge-director"><i class="fa-solid fa-crown me-1"></i> DIRECTOR STUDIO</span>
-            </div>
-            <h1 class="page-title">Movie Production Studio</h1>
-            <p class="page-subtitle">Develop, direct, generate, and master complete AI-powered films.</p>
-        </div>
-        <div class="d-flex flex-wrap gap-2">
-            <a href="{{ url_for('movie_studio.script_studio') }}" class="btn btn-outline-warning">
-                <i class="fa-solid fa-file-video me-1"></i> Course &amp; Script Studio (1080p)
-            </a>
-            <button class="btn btn-gold" data-bs-toggle="modal" data-bs-target="#newProjectModal">
-                <i class="fa-solid fa-plus me-1"></i> New Movie Project
-            </button>
-        </div>
+<style>
+.af-studio{max-width:1480px;margin:auto;color:#f8fafc}.af-hero{position:relative;overflow:hidden;border:1px solid #29364b;border-radius:22px;padding:32px;background:radial-gradient(circle at 85% 15%,rgba(213,157,56,.2),transparent 34%),linear-gradient(120deg,#0b1220,#151d2d 65%,#241d14);margin-bottom:26px}.af-kicker{display:inline-flex;gap:8px;align-items:center;color:#f4c65e;border:1px solid #80602c;background:#392b17;padding:6px 11px;border-radius:7px;font-size:12px;font-weight:800;letter-spacing:.08em}.af-hero h1{font-size:clamp(2rem,4vw,3.2rem);font-weight:850;letter-spacing:-.04em;margin:15px 0 8px}.af-hero h1 span{color:#f5c45b}.af-hero p{max-width:650px;color:#bac4d4;font-size:1.05rem}.af-feature-row{display:flex;flex-wrap:wrap;gap:22px;margin-top:24px}.af-feature{display:flex;align-items:center;gap:10px;color:#dbe4ef;font-size:13px}.af-feature i{font-size:20px;color:#f4bd4c}.af-section-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:28px 0 14px}.af-section-head h2{font-size:1.25rem;font-weight:800;margin:0}.af-studio-card{height:100%;background:linear-gradient(145deg,#151f31,#0e1625);border:1px solid #2a3850;border-radius:18px;padding:22px;transition:.2s}.af-studio-card:hover{border-color:#c99b3e;transform:translateY(-2px)}.af-card-icon{width:48px;height:48px;border-radius:13px;display:grid;place-items:center;background:#332817;color:#f4c45c;font-size:21px;margin-bottom:18px}.af-studio-card h3{font-size:1.12rem;font-weight:800}.af-studio-card p{color:#aeb9ca;min-height:48px;font-size:14px}.af-tag{display:inline-block;color:#f4c45c;background:#2b2418;border:1px solid #5b4827;border-radius:30px;padding:4px 9px;font-size:11px;font-weight:700}.af-project{overflow:hidden;background:#111a29;border:1px solid #29364b;border-radius:15px;height:100%}.af-project-media{aspect-ratio:16/9;background:linear-gradient(135deg,#202c3e,#101722);display:grid;place-items:center;color:#d7ad50;font-size:38px;overflow:hidden}.af-project-media img,.af-project-media video{width:100%;height:100%;object-fit:cover}.af-project-body{padding:15px}.af-project-body h4{font-size:14px;font-weight:800}.af-muted{color:#98a6ba;font-size:12px}.af-empty{border:1px dashed #3a4961;border-radius:16px;padding:36px;text-align:center;color:#aeb9ca;background:#101827}.af-empty i{font-size:34px;color:#d5a744;margin-bottom:12px}@media(max-width:767px){.af-hero{padding:23px 18px}.af-feature-row{gap:14px}.af-section-head{align-items:flex-start;flex-direction:column}}
+</style>
+<div class="page-container af-studio">
+  <section class="af-hero">
+    <span class="af-kicker"><i class="fa-solid fa-crown"></i> DIRECTOR STUDIO</span>
+    <h1>Your creative production <span>studio.</span></h1>
+    <p>Develop cinematic films or turn structured course scripts into polished, multi-scene 1080p lessons with AI-generated visuals and voiceovers.</p>
+    <div class="af-feature-row">
+      <div class="af-feature"><i class="fa-solid fa-film"></i><span>AI scene generation</span></div>
+      <div class="af-feature"><i class="fa-solid fa-microphone-lines"></i><span>Voiceover production</span></div>
+      <div class="af-feature"><i class="fa-solid fa-clapperboard"></i><span>Editing &amp; mastering</span></div>
+      <div class="af-feature"><i class="fa-solid fa-high-definition"></i><span>1080p exports</span></div>
     </div>
+  </section>
 
-    <!-- Active Projects Grid -->
-    <div class="mb-5">
-        <h3 class="mb-3">Active Movie Projects</h3>
-        {% if projects %}
-        <div class="row g-4">
-            {% for p in projects %}
-            <div class="col-md-6 col-lg-4">
-                <div class="card-surface card-interactive h-100 d-flex flex-column">
-                    <div class="mb-3 rounded overflow-hidden position-relative" style="aspect-ratio: 16/9; background: #000; border: 1px solid var(--af-border);">
-                        {% if p.cover_image_url or p.final_video_url %}
-                            {% if p.final_video_url %}
-                                <video src="{{ url_for('movie_studio.movie_media', asset_type='project-video', asset_id=p.id) }}" style="width: 100%; height: 100%; object-fit: cover;" muted onmouseover="this.play()" onmouseout="this.pause()"></video>
-                            {% else %}
-                                <img src="{{ url_for('movie_studio.movie_media', asset_type='project-cover', asset_id=p.id) }}" alt="{{ p.title }}" style="width: 100%; height: 100%; object-fit: cover;">
-                            {% endif %}
-                        {% else %}
-                            <div class="d-flex flex-column align-items-center justify-content-center h-100 text-muted">
-                                <i class="fa-solid fa-clapperboard fs-1 text-warning mb-2" style="opacity: 0.6;"></i>
-                                <small>{{ p.genre }}</small>
-                            </div>
-                        {% endif %}
-                        <span class="position-absolute top-0 end-0 m-2 badge bg-dark border border-secondary text-capitalize">
-                            {{ p.status }}
-                        </span>
-                    </div>
-
-                    <h4 class="h5 mb-1 text-white fw-bold">{{ p.title }}</h4>
-                    <p class="small mb-3 flex-grow-1" style="color: #CBD5E1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.5;">
-                        {{ p.logline or 'No logline entered yet.' }}
-                    </p>
-
-                    <div class="d-flex align-items-center justify-content-between pt-3 border-top" style="border-color: #222F43 !important;">
-                        <span style="color: #94A3B8; font-size: 13px;"><i class="fa-solid fa-clock me-1 text-warning"></i> {{ p.target_duration }}s</span>
-                        <a href="{{ url_for('movie_studio.project_workspace', project_id=p.id) }}" class="btn btn-sm btn-gold">
-                            Open Studio &rarr;
-                        </a>
-                    </div>
-                </div>
-            </div>
-            {% endfor %}
-        </div>
-        {% else %}
-        <div class="empty-state">
-            <div class="empty-state-icon"><i class="fa-solid fa-clapperboard"></i></div>
-            <h4 class="empty-state-title">No Movie Projects Yet</h4>
-            <p class="empty-state-desc text-secondary">Start your first AI movie project. Direct screenplays, develop characters, and create cinematic scenes.</p>
-            <button class="btn btn-gold" data-bs-toggle="modal" data-bs-target="#newProjectModal">
-                <i class="fa-solid fa-wand-magic-sparkles me-1"></i> Start New Film Project
-            </button>
-        </div>
-        {% endif %}
+  <div class="af-section-head"><h2>Choose your workspace</h2><span class="af-muted">DIRECTOR TOOLS</span></div>
+  <div class="row g-3 mb-4">
+    <div class="col-lg-6">
+      <a href="{{ url_for('movie_studio.index') }}" class="text-decoration-none text-reset">
+        <article class="af-studio-card">
+          <div class="af-card-icon"><i class="fa-solid fa-clapperboard"></i></div>
+          <span class="af-tag">CINEMATIC PRODUCTION</span>
+          <h3 class="mt-3">Movie Studio</h3>
+          <p>Build film projects, develop screenplays, direct scenes and produce complete AI-powered movies.</p>
+          <span class="btn btn-gold">Open Movie Studio <i class="fa-solid fa-arrow-right ms-2"></i></span>
+        </article>
+      </a>
     </div>
-
-    <!-- Recent Rendering Jobs -->
-    {% if recent_jobs %}
-    <div class="mt-5">
-        <h4 class="mb-3"><i class="fa-solid fa-film text-warning me-2"></i> Master Rendering History</h4>
-        <div class="admin-table-wrapper">
-            <table class="table-custom">
-                <thead>
-                    <tr>
-                        <th>Project</th>
-                        <th>Status</th>
-                        <th>Progress</th>
-                        <th>Created</th>
-                        <th>Action</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for job in recent_jobs %}
-                    <tr>
-                        <td class="fw-bold text-white">{{ job.project.title }}</td>
-                        <td>
-                            {% if job.status == 'completed' %}
-                                <span class="badge bg-success">Completed</span>
-                            {% elif job.status == 'processing' %}
-                                <span class="badge bg-warning text-dark"><i class="fa-solid fa-spinner fa-spin me-1"></i> Processing</span>
-                            {% else %}
-                                <span class="badge bg-danger">Failed</span>
-                            {% endif %}
-                        </td>
-                        <td>
-                            <div class="d-flex align-items-center gap-2" style="width: 140px;">
-                                <div class="progress-container">
-                                    <div class="progress-bar-gold" style="width: {{ job.progress }}%;"></div>
-                                </div>
-                                <small class="text-muted">{{ job.progress }}%</small>
-                            </div>
-                        </td>
-                        <td><small class="text-muted">{{ job.created_at.strftime('%b %d, %H:%M') if job.created_at else '' }}</small></td>
-                        <td>
-                            {% if job.output_video_url %}
-                            <a href="{{ url_for('movie_studio.movie_media', asset_type='job', asset_id=job.id) }}" class="btn btn-sm btn-outline-gold">
-                                <i class="fa-solid fa-download me-1"></i> Download Movie
-                            </a>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
+    <div class="col-lg-6">
+      <a href="{{ url_for('movie_studio.script_studio') }}" class="text-decoration-none text-reset">
+        <article class="af-studio-card">
+          <div class="af-card-icon"><i class="fa-solid fa-file-video"></i></div>
+          <span class="af-tag">EDUCATION &amp; TRAINING</span>
+          <h3 class="mt-3">Course &amp; Script Studio</h3>
+          <p>Paste a structured lesson script. Afrigen creates scenes, adds callouts and voiceovers, then masters the video.</p>
+          <span class="btn btn-gold">Open Course Studio <i class="fa-solid fa-arrow-right ms-2"></i></span>
+        </article>
+      </a>
     </div>
-    {% endif %}
+  </div>
+
+  <div class="af-section-head"><h2>Active Movie Projects</h2><button class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#newProjectModal"><i class="fa-solid fa-plus me-1"></i> New project</button></div>
+  {% if projects %}
+  <div class="row g-3">
+    {% for p in projects %}
+    <div class="col-md-6 col-xl-4">
+      <article class="af-project">
+        <div class="af-project-media">
+          {% if p.final_video_url %}
+            <video src="{{ url_for('movie_studio.movie_media', asset_type='project-video', asset_id=p.id) }}" muted playsinline onmouseover="this.play()" onmouseout="this.pause()"></video>
+          {% elif p.cover_image_url %}
+            <img src="{{ url_for('movie_studio.movie_media', asset_type='project-cover', asset_id=p.id) }}" alt="{{ p.title }}">
+          {% else %}
+            <i class="fa-solid fa-clapperboard"></i>
+          {% endif %}
+        </div>
+        <div class="af-project-body">
+          <div class="d-flex justify-content-between gap-2"><h4 class="mb-1">{{ p.title }}</h4><span class="af-tag">{{ p.status }}</span></div>
+          <div class="af-muted mb-3">{{ p.genre }} · {{ p.target_duration }}s</div>
+          <p class="af-muted mb-3">{{ p.logline or 'No project description yet.' }}</p>
+          <a href="{{ url_for('movie_studio.project_workspace', project_id=p.id) }}" class="btn btn-sm btn-outline-warning">Open project <i class="fa-solid fa-arrow-right ms-1"></i></a>
+        </div>
+      </article>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="af-empty"><i class="fa-solid fa-clapperboard d-block"></i><h4 class="text-white">No movie projects yet</h4><p class="mb-3">Start a film project or open Course Studio to create your first lesson video.</p><button class="btn btn-gold" data-bs-toggle="modal" data-bs-target="#newProjectModal">Start a movie project</button></div>
+  {% endif %}
+
+  {% if recent_jobs %}
+  <div class="af-section-head"><h2>Master rendering history</h2></div>
+  <div class="table-responsive"><table class="table-custom w-100"><thead><tr><th>Project</th><th>Status</th><th>Progress</th><th>Created</th><th></th></tr></thead><tbody>
+  {% for job in recent_jobs %}<tr><td class="text-white fw-bold">{{ job.project.title }}</td><td>{{ job.status }}</td><td>{{ job.progress }}%</td><td>{{ job.created_at.strftime('%b %d, %H:%M') if job.created_at else '' }}</td><td>{% if job.output_video_url %}<a href="{{ url_for('movie_studio.movie_media', asset_type='job', asset_id=job.id) }}" class="btn btn-sm btn-outline-warning">Download</a>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% endif %}
 </div>
-
-<!-- New Project Modal -->
+<!-- Existing project creation flow retained -->
 <div class="modal fade" id="newProjectModal" tabindex="-1" aria-labelledby="newProjectModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-lg">
-        <div class="modal-content" style="background: var(--af-charcoal); border: 1px solid var(--af-border); color: var(--af-white);">
-            <form action="{{ url_for('movie_studio.create_project') }}" method="POST">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <div class="modal-header" style="border-bottom: 1px solid var(--af-border);">
-                    <h5 class="modal-title fw-bold" id="newProjectModalLabel"><i class="fa-solid fa-clapperboard text-warning me-2"></i> New Movie Project</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body p-4">
-                    <div class="mb-3">
-                        <label class="form-label">Movie Title</label>
-                        <input type="text" name="title" class="form-control" placeholder="e.g., Rise of the Orixa" required>
-                    </div>
-
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-6">
-                            <label class="form-label">Genre</label>
-                            <select name="genre" class="form-select">
-                                <option value="Afrofuturism">Afrofuturism</option>
-                                <option value="Nollywood Thriller">Nollywood Thriller</option>
-                                <option value="Historical Epic">Historical Epic</option>
-                                <option value="Sci-Fi Action">Sci-Fi Action</option>
-                                <option value="Drama & Romance">Drama & Romance</option>
-                            </select>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Cinematic Tone & Lighting</label>
-                            <select name="cinematic_tone" class="form-select">
-                                <option value="Moody & Cinematic">Moody & Cinematic (ARRI Alexa)</option>
-                                <option value="Golden Hour Africa">Golden Hour Africa (Warm Sunlight)</option>
-                                <option value="Cyberpunk Neon">Cyberpunk Neon (Vibrant Contrast)</option>
-                                <option value="Vintage 35mm Nollywood">Vintage 35mm Nollywood Film</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-6">
-                            <label class="form-label">Aspect Ratio</label>
-                            <select name="aspect_ratio" class="form-select">
-                                <option value="16:9">16:9 Widescreen (Landscape)</option>
-                                <option value="9:16">9:16 Vertical (Social / Mobile)</option>
-                            </select>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Target Duration</label>
-                            <select name="target_duration" class="form-select">
-                                <option value="60" selected>1 Minute (Short Film)</option>
-                                <option value="180">3 Minutes (Short Film)</option>
-                                <option value="300">5 Minutes (Short Film)</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label">Initial Concept / Story Hook</label>
-                        <textarea name="logline" class="form-control" rows="3" placeholder="Describe the core conflict or protagonist's quest. Our AI will flesh it out into a complete screenplay!"></textarea>
-                    </div>
-                </div>
-                <div class="modal-footer" style="border-top: 1px solid var(--af-border);">
-                    <button type="button" class="btn btn-surface" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-gold"><i class="fa-solid fa-wand-magic-sparkles me-1"></i> Create &amp; Write Screenplay</button>
-                </div>
-            </form>
-        </div>
-    </div>
+  <div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content" style="background:var(--af-charcoal);border:1px solid var(--af-border);color:var(--af-white)">
+    <form action="{{ url_for('movie_studio.create_project') }}" method="POST">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="modal-header"><h5 class="modal-title fw-bold" id="newProjectModalLabel">New Movie Project</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body p-4">
+        <div class="mb-3"><label class="form-label">Movie Title</label><input type="text" name="title" class="form-control" required placeholder="e.g., Rise of the Orixa"></div>
+        <div class="row g-3 mb-3"><div class="col-md-6"><label class="form-label">Genre</label><select name="genre" class="form-select"><option value="Afrofuturism">Afrofuturism</option><option value="Nollywood Thriller">Nollywood Thriller</option><option value="Historical Epic">Historical Epic</option><option value="Sci-Fi Action">Sci-Fi Action</option><option value="Drama & Romance">Drama &amp; Romance</option></select></div><div class="col-md-6"><label class="form-label">Cinematic Tone &amp; Lighting</label><select name="cinematic_tone" class="form-select"><option value="Moody & Cinematic">Moody &amp; Cinematic</option><option value="Golden Hour Africa">Golden Hour Africa</option><option value="Cyberpunk Neon">Cyberpunk Neon</option><option value="Vintage 35mm Nollywood">Vintage 35mm Nollywood</option></select></div></div>
+        <div class="row g-3 mb-3"><div class="col-md-6"><label class="form-label">Aspect Ratio</label><select name="aspect_ratio" class="form-select"><option value="16:9">16:9 Widescreen</option><option value="9:16">9:16 Vertical</option></select></div><div class="col-md-6"><label class="form-label">Target Duration</label><select name="target_duration" class="form-select"><option value="60">1 Minute</option><option value="180">3 Minutes</option><option value="300">5 Minutes</option></select></div></div>
+        <div class="mb-3"><label class="form-label">Initial Concept / Story Hook</label><textarea name="logline" class="form-control" rows="3"></textarea></div>
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-surface" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-gold">Create &amp; Write Screenplay</button></div>
+    </form>
+  </div></div>
 </div>
 {% endblock %}
-
