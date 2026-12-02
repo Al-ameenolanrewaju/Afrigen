@@ -86,7 +86,7 @@ def parse_production_script(raw_text: str) -> Dict:
             block,
         )
         vo_en_m = re.search(
-            r"(?is)(?:\[Voiceover\s*-\s*English[^\]]*\]\s*:|^Narration\s*:?)\s*[“\"]?(.+?)[”\"]?\s*(?=\n(?:SCENE\s+\d+|OPENING|CONCLUSION|[-=]{4,})|\Z)",
+            r"(?ims)(?:\[Voiceover\s*-\s*English[^\]]*\]\s*:|^Narration\s*:?)\s*[“\"]?(.+?)[”\"]?\s*(?=\n(?:SCENE\s+\d+|OPENING|CONCLUSION|[-=]{4,})|\Z)",
             block,
         )
         vo_pcm_m = re.search(
