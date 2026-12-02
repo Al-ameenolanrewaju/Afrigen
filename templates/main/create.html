@@ -879,7 +879,7 @@
                         Available: <strong class="text-white">{{ current_user.credits or 0 }} cr</strong>
                     </span>
 
-                    {% set can_generate_video = current_user.plan in ['pro', 'creator', 'studio', 'director'] %}
+                    {% set can_generate_video = current_user.plan in ['pro', 'creator', 'studio', 'director'] or (current_user.free_video_allowance or 0) > 0 %}
                     <button type="button" id="btnSubmitGeneration" class="btn-create-submit" onclick="submitActiveGeneration()"
                         {% if (initial_mode or 'video') == 'video' and not can_generate_video %}hidden{% endif %}>
                         <span id="btnSubmitText">
@@ -898,7 +898,7 @@
                     <div id="videoAccessWarning" class="alert alert-warning mb-0" role="alert"
                         style="{% if (initial_mode or 'video') == 'video' and not can_generate_video %}display:block;{% else %}display:none;{% endif %} max-width: 420px;">
                         <strong><i class="fa-solid fa-lock me-1"></i> Video generation unavailable</strong>
-                        <div class="small mt-1">AI Video is available on paid plans only. Free-plan credits can be used for AI Photo generation, not video.</div>
+                        <div class="small mt-1">AI Video requires a paid plan, unless an administrator has granted you a free video gift. Free-plan credits are for AI Photos only.</div>
                         <a href="{{ url_for('main.upgrade') }}" class="btn btn-sm btn-warning mt-2">View plans</a>
                     </div>
                 </div>
@@ -1091,7 +1091,7 @@
         }
     }
 
-    const canGenerateVideo = {{ 'true' if current_user.plan in ['pro', 'creator', 'studio', 'director'] else 'false' }};
+    const canGenerateVideo = {{ 'true' if (current_user.plan in ['pro', 'creator', 'studio', 'director'] or (current_user.free_video_allowance or 0) > 0) else 'false' }};
 
     // Master Switch Mode function
     function switchMode(mode, updateHistory = true) {
