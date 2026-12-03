@@ -208,3 +208,92 @@ def test_script_studio_job_is_persisted_to_database_queue():
         assert row.status == "queued"
         assert row.source == "script_studio"
         assert "Barbing & Modern Grooming" in row.body
+
+
+
+def test_script_studio_queue_worker_processes_queued_job_without_provider_calls(monkeypatch):
+    """Exercise the DB queue handoff while isolating all media/provider work."""
+    import json
+    from models import Notification
+    from services import instructional_video
+
+    with app.app_context():
+        director = User(
+            username="queue_worker_director",
+            email="queue-worker-director@afrigen.com",
+            password="x",
+            plan="director",
+        )
+        db.session.add(director)
+        db.session.commit()
+
+        ok, result = instructional_video.start_instructional_production_job(
+            app_obj=app,
+            user_id=director.id,
+            raw_script=EDUMINDS_SAMPLE_SCRIPT,
+            language_mode="both",
+            visual_mode="storyboard",
+            sync=False,
+        )
+        assert ok is True
+        job_id = result["job_id"]
+        row = db.session.get(UserContent, job_id)
+        assert row.status == "queued"
+
+        calls = []
+
+        def fake_produce(**kwargs):
+            calls.append(kwargs)
+            queued_row = db.session.get(UserContent, kwargs["job_content_id"])
+            meta = json.loads(queued_row.content_metadata or "{}")
+            meta.update({
+                "progress": 100,
+                "stage": "Broadcast master ready",
+                "outputs": {
+                    "en": "https://storage.example.test/master-en.mp4",
+                    "pcm": "https://storage.example.test/master-pcm.mp4",
+                },
+            })
+            queued_row.status = "ready"
+            queued_row.file_url = meta["outputs"]["en"]
+            queued_row.content_metadata = json.dumps(meta)
+            db.session.add(Notification(
+                user_id=kwargs["user_id"],
+                title="Instructional Video Mastered (1080p)",
+                message="Test lesson is ready (EN, PCM).",
+                link="/movie-studio/script-studio",
+                type="success",
+            ))
+            db.session.commit()
+            return {
+                "ok": True,
+                "outputs": meta["outputs"],
+                "course": "Barbing & Modern Grooming",
+                "lesson": "Clipper Anatomy",
+            }
+
+        monkeypatch.setattr(
+            instructional_video,
+            "produce_instructional_videos",
+            fake_produce,
+        )
+
+        assert instructional_video.run_pending_instructional_video_jobs() is True
+        assert len(calls) == 1
+        assert calls[0]["job_content_id"] == job_id
+        assert calls[0]["user_id"] == director.id
+        assert calls[0]["language_mode"] == "both"
+        assert calls[0]["visual_mode"] == "storyboard"
+
+        db.session.expire_all()
+        completed = db.session.get(UserContent, job_id)
+        metadata = json.loads(completed.content_metadata or "{}")
+        assert completed.status == "ready"
+        assert completed.file_url == "https://storage.example.test/master-en.mp4"
+        assert metadata["progress"] == 100
+        assert set(metadata["outputs"]) == {"en", "pcm"}
+        notification = Notification.query.filter_by(
+            user_id=director.id,
+            title="Instructional Video Mastered (1080p)",
+        ).one()
+        assert notification.type == "success"
