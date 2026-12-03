@@ -91,7 +91,7 @@ def build_unsubscribe_url(email: str) -> str:
 
 def personalize_newsletter_text(template: str, recipient_name: str = "", escape_html: bool = False) -> str:
     """Resolve newsletter merge fields for one recipient, with a safe fallback."""
-    raw_name = re.sub(r"\\s+", " ", (recipient_name or "").strip())[:120]
+    raw_name = re.sub(r"\s+", " ", (recipient_name or "").strip())[:120]
     full_name = raw_name or "there"
     first_name = raw_name.split(" ", 1)[0] if raw_name else "there"
     if escape_html:
@@ -106,7 +106,7 @@ def personalize_newsletter_text(template: str, recipient_name: str = "", escape_
     result = template or ""
     for key, value in replacements.items():
         result = re.sub(
-            r"{{\\s*" + re.escape(key) + r"\\s*}}",
+            r"{{\s*" + re.escape(key) + r"\s*}}",
             lambda _match, replacement=value: replacement,
             result,
             flags=re.IGNORECASE,
