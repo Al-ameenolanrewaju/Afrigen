@@ -1,4 +1,5 @@
 name: Afrigen video queue
+# Recovery retry trigger: queue dispatches on worker-code changes.
 
 on:
   workflow_dispatch:
