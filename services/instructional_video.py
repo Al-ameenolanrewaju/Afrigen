@@ -315,7 +315,9 @@ def _create_scene_text_overlay(
         )
 
     if callout_text and callout_text.strip():
-        callout = "\n".join(textwrap.wrap(callout_text.strip()[:220], width=62)[:3])
+        # Convert escaped line-break tokens into real line breaks before wrapping.
+        normalized_callout = str(callout_text).replace("\\\\n", "\\n").replace("\\n", "\\n").replace("/n", "\\n")
+        callout = "\\n".join(textwrap.wrap(normalized_callout.strip()[:220], width=62)[:3])
         bbox = draw.multiline_textbbox((0, 0), callout, font=callout_font, spacing=10, align="center", stroke_width=1)
         width, height = bbox[2] - bbox[0], bbox[3] - bbox[1]
         pad_x, pad_y = 28, 22
