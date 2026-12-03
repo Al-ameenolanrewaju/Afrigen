@@ -1294,11 +1294,15 @@ class MovieRenderJob(db.Model):
     project_id = db.Column(db.Integer, db.ForeignKey('movie_projects.id'), nullable=False, index=True)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
 
-    status = db.Column(db.String(50), default="pending") # pending, processing, completed, failed
+    status = db.Column(db.String(50), default="pending", index=True) # pending, processing, completed, failed
     progress = db.Column(db.Integer, default=0) # 0 to 100
     output_video_url = db.Column(db.String(500), nullable=True)
     error_message = db.Column(db.Text, nullable=True)
+    last_error = db.Column(db.Text, nullable=True)
     settings_json = db.Column(db.Text, nullable=True)
+    attempt_count = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    started_at = db.Column(db.DateTime, nullable=True)
+    next_retry_at = db.Column(db.DateTime, nullable=True, index=True)
 
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     completed_at = db.Column(db.DateTime, nullable=True)
