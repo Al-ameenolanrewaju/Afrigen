@@ -2,6 +2,9 @@ name: Afrigen video queue
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/afrigen-video-queue.yml"
   schedule:
     - cron: "*/5 * * * *"
 
