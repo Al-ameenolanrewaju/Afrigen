@@ -89,6 +89,31 @@ def build_unsubscribe_url(email: str) -> str:
     return f"{BASE_URL.rstrip('/')}/unsubscribe?email={quote(clean)}&token={token}"
 
 
+def personalize_newsletter_text(template: str, recipient_name: str = "", escape_html: bool = False) -> str:
+    """Resolve newsletter merge fields for one recipient, with a safe fallback."""
+    raw_name = re.sub(r"\\s+", " ", (recipient_name or "").strip())[:120]
+    full_name = raw_name or "there"
+    first_name = raw_name.split(" ", 1)[0] if raw_name else "there"
+    if escape_html:
+        full_name = html.escape(full_name)
+        first_name = html.escape(first_name)
+
+    replacements = {
+        "first_name": first_name,
+        "name": full_name,
+        "username": full_name,
+    }
+    result = template or ""
+    for key, value in replacements.items():
+        result = re.sub(
+            r"{{\\s*" + re.escape(key) + r"\\s*}}",
+            lambda _match, replacement=value: replacement,
+            result,
+            flags=re.IGNORECASE,
+        )
+    return result
+
+
 def format_newsletter_body(raw_body: str) -> str:
     """Convert plain-text paragraphs cleanly into styled HTML unless already formatted as HTML."""
     text = (raw_body or "").strip()
@@ -484,11 +509,12 @@ def send_test_newsletter(subject: str, body: str, test_email: str) -> Tuple[bool
     clean_email = (test_email or "").strip().lower()
     if not _is_deliverable_email(clean_email):
         return False, "Please provide a valid test recipient email."
-    formatted_html = format_newsletter_body(body)
+    personalized_body = personalize_newsletter_text(body, escape_html=True)
+    formatted_html = format_newsletter_body(personalized_body)
     unsub_url = build_unsubscribe_url(clean_email)
     return send_newsletter_email(
         to_email=clean_email,
-        subject=f"[TEST] {subject}",
+        subject=f"[TEST] {personalize_newsletter_text(subject)}",
         html_body=formatted_html,
         unsubscribe_url=unsub_url,
     )
@@ -544,16 +570,18 @@ def send_next_batch(
             return {"ok": True, "completed": True, "sent": 0, "failed": 0, "remaining": 0}
         return {"ok": False, "error": "No eligible pending recipients available for today's batch.", "sent": 0, "failed": 0}
 
-    formatted_html = format_newsletter_body(issue.body)
     batch_sent = 0
     batch_failed = 0
     failures: List[str] = []
 
     for idx, rec in enumerate(recipients):
+        recipient_name = rec.get("name") or ""
+        personalized_subject = personalize_newsletter_text(issue.subject, recipient_name)
+        personalized_body = personalize_newsletter_text(issue.body, recipient_name, escape_html=True)
         ok, err = send_newsletter_email(
             to_email=rec["email"],
-            subject=issue.subject,
-            html_body=formatted_html,
+            subject=personalized_subject,
+            html_body=format_newsletter_body(personalized_body),
             unsubscribe_url=build_unsubscribe_url(rec["email"]),
         )
         existing_row = NewsletterDelivery.query.filter_by(issue_id=issue.id, email=rec["email"]).first()
