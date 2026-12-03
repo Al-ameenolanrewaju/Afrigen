@@ -101,7 +101,7 @@ def send_welcome_email(user_email, username):
         <h2 style="color: #FFFFFF; font-size: 24px; font-weight: 600; margin: 0 0 24px 0; letter-spacing: -0.5px;">Welcome to Afrigen.</h2>
         <p style="color: #A1A1AA; font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">Hi <strong style="color: #FFFFFF;">{safe_username}</strong>,</p>
         <p style="color: #A1A1AA; font-size: 15px; line-height: 1.6; margin: 0 0 32px 0;">
-            You're officially part of the African AI revolution. Your free account includes 2 lifetime image generations. Video generation, image-to-video, and premium Fal images require Pro.
+            You're officially part of the African AI revolution. Your free account includes 2 free image generations every day. Your daily allowance refreshes each day.  Video generation, image-to-video, and premium Fal images require Pro.
         </p>
         <table border="0" cellspacing="0" cellpadding="0">
             <tr>
@@ -199,7 +199,7 @@ def send_credits_exhausted_email(user_email, username):
         <h2 style="color: #FFFFFF; font-size: 24px; font-weight: 600; margin: 0 0 24px 0; letter-spacing: -0.5px;">Usage limit reached.</h2>
         <p style="color: #A1A1AA; font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">Hi {safe_username},</p>
         <p style="color: #A1A1AA; font-size: 15px; line-height: 1.6; margin: 0 0 32px 0;">
-            You've used your 2 free lifetime images. To continue creating images or unlock video generation, image-to-video, and premium Fal images, please select a Pro plan.
+            You've used today's 2 free image generations. Your free allowance will reset tomorrow. You can continue creating images with available credits, or upgrade to Pro for video generation, image-to-video, and premium Fal images.
         </p>
         <table border="0" cellspacing="0" cellpadding="0">
             <tr>
