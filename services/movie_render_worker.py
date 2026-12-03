@@ -174,7 +174,7 @@ def _render_job(job_id):
         with open(concat_file, "w", encoding="utf-8") as handle:
             for path in clip_paths:
                 safe_path = path.replace("\\", "/").replace("'", "'\\''")
-                handle.write(f"file '{safe_path}'\\n")
+                handle.write(f"file '{safe_path}'\n")
 
         output_file = os.path.join(temp_dir, f"master_movie_{project.id}_{job.id}.mp4")
         job.progress = 60
