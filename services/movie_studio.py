@@ -577,7 +577,10 @@ def generate_shot_video_clip(shot_id: int):
 # ---------------------------------------------------------------------
 
 def start_movie_render_job(project_id: int, user_id: int, app_instance=None):
-    """Queue and execute the background FFmpeg concatenation and mastering job."""
+    """Validate and enqueue final mastering for the external GitHub Actions worker.
+
+    No FFmpeg process or background thread is started in the Render web process.
+    """
     project = db.session.get(MovieProject, project_id)
     if not project or project.user_id != user_id:
         return False, "Movie project not found."
@@ -606,147 +609,29 @@ def start_movie_render_job(project_id: int, user_id: int, app_instance=None):
             "Generate every storyboard shot before mastering the film."
         )
 
-    app = app_instance or current_app._get_current_object()
+    active_job = (
+        MovieRenderJob.query
+        .filter(
+            MovieRenderJob.project_id == project_id,
+            MovieRenderJob.user_id == user_id,
+            MovieRenderJob.status.in_(("pending", "queued", "processing")),
+        )
+        .order_by(MovieRenderJob.created_at.desc())
+        .first()
+    )
+    if active_job:
+        return True, active_job.id
 
     render_job = MovieRenderJob(
         project_id=project_id,
         user_id=user_id,
-        status="processing",
-        progress=10
+        status="pending",
+        progress=0,
+        error_message=None,
     )
     db.session.add(render_job)
+    project.status = "rendering"
     db.session.commit()
-    job_id = render_job.id
+    return True, render_job.id
 
-    def _render_worker():
-        with app.app_context():
-            job = db.session.get(MovieRenderJob, job_id)
-            project = db.session.get(MovieProject, project_id)
-            if not job or not project:
-                return
-
-            temp_dir = tempfile.mkdtemp(prefix="afrigen_movie_")
-            try:
-                import imageio_ffmpeg
-                ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-
-                # 1. Collect all completed shots in sequence
-                shots = (
-                    MovieShot.query
-                    .filter_by(project_id=project.id, status="completed")
-                    .order_by(MovieShot.scene_id.asc(), MovieShot.order.asc())
-                    .all()
-                )
-
-                if not shots:
-                    job.status = "failed"
-                    job.error_message = "No completed video shots found in project to render."
-                    db.session.commit()
-                    return
-
-                # 2. Download clip files
-                clip_paths = []
-                for idx, s in enumerate(shots):
-                    if not s.video_url:
-                        continue
-                    clip_file = os.path.join(temp_dir, f"clip_{idx:03d}.mp4")
-                    r = requests.get(s.video_url, timeout=120)
-                    if r.status_code == 200:
-                        with open(clip_file, "wb") as f:
-                            f.write(r.content)
-                        clip_paths.append(clip_file)
-
-                if not clip_paths:
-                    job.status = "failed"
-                    job.error_message = "Failed to download clip source files."
-                    db.session.commit()
-                    return
-
-                job.progress = 40
-                db.session.commit()
-
-                # 3. Build concat file list for FFmpeg
-                concat_list_file = os.path.join(temp_dir, "concat_list.txt")
-                with open(concat_list_file, "w", encoding="utf-8") as f:
-                    for cp in clip_paths:
-                        # Forward slashes for FFmpeg compatibility
-                        safe_cp = cp.replace("\\", "/")
-                        f.write(f"file '{safe_cp}'\n")
-
-                output_file = os.path.join(temp_dir, f"master_movie_{project.id}.mp4")
-
-                job.progress = 65
-                db.session.commit()
-
-                # 4. Execute FFmpeg concatenation
-                cmd = [
-                    ffmpeg_exe, "-y",
-                    "-f", "concat",
-                    "-safe", "0",
-                    "-i", concat_list_file,
-                    "-c:v", "libx264",
-                    "-pix_fmt", "yuv420p",
-                    "-preset", "fast",
-                    "-crf", "20",
-                    output_file
-                ]
-
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
-                if proc.returncode != 0 or not os.path.exists(output_file):
-                    logger.error("FFmpeg concat failed: %s", proc.stderr)
-                    job.status = "failed"
-                    job.error_message = customer_error("movie")
-                    db.session.commit()
-                    return
-
-                job.progress = 85
-                db.session.commit()
-
-                # 5. Upload master movie to Fal Storage CDN
-                import fal_client
-                uploaded_url = fal_client.upload_file(output_file)
-
-                if not uploaded_url:
-                    # Fallback to local uploads
-                    from werkzeug.utils import secure_filename
-                    local_filename = f"movie_{project.id}_{int(datetime.now().timestamp())}.mp4"
-                    local_dir = os.path.join(app.root_path, "static", "uploads")
-                    os.makedirs(local_dir, exist_ok=True)
-                    local_target = os.path.join(local_dir, local_filename)
-                    import shutil
-                    shutil.copyfile(output_file, local_target)
-                    uploaded_url = f"/static/uploads/{local_filename}"
-
-                # 6. Complete Job & update Project
-                project.final_video_url = uploaded_url
-                project.status = "completed"
-                job.status = "completed"
-                job.progress = 100
-                job.output_video_url = uploaded_url
-                job.completed_at = datetime.now(timezone.utc)
-                from services.generation_notifications import create_media_ready_notification
-                create_media_ready_notification(
-                    user_id,
-                    "video",
-                    f"/movie-studio/projects/{project.id}",
-                    title="Your movie is ready",
-                    message=f"{project.title} has finished rendering.",
-                )
-                db.session.commit()
-
-            except Exception as exc:
-                logger.error("Movie render failed: %s", redact_secrets(str(exc)))
-                job.status = "failed"
-                job.error_message = customer_error("movie")
-                db.session.commit()
-            finally:
-                # Cleanup temp dir
-                try:
-                    import shutil
-                    shutil.rmtree(temp_dir, ignore_errors=True)
-                except Exception:
-                    pass
-
-    threading.Thread(target=_render_worker, daemon=True).start()
-    return True, job_id
 
