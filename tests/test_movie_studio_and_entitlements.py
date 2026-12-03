@@ -95,7 +95,8 @@ def test_movie_studio_access_views():
         # Director user logged in sees the actual Studio Dashboard
         res = client.get("/movie-studio/")
         assert res.status_code == 200
-        assert b"Movie Production Studio" in res.data
+        from bs4 import BeautifulSoup
+        assert "Movie Production Studio" in BeautifulSoup(res.data, "html.parser").get_text(" ", strip=True)
         assert b"New Movie Project" in res.data
 
 
