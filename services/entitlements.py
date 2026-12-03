@@ -17,9 +17,10 @@ ADMIN_EMAILS = {"oadedamola07@gmail.com"}
 
 
 def is_admin(user) -> bool:
-    if not user or not user.is_authenticated:
+    if not user or not getattr(user, "is_authenticated", False):
         return False
-    return getattr(user, 'email', '') in ADMIN_EMAILS
+    from routes.main import is_admin_user
+    return is_admin_user(user)
 
 
 def can_access_movie_studio(user) -> bool:

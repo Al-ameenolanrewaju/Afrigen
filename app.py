@@ -26,6 +26,7 @@ from models import db, User, Generation, SavedPrompt, Referral, WebsiteVisit, Te
 import monitoring_indexes
 from config import DevelopmentConfig, ProductionConfig, TestingConfig
 from extensions import csrf, limiter
+from utils.logging_redaction import install_log_redaction
 from routes.main import main, is_admin_user
 from routes.auth import auth
 from routes.api import api
@@ -64,7 +65,13 @@ def get_missing_required_env_vars():
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1, x_prefix=1)
 is_production = (
     os.environ.get("RENDER", "").lower() == "true"
-    or os.environ.get("FLASK_ENV") == "production"
+    or os.environ.get("FLASK_ENV", "").lower() == "production"
+    or os.environ.get("APP_ENV", "").lower() == "production"
+    or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
+    or bool(os.environ.get("FLY_APP_NAME"))
+    or bool(os.environ.get("DYNO"))
+    or "gunicorn" in sys.modules
+    or "gunicorn" in os.environ.get("SERVER_SOFTWARE", "").lower()
 )
 pytest_mode = (
     "pytest" in sys.modules
@@ -73,6 +80,11 @@ pytest_mode = (
 )
 is_flask_db_command = any(argument.lower() == "db" for argument in sys.argv[1:])
 app.config.from_object(TestingConfig if pytest_mode else (ProductionConfig if is_production else DevelopmentConfig))
+if is_production and not pytest_mode:
+    app.config["DEBUG"] = False
+    app.config["PROPAGATE_EXCEPTIONS"] = False
+    app.config["TRAP_HTTP_EXCEPTIONS"] = False
+    app.config["TRAP_BAD_REQUEST_ERRORS"] = False
 if is_production and not app.config.get("SECRET_KEY"):
     raise RuntimeError("SECRET_KEY must be configured in production.")
 if is_production and not app.config.get("SQLALCHEMY_DATABASE_URI"):
@@ -90,6 +102,35 @@ def sanitize_text(value, *, max_length=500):
     return text[:max_length]
 
 
+def _allowed_cors_origin(origin: str):
+    if not origin:
+        return None
+    normalized = origin.strip().rstrip("/")
+    allowed = {o.rstrip("/") for o in (app.config.get("CORS_ALLOWED_ORIGINS") or []) if o}
+    if not is_production or app.config.get("TESTING"):
+        host_origin = request.host_url.rstrip("/")
+        allowed.add(host_origin)
+    return normalized if normalized in allowed else None
+
+
+@app.before_request
+def handle_cors_preflight():
+    if request.method == "OPTIONS":
+        origin = request.headers.get("Origin")
+        allowed_origin = _allowed_cors_origin(origin)
+        if origin and not allowed_origin:
+            return jsonify({"error": "Origin not allowed"}), 403
+        resp = app.make_default_options_response()
+        if allowed_origin:
+            resp.headers["Access-Control-Allow-Origin"] = allowed_origin
+            resp.headers["Access-Control-Allow-Credentials"] = "true"
+            resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+            resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-CSRFToken, Authorization"
+            resp.headers["Access-Control-Max-Age"] = "600"
+            resp.headers["Vary"] = "Origin"
+        return resp
+
+
 @app.after_request
 def add_security_headers(response):
     response.headers["Content-Security-Policy"] = (
@@ -102,12 +143,33 @@ def add_security_headers(response):
         "connect-src 'self' https:; "
         "frame-ancestors 'self'; "
         "base-uri 'self'; "
+        "form-action 'self' https://checkout.paystack.com; "
         "object-src 'none'"
     )
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=()"
+    response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    if is_production or request.is_secure:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+
+    origin = request.headers.get("Origin")
+    allowed_origin = _allowed_cors_origin(origin)
+    if allowed_origin:
+        response.headers["Access-Control-Allow-Origin"] = allowed_origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-CSRFToken, Authorization"
+        vary = response.headers.get("Vary", "")
+        if "Origin" not in vary:
+            response.headers["Vary"] = f"{vary}, Origin".strip(", ")
+    elif origin:
+        response.headers.pop("Access-Control-Allow-Origin", None)
+        response.headers.pop("Access-Control-Allow-Credentials", None)
+
     # Admin HTML contains per-session CSRF tokens. Never let browsers or proxies
     # cache a token-bearing page and replay it after its session has changed.
     if request.path.startswith("/admin"):
@@ -327,19 +389,26 @@ def ensure_legacy_schema_columns():
                 ],
             }
 
+            preparer = db.engine.dialect.identifier_preparer
             for table_name, column_specs in repairs.items():
+                if not re.fullmatch(r"[a-z_][a-z0-9_]*", table_name):
+                    continue
                 if not inspector.has_table(table_name):
                     continue
+                quoted_table = preparer.quote_identifier(table_name)
                 columns = {col['name'] for col in inspector.get_columns(table_name)}
                 for column_name, sql_type, backfill_sql in column_specs:
+                    if not re.fullmatch(r"[a-z_][a-z0-9_]*", column_name):
+                        continue
                     if column_name in columns:
                         continue
+                    quoted_column = preparer.quote_identifier(column_name)
                     with db.engine.begin() as conn:
-                        conn.execute(db.text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {sql_type}"))
+                        conn.execute(db.text(f"ALTER TABLE {quoted_table} ADD COLUMN {quoted_column} {sql_type}"))
                         if backfill_sql:
                             conn.execute(db.text(backfill_sql))
                         if 'timestamptz' in sql_type.lower() or 'timestamp' in sql_type.lower():
-                            conn.execute(db.text(f"ALTER TABLE {table_name} ALTER COLUMN {column_name} SET DEFAULT NOW()"))
+                            conn.execute(db.text(f"ALTER TABLE {quoted_table} ALTER COLUMN {quoted_column} SET DEFAULT NOW()"))
     except Exception as exc:
         logging.getLogger('app').warning("Could not repair legacy DB schema columns: %s", exc)
 
@@ -534,6 +603,7 @@ file_handler.setFormatter(logging.Formatter(
 ))
 file_handler.setLevel(logging.INFO)
 logger.addHandler(file_handler)
+install_log_redaction(app)
 
 missing = get_missing_required_env_vars()
 if missing:
@@ -564,9 +634,40 @@ def inject_socials():
     )
 
 
+def _wants_json_error():
+    return (
+        request.path.startswith("/api/")
+        or request.is_json
+        or request.accept_mimetypes.best == "application/json"
+    )
+
+
+@app.errorhandler(400)
+def bad_request_error(e):
+    if _wants_json_error():
+        return jsonify({"ok": False, "error": "Invalid request."}), 400
+    return render_template("errors/404.html"), 400
+
+
 @app.errorhandler(404)
 def page_not_found(e):
+    if _wants_json_error():
+        return jsonify({"ok": False, "error": "Resource not found."}), 404
     return render_template("errors/404.html"), 404
+
+
+@app.errorhandler(413)
+def payload_too_large(e):
+    if _wants_json_error():
+        return jsonify({"ok": False, "error": "Uploaded file or payload exceeds the maximum allowed size."}), 413
+    return render_template("errors/404.html"), 413
+
+
+@app.errorhandler(429)
+def rate_limit_exceeded(e):
+    if _wants_json_error():
+        return jsonify({"ok": False, "error": "Too many requests. Please slow down and try again."}), 429
+    return render_template("errors/403.html"), 429
 
 
 @app.errorhandler(500)
@@ -577,11 +678,15 @@ def server_error(e):
         db.session.rollback()
     except Exception:
         app.logger.exception("Failed to rollback SQLAlchemy session after HTTP 500")
+    if _wants_json_error():
+        return jsonify({"ok": False, "error": "An internal error occurred. Please try again later."}), 500
     return render_template("errors/500.html"), 500
 
 
 @app.errorhandler(403)
 def forbidden(e):
+    if _wants_json_error():
+        return jsonify({"ok": False, "error": "Access denied."}), 403
     return render_template("errors/403.html"), 403
 
 
@@ -663,4 +768,4 @@ def ads_txt():
 
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    app.run(debug=bool(app.config.get("DEBUG", False)))

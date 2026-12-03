@@ -6,8 +6,20 @@ load_dotenv()
 
 class Config:
     SECRET_KEY = os.environ.get("SECRET_KEY") or "fallback-secret-key"
-    DEBUG = os.environ.get("DEBUG", "False") == "True"
+    DEBUG = False
+    TESTING = False
+    PROPAGATE_EXCEPTIONS = False
+    TRAP_HTTP_EXCEPTIONS = False
+    TRAP_BAD_REQUEST_ERRORS = False
     MAX_CONTENT_LENGTH = 10 * 1024 * 1024
+    CORS_ALLOWED_ORIGINS = [
+        origin.strip().rstrip("/")
+        for origin in os.environ.get(
+            "CORS_ALLOWED_ORIGINS",
+            "https://afrigen.com.ng,https://www.afrigen.com.ng",
+        ).split(",")
+        if origin and origin.strip()
+    ]
     SESSION_PERMANENT = True
     PERMANENT_SESSION_LIFETIME = timedelta(days=30)
     # Admin editors can remain open during long review sessions; keep CSRF
@@ -67,10 +79,14 @@ class Config:
 
 
 class DevelopmentConfig(Config):
-    DEBUG = True
+    DEBUG = os.environ.get("DEBUG", "False").lower() in ("1", "true", "yes")
 
 class ProductionConfig(Config):
     DEBUG = False
+    TESTING = False
+    PROPAGATE_EXCEPTIONS = False
+    TRAP_HTTP_EXCEPTIONS = False
+    TRAP_BAD_REQUEST_ERRORS = False
     SECRET_KEY = os.environ.get("SECRET_KEY")
     SESSION_COOKIE_SECURE = True
     REMEMBER_COOKIE_SECURE = True

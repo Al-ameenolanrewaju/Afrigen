@@ -50,6 +50,16 @@ import logging
 logger = logging.getLogger(__name__)
 from werkzeug.utils import secure_filename
 from zoneinfo import ZoneInfo
+from utils.logging_redaction import redact_sensitive_data
+from utils.validation import (
+    ALLOWED_IMAGE_EXTENSIONS,
+    contains_script_payload,
+    validate_clean_text,
+    validate_email_input,
+    validate_image_upload,
+    validate_relative_or_https_url,
+    validate_safe_html,
+)
 
 ADMIN_TIMEZONE = ZoneInfo(os.environ.get("APP_TIMEZONE", "Africa/Lagos"))
 
@@ -74,7 +84,9 @@ def _admin_provider_error(value):
 
 
 def _fal_webhook_token(client_request_id):
-    secret = current_app.config.get('SECRET_KEY', '').encode('utf-8')
+    secret = (current_app.config.get('SECRET_KEY') or '').encode('utf-8')
+    if not secret:
+        raise RuntimeError('SECRET_KEY must be configured for Fal webhook signing.')
     return hmac.new(secret, client_request_id.encode('utf-8'), hashlib.sha256).hexdigest()
 
 
@@ -184,6 +196,8 @@ def admin_required(func):
     @login_required
     def decorated_view(*args, **kwargs):
         if not is_admin_user(current_user):
+            if request.is_json or request.path.startswith('/api/') or request.accept_mimetypes.best == 'application/json':
+                return jsonify({'ok': False, 'error': 'Admin access required.'}), 403
             flash('Access denied!', 'danger')
             return redirect(url_for('main.dashboard'))
         return func(*args, **kwargs)
@@ -191,7 +205,7 @@ def admin_required(func):
 
 
 # ---------- File validation for image uploads ----------
-ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp'}
+ALLOWED_EXTENSIONS = ALLOWED_IMAGE_EXTENSIONS
 
 
 def allowed_file(filename):
@@ -322,11 +336,20 @@ def connected_account_status(provider):
 @login_required
 def generate():
     request_id = uuid.uuid4().hex
-    prompt = (request.form.get('prompt') or '').strip()
-    style = request.form.get('style', 'cinematic')
+    ok_prompt, prompt = validate_clean_text(
+        request.form.get('prompt'),
+        field_name='Prompt',
+        required=True,
+        max_length=4000,
+    )
+    style = (request.form.get('style', 'cinematic') or 'cinematic').strip().lower()
+    if style not in {'cinematic', 'realistic', 'anime', 'african', 'social', 'movie'}:
+        style = 'cinematic'
     action = request.form.get('action', 'generate')
     add_voiceover = request.form.get('add_voiceover')
     aspect_ratio = request.form.get('aspect_ratio', '16:9')
+    if aspect_ratio not in {'16:9', '9:16', '1:1'}:
+        aspect_ratio = '16:9'
     duration = request.form.get('duration', '5')
 
     if duration not in ('5', '10', '15', '20'):
@@ -334,8 +357,10 @@ def generate():
 
     extended = (duration in ('10', '15', '20'))
 
-    if not prompt:
-        flash('Please enter a video idea!', 'danger')
+    if not ok_prompt:
+        if request.is_json or request.headers.get('Accept') == 'application/json':
+            return jsonify({"success": False, "error": prompt}), 400
+        flash(prompt if 'script' in prompt.lower() or 'characters' in prompt.lower() else 'Please enter a video idea!', 'danger')
         return redirect(url_for('main.dashboard'))
 
     effective_style = 'cinematic' if not is_paid_plan(current_user.plan) else style
@@ -516,7 +541,8 @@ def connect_provider(provider):
             else:
                 return jsonify({"ok": False, "error": result.get("error")})
     except Exception as e:
-        return jsonify({"ok": False, "error": str(e)})
+        logger.exception("Error initiating provider connection for %s", provider)
+        return jsonify({"ok": False, "error": "Could not initiate connection."})
         
     return jsonify({"ok": False, "error": "Unknown authentication method"})
 
@@ -573,7 +599,8 @@ def provider_callback(provider):
         else:
             flash(f"Failed to connect {provider.capitalize()}: {result.get('error')}", "danger")
     except Exception as e:
-        flash(f"Error handling callback for {provider.capitalize()}: {str(e)}", "danger")
+        logger.exception("Error handling callback for %s", provider)
+        flash(f"Error handling callback for {provider.capitalize()}.", "danger")
         
     return redirect(url_for('main.connected_accounts'))
 
@@ -589,7 +616,14 @@ def connect_provider_token(provider):
         adapter = get_adapter(provider)
         
         # Build kwargs from form
-        kwargs = request.form.to_dict()
+        kwargs = {}
+        for k, v in request.form.items():
+            if k == 'csrf_token':
+                continue
+            if contains_script_payload(v):
+                flash("Submitted credentials contain disallowed characters.", "danger")
+                return redirect(url_for('main.connected_accounts'))
+            kwargs[k] = (v or '').strip()[:1000]
         result = adapter.connect(current_user.id, **kwargs)
         
         if result.get("ok"):
@@ -629,7 +663,8 @@ def connect_provider_token(provider):
         else:
             flash(f"Failed to connect {provider.capitalize()}: {result.get('error')}", "danger")
     except Exception as e:
-        flash(f"Error connecting {provider.capitalize()}: {str(e)}", "danger")
+        logger.exception("Error connecting %s", provider)
+        flash(f"Error connecting {provider.capitalize()}.", "danger")
         
     return redirect(url_for('main.connected_accounts'))
 
@@ -646,55 +681,8 @@ def test_provider_connection_route(provider):
         else:
             return jsonify({"ok": False, "error": res.get("error", "Connection test failed")}), 400
     except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
-    
-    try:
-        adapter = get_adapter(provider)
-        
-        # Build kwargs from form
-        kwargs = request.form.to_dict()
-        result = adapter.connect(current_user.id, **kwargs)
-        
-        if result.get("ok"):
-            account = ConnectedAccount.query.filter_by(user_id=current_user.id, provider=provider).first()
-            if not account:
-                account = ConnectedAccount(user_id=current_user.id, provider=provider)
-                db.session.add(account)
-                
-            account.status = "connected"
-            account.account_name = result.get("account_name", f"{provider.capitalize()} User")
-            if result.get("account_identifier"):
-                account.account_identifier = result.get("account_identifier")
-            if result.get("identifier"):
-                account.account_identifier = result.get("identifier")
-            
-            import json
-
-            primary_token = result.get("token") or result.get("access_token") or result.get("refresh_token")
-            if primary_token:
-                account.encrypted_access_token = encrypt_token(primary_token)
-
-            if result.get("refresh_token"):
-                account.encrypted_refresh_token = encrypt_token(result.get("refresh_token"))
-
-            if result.get("metadata"):
-                account.metadata_json = encrypt_token(json.dumps(result.get("metadata")))
-                
-            account.connected_at = datetime.now(timezone.utc)
-            db.session.commit()
-            
-            # Run test connection
-            test_res = adapter.test_connection(current_user.id)
-            if not test_res.get("ok"):
-                flash(f"Connected, but test failed: {test_res.get('error')}", "warning")
-            else:
-                flash(f"Successfully connected {provider.capitalize()}!", "success")
-        else:
-            flash(f"Failed to connect {provider.capitalize()}: {result.get('error')}", "danger")
-    except Exception as e:
-        flash(f"Error connecting {provider.capitalize()}: {str(e)}", "danger")
-        
-    return redirect(url_for('main.connected_accounts'))
+        logger.exception("Error testing provider connection for %s", provider)
+        return jsonify({"ok": False, "error": "Connection test failed."}), 500
 
 @main.route('/connected-accounts/<provider>/disconnect', methods=['POST'])
 @login_required
@@ -715,18 +703,22 @@ def disconnect_provider(provider):
             db.session.commit()
             flash(f"Successfully disconnected {provider.capitalize()}.", "success")
     except Exception as e:
-        flash(f"Error disconnecting {provider.capitalize()}: {str(e)}", "danger")
+        logger.exception("Error disconnecting %s", provider)
+        flash(f"Error disconnecting {provider.capitalize()}.", "danger")
         
     return redirect(url_for('main.connected_accounts'))
 
 @main.route('/refine-prompt', methods=['POST'])
 @csrf.exempt
+@limiter.limit("20 per minute")
 def refine_prompt_free():
-    data = request.get_json() or {}
-    prompt = data.get('prompt')
-    style = data.get('style', 'cinematic')
-    if not prompt:
-        return jsonify({"error": "No prompt provided"}), 400
+    data = request.get_json(silent=True) or {}
+    ok_prompt, prompt = validate_clean_text(data.get('prompt'), field_name='Prompt', required=True, max_length=2000)
+    style = (data.get('style', 'cinematic') or 'cinematic').strip().lower()
+    if style not in {'cinematic', 'realistic', 'anime', 'african', 'social', 'movie'}:
+        style = 'cinematic'
+    if not ok_prompt:
+        return jsonify({"error": prompt}), 400
     try:
         user = current_user if current_user.is_authenticated else None
         refined = refine_prompt(prompt, style, user=user)
@@ -739,12 +731,15 @@ def refine_prompt_free():
 
 @main.route('/refine-image-prompt', methods=['POST'])
 @csrf.exempt
+@limiter.limit("20 per minute")
 def refine_image_prompt_free():
-    data = request.get_json() or {}
-    prompt = data.get('prompt')
-    style = data.get('style', 'realistic')
-    if not prompt:
-        return jsonify({"error": "No prompt provided"}), 400
+    data = request.get_json(silent=True) or {}
+    ok_prompt, prompt = validate_clean_text(data.get('prompt'), field_name='Prompt', required=True, max_length=2000)
+    style = (data.get('style', 'realistic') or 'realistic').strip().lower()
+    if style not in {'realistic', 'anime', 'cinematic', 'african', 'social'}:
+        style = 'realistic'
+    if not ok_prompt:
+        return jsonify({"error": prompt}), 400
     try:
         user = current_user if current_user.is_authenticated else None
         refined = refine_image_prompt(prompt, style, user=user)
@@ -771,9 +766,16 @@ def generate_from_image():
     if not ok:
         return jsonify({"success": False, "error": error}), 403
 
-    prompt = request.form.get('prompt')
+    ok_prompt, prompt = validate_clean_text(
+        request.form.get('prompt'),
+        field_name='Prompt',
+        required=True,
+        max_length=4000,
+    )
     image_file = request.files.get('image')
-    if not prompt or not image_file:
+    if not ok_prompt:
+        return jsonify({"success": False, "error": prompt}), 400
+    if not image_file:
         return jsonify({"success": False, "error": "Please provide both an image and a prompt."}), 400
 
     # Honour the form's aspect-ratio dropdown instead of forcing 16:9.
@@ -781,24 +783,17 @@ def generate_from_image():
     if aspect_ratio not in ('16:9', '9:16', '1:1'):
         aspect_ratio = '16:9'
 
-    # Validate file extension
-    if not allowed_file(image_file.filename):
-        return jsonify({
-            "success": False,
-            "error": "Invalid image format. Allowed: png, jpg, jpeg, webp.",
-        }), 400
+    # Validate file extension, MIME type, size, and decoded image format
+    ok_upload, ext_or_err = validate_image_upload(
+        image_file,
+        max_bytes=current_app.config.get('MAX_CONTENT_LENGTH', 10 * 1024 * 1024),
+    )
+    if not ok_upload:
+        status_code = 413 if 'too large' in ext_or_err.lower() else 400
+        return jsonify({"success": False, "error": ext_or_err}), status_code
 
     try:
-        from PIL import Image
-        image_file.stream.seek(0, os.SEEK_END)
-        if image_file.stream.tell() > current_app.config['MAX_CONTENT_LENGTH']:
-            return jsonify({"success": False, "error": "Image is too large. Maximum size is 10 MB."}), 413
-        image_file.stream.seek(0)
-        with Image.open(image_file.stream) as uploaded_image:
-            uploaded_image.verify()
-        image_file.stream.seek(0)
-
-        ext = image_file.filename.rsplit('.', 1)[1].lower() if '.' in image_file.filename else 'png'
+        ext = ext_or_err
         filepath = None
         with tempfile.NamedTemporaryFile(suffix=f'.{ext}', delete=False) as temp_file:
             filepath = temp_file.name
@@ -882,14 +877,21 @@ def generate_from_image():
 @main.route('/generate-image', methods=['POST'])
 @login_required
 def generate_image():
-    prompt = request.form.get('prompt')
-    style = request.form.get('style', 'realistic')
+    ok_prompt, prompt = validate_clean_text(
+        request.form.get('prompt'),
+        field_name='Prompt',
+        required=True,
+        max_length=4000,
+    )
+    style = (request.form.get('style', 'realistic') or 'realistic').strip().lower()
+    if style not in {'realistic', 'anime', 'cinematic', 'african', 'social'}:
+        style = 'realistic'
     aspect_ratio = request.form.get('aspect_ratio', '1:1')
     if aspect_ratio not in ('1:1', '16:9', '9:16'):
         aspect_ratio = '1:1'
 
-    if not prompt:
-        flash('Please enter an image idea!', 'danger')
+    if not ok_prompt:
+        flash(prompt if 'script' in prompt.lower() else 'Please enter an image idea!', 'danger')
         return redirect(url_for('main.dashboard'))
 
     # Lock the row through generation so concurrent requests cannot pass the
@@ -963,13 +965,16 @@ def generate_image():
 @login_required
 def generate_voice():
     """Synthesize standalone Nigerian voiceover narration via Edge-TTS and Fal storage."""
-    prompt = (request.form.get('prompt') or (request.json.get('prompt') if request.is_json else '') or '').strip()
+    raw_prompt = request.form.get('prompt') or (request.json.get('prompt') if request.is_json else '')
+    ok_prompt, prompt = validate_clean_text(raw_prompt, field_name='Voiceover prompt', required=True, max_length=5000)
     voice = request.form.get('voice') or (request.json.get('voice') if request.is_json else 'en-NG-AbeoNeural')
+    if voice not in {'en-NG-AbeoNeural', 'en-NG-EzinneNeural'}:
+        voice = 'en-NG-AbeoNeural'
 
-    if not prompt:
+    if not ok_prompt:
         if request.is_json:
-            return jsonify({"success": False, "error": "Please enter a voiceover script or prompt."}), 400
-        flash('Please enter a voiceover script or prompt!', 'danger')
+            return jsonify({"success": False, "error": prompt}), 400
+        flash(prompt if 'script' in prompt.lower() else 'Please enter a voiceover script or prompt!', 'danger')
         return redirect(url_for('main.create'))
 
     locked_user = db.session.get(User, current_user.id, with_for_update=True)
@@ -1380,8 +1385,9 @@ def admin():
 
     users_query = User.query
     if user_search:
+        escaped_user = user_search.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
         users_query = users_query.filter(
-            User.email.ilike(f'%{user_search}%')
+            User.email.ilike(f'%{escaped_user}%', escape='\\')
         )
     users = users_query.order_by(User.created_at.desc()).paginate(
         page=max(users_page_number, 1),
@@ -1391,11 +1397,12 @@ def admin():
 
     generations_query = Generation.query.options(joinedload(Generation.user))
     if generation_search:
-        generation_pattern = f'%{generation_search}%'
+        escaped_gen = generation_search.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+        generation_pattern = f'%{escaped_gen}%'
         generations_query = generations_query.filter(
             or_(
-                Generation.status.ilike(generation_pattern),
-                Generation.generation_type.ilike(generation_pattern),
+                Generation.status.ilike(generation_pattern, escape='\\'),
+                Generation.generation_type.ilike(generation_pattern, escape='\\'),
             )
         )
     generations = generations_query.order_by(
@@ -1769,7 +1776,12 @@ def admin_force_retry(generation_id):
         model_name, _ = _build_t2v_request(generation.original_prompt, 'cinematic', '16:9', False, duration='5')
         result = generate_video_async(
             generation.original_prompt, 'cinematic', '16:9',
-            webhook_url=url_for('main.fal_webhook', _external=True),
+            webhook_url=url_for(
+                'main.fal_webhook',
+                _external=True,
+                client_request_id=request_id,
+                token=_fal_webhook_token(request_id),
+            ),
             duration='5', request_id=request_id,
             original_prompt=generation.original_prompt,
             allow_fal=(is_paid_plan(owner.plan) or (owner.free_video_allowance or 0) > 0),
@@ -1786,11 +1798,12 @@ def admin_force_retry(generation_id):
         flash(f'Generation #{generation.id} retry submitted.', 'success')
     except Exception as exc:
         db.session.rollback()
-        flash(f'Retry failed: {exc}', 'danger')
+        logger.exception("Admin force retry failed for generation %s", generation_id)
+        flash('Retry failed. Check server logs for details.', 'danger')
     return redirect(url_for('main.admin', _anchor='generation-queue'))
 
 
-@main.route('/admin/grant-free-video/<int:user_id>', methods=['GET', 'POST'])
+@main.route('/admin/grant-free-video/<int:user_id>', methods=['POST'])
 @admin_required
 @csrf.exempt
 @limiter.exempt
@@ -1845,7 +1858,7 @@ def admin_set_user_plan(user_id):
     return redirect(url_for('main.admin'))
 
 
-@main.route('/admin/upgrade/<int:user_id>')
+@main.route('/admin/upgrade/<int:user_id>', methods=['POST'])
 @admin_required
 @limiter.exempt
 def upgrade_user(user_id):
@@ -2045,12 +2058,15 @@ def export_generations_csv():
     ))
 
 
-@main.route('/admin/downgrade/<int:user_id>')
+@main.route('/admin/downgrade/<int:user_id>', methods=['POST'])
 @admin_required
 @limiter.exempt
 def downgrade_user(user_id):
     user = db.session.get(User, user_id)
     if user:
+        if is_admin_user(user):
+            flash('Admin accounts cannot be downgraded here.', 'danger')
+            return redirect(url_for('main.admin'))
         user.plan = 'free'
         previous_credits = user.credits or 0
         user.credits = 10
@@ -2062,12 +2078,15 @@ def downgrade_user(user_id):
     return redirect(url_for('main.admin'))
 
 
-@main.route('/admin/ban/<int:user_id>')
+@main.route('/admin/ban/<int:user_id>', methods=['POST'])
 @admin_required
 @limiter.exempt
 def ban_user(user_id):
     user = db.session.get(User, user_id)
     if user:
+        if user.id == current_user.id or is_admin_user(user):
+            flash('You cannot ban an admin account or yourself.', 'danger')
+            return redirect(url_for('main.admin'))
         user.plan = 'banned'
         previous_credits = user.credits or 0
         user.credits = 0
@@ -2079,12 +2098,15 @@ def ban_user(user_id):
     return redirect(url_for('main.admin'))
 
 
-@main.route('/admin/delete/<int:user_id>')
+@main.route('/admin/delete/<int:user_id>', methods=['POST'])
 @admin_required
 @limiter.exempt
 def delete_user(user_id):
     user = db.session.get(User, user_id)
     if user:
+        if user.id == current_user.id or is_admin_user(user):
+            flash('You cannot delete an admin account or yourself.', 'danger')
+            return redirect(url_for('main.admin'))
         from models import Referral
         Referral.query.filter((Referral.referrer_id == user_id) | (Referral.referred_id == user_id)).delete()
         Generation.query.filter_by(user_id=user_id).delete()
@@ -2349,13 +2371,23 @@ def unlock_download(generation_id):
 @main.route('/save-prompt', methods=['POST'])
 @login_required
 def save_prompt():
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
+    ok_orig, original = validate_clean_text(data.get('original'), field_name='Original prompt', required=True, max_length=4000)
+    ok_ref, refined = validate_clean_text(data.get('refined'), field_name='Refined prompt', max_length=4000)
+    if not ok_orig:
+        return jsonify({"success": False, "error": original}), 400
+    if not ok_ref:
+        return jsonify({"success": False, "error": refined}), 400
+    prompt_type = (data.get('type') or 'video').strip().lower()
+    if prompt_type not in {'video', 'image', 'voice', 'animate'}:
+        prompt_type = 'video'
+    style = (data.get('style') or 'cinematic').strip().lower()[:50]
     saved = SavedPrompt(
         user_id=current_user.id,
-        original_prompt=data.get('original'),
-        refined_prompt=data.get('refined'),
-        prompt_type=data.get('type', 'video'),
-        style=data.get('style', 'cinematic')
+        original_prompt=original,
+        refined_prompt=refined or original,
+        prompt_type=prompt_type,
+        style=style
     )
     db.session.add(saved)
     db.session.commit()
@@ -2419,33 +2451,52 @@ def referral():
 
 
 @main.route('/contact', methods=['GET', 'POST'])
+@limiter.limit("10 per hour", methods=["POST"])
 def contact():
     if request.method == 'POST':
-        name = request.form.get('name')
-        email = request.form.get('email')
-        message = request.form.get('message') or ''
-        if len(message) > 2000:
-            flash('Your message must be 2000 characters or fewer.', 'danger')
+        ok_name, name = validate_clean_text(request.form.get('name'), field_name='Name', required=True, max_length=120)
+        ok_email, email = validate_email_input(request.form.get('email'), required=True)
+        ok_msg, message = validate_clean_text(request.form.get('message'), field_name='Message', required=True, max_length=2000)
+        if not ok_name:
+            flash(name, 'danger')
+            return redirect(url_for('main.contact'))
+        if not ok_email:
+            flash(email, 'danger')
+            return redirect(url_for('main.contact'))
+        if not ok_msg:
+            flash(message, 'danger')
             return redirect(url_for('main.contact'))
         try:
             from services.email import send_contact_email
             send_contact_email(name, email, message)
             flash('Message sent successfully!', 'success')
         except Exception as e:
-            print(f"Contact email error: {e}")
+            logger.warning("Contact email error: %s", redact_sensitive_data(str(e)))
             flash('Message received! We will get back to you soon.', 'success')
         return redirect(url_for('main.contact'))
     return render_template('main/contact.html')
 
 
 @main.route('/feedback', methods=['GET', 'POST'])
+@limiter.limit("15 per hour", methods=["POST"])
 def feedback():
     if request.method == 'POST':
-        rating = request.form.get('rating')
-        feedback_text = request.form.get('feedback') or ''
-        feature = request.form.get('feature')
-        if len(feedback_text) > 2000:
-            flash('Your feedback must be 2000 characters or fewer.', 'danger')
+        raw_rating = request.form.get('rating')
+        try:
+            rating_int = int(raw_rating)
+            if not 1 <= rating_int <= 5:
+                raise ValueError()
+            rating = str(rating_int)
+        except (TypeError, ValueError):
+            flash('Please choose a rating between 1 and 5.', 'danger')
+            return redirect(url_for('main.feedback'))
+        ok_fb, feedback_text = validate_clean_text(request.form.get('feedback'), field_name='Feedback', required=True, max_length=2000)
+        ok_feat, feature = validate_clean_text(request.form.get('feature'), field_name='Feature', max_length=120)
+        if not ok_fb:
+            flash(feedback_text, 'danger')
+            return redirect(url_for('main.feedback'))
+        if not ok_feat:
+            flash(feature, 'danger')
             return redirect(url_for('main.feedback'))
         try:
             from services.email import send_feedback_email
@@ -2455,7 +2506,7 @@ def feedback():
             )
             flash('Thank you for your feedback! 🙏', 'success')
         except Exception as e:
-            print(f"Feedback email error: {e}")
+            logger.warning("Feedback email error: %s", redact_sensitive_data(str(e)))
             flash('Thank you for your feedback! 🙏', 'success')
         return redirect(url_for('main.feedback'))
     return render_template('main/feedback.html')
@@ -2523,13 +2574,22 @@ def admin_blog_edit(post_id):
     if not post:
         abort(404)
     if request.method == 'POST':
+        ok_title, title = validate_clean_text(request.form.get('title'), field_name='Title', required=True, max_length=300)
+        ok_desc, description = validate_clean_text(request.form.get('description'), field_name='Description', max_length=320)
+        ok_body, body = validate_safe_html(request.form.get('body'), field_name='Body', required=True, max_length=200000)
+        ok_tag, tag = validate_clean_text(request.form.get('tag'), field_name='Tag', max_length=60)
+        ok_read, read_time = validate_clean_text(request.form.get('read_time'), field_name='Read time', max_length=40)
+        for valid, err in ((ok_title, title), (ok_desc, description), (ok_body, body), (ok_tag, tag), (ok_read, read_time)):
+            if not valid:
+                flash(err, 'danger')
+                return render_template('main/blog_edit.html', post=post)
         update_post(
             post,
-            title=request.form.get('title', ''),
-            description=request.form.get('description', ''),
-            body=request.form.get('body', ''),
-            tag=request.form.get('tag', ''),
-            read_time=request.form.get('read_time', ''),
+            title=title,
+            description=description,
+            body=body,
+            tag=tag,
+            read_time=read_time,
         )
         flash(f'Saved changes to "{post.title}".', 'success')
         return redirect(url_for('main.admin_blog'))
@@ -2579,7 +2639,7 @@ def admin_distribution_trigger(post_id):
         return jsonify({"ok": False, "error": str(e)}), 400
     except Exception as e:
         current_app.logger.exception("Distribution trigger failed")
-        return jsonify({"ok": False, "error": str(e)}), 500
+        return jsonify({"ok": False, "error": "Distribution trigger failed."}), 500
 
 
 @main.route('/admin/distribution/run/<int:run_id>')
@@ -2635,7 +2695,7 @@ def admin_distribution_retry(run_id, platform):
         return jsonify({"ok": False, "error": str(e)}), 400
     except Exception as e:
         current_app.logger.exception("Distribution retry failed")
-        return jsonify({"ok": False, "error": str(e)}), 500
+        return jsonify({"ok": False, "error": "Distribution retry failed."}), 500
 
 
 # ---------- Analytics ----------
@@ -2774,7 +2834,7 @@ def payment_webhook():
     import hmac
     import hashlib
 
-    paystack_secret = os.environ.get('PAYSTACK_SECRET_KEY') or ''
+    paystack_secret = (os.environ.get('PAYSTACK_SECRET_KEY') or '').strip()
     signature = (request.headers.get('x-paystack-signature') or '').strip()
     body = request.get_data()
     raw_body = body.decode('utf-8', errors='replace')
@@ -2786,8 +2846,12 @@ def payment_webhook():
             lambda: write_paystack_log(raw_body, verified, outcome)
         )
 
+    if not paystack_secret or not signature:
+        queue_log('signature_failed', False)
+        return '', 400
+
     expected = hmac.new(
-        paystack_secret.encode('utf-8') if paystack_secret else b'',
+        paystack_secret.encode('utf-8'),
         body,
         hashlib.sha512
     ).hexdigest()
@@ -2869,20 +2933,26 @@ def payment_webhook():
 @main.route('/fal/webhook', methods=['POST'])
 @csrf.exempt
 def fal_webhook():
-    data = request.get_json()
-    print(f"FAL WEBHOOK RECEIVED webhook_request_id={data.get('request_id') if data else None} status={data.get('status') if data else None}")
+    client_request_id = request.args.get('client_request_id', '')
+    supplied_token = request.args.get('token', '')
+    try:
+        expected_token = _fal_webhook_token(client_request_id)
+    except RuntimeError:
+        return '', 503
+    if not client_request_id or not supplied_token or not hmac.compare_digest(
+        supplied_token,
+        expected_token,
+    ):
+        return '', 403
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return '', 400
+    print(f"FAL WEBHOOK RECEIVED webhook_request_id={data.get('request_id')} status={data.get('status')}")
 
     request_id = data.get('request_id')
     if not request_id:
         return '', 400
-
-    client_request_id = request.args.get('client_request_id', '')
-    supplied_token = request.args.get('token', '')
-    if not client_request_id or not hmac.compare_digest(
-        supplied_token,
-        _fal_webhook_token(client_request_id),
-    ):
-        return '', 403
 
     generation = Generation.query.filter_by(fal_request_id=request_id).with_for_update().first()
     if not generation:
@@ -3071,10 +3141,10 @@ def admin_marketing_campaigns():
 
     generated = None
     if request.method == 'POST':
-        brief = request.form.get('campaign_brief', '').strip()
+        ok_brief, brief = validate_clean_text(request.form.get('campaign_brief'), field_name='Campaign brief', required=True, max_length=2000)
         platforms = [p for p in request.form.getlist('platforms') if p in _MARKETING_PLATFORMS]
-        if not brief:
-            flash('Describe the promotion or announcement first.', 'danger')
+        if not ok_brief:
+            flash(brief if 'script' in brief.lower() or 'characters' in brief.lower() else 'Describe the promotion or announcement first.', 'danger')
         elif not platforms:
             flash('Choose at least one social channel.', 'danger')
         else:
@@ -3093,7 +3163,7 @@ def admin_marketing_campaigns():
                 flash('Social campaign assets generated. Review each channel before saving.', 'success')
             except Exception as exc:
                 logger.exception("Social campaign generation failed")
-                flash(f'Could not generate the campaign: {exc}', 'danger')
+                flash('Could not generate the campaign. Check server logs for details.', 'danger')
 
     campaigns = [
         campaign for campaign in NewsletterCampaign.query.order_by(NewsletterCampaign.created_at.desc()).limit(100).all()
@@ -3854,8 +3924,8 @@ def admin_youtube_automation_run():
             db.session.rollback()
             logger.exception("YouTube failure notification could not be dispatched")
         if request.headers.get('Accept') == 'application/json':
-            return jsonify({"ok": False, "error": str(exc)}), 500
-        flash(f"Failed to execute YouTube automation: {exc}", 'danger')
+            return jsonify({"ok": False, "error": "YouTube automation execution failed."}), 500
+        flash("Failed to execute YouTube automation. Check server logs for details.", 'danger')
 
     return redirect(url_for('main.admin_youtube_automation'))
 
@@ -3907,10 +3977,10 @@ def admin_newsletter_save():
     from services.newsletter import save_draft
 
     issue_id = request.form.get('issue_id', type=int)
-    subject = (request.form.get('subject') or '').strip()
-    body = (request.form.get('body') or '').strip()
-    if not subject or not body:
-        flash('Subject and newsletter body are both required.', 'danger')
+    ok_subj, subject = validate_clean_text(request.form.get('subject'), field_name='Subject', required=True, max_length=300)
+    ok_body, body = validate_safe_html(request.form.get('body'), field_name='Newsletter body', required=True, max_length=200000)
+    if not ok_subj or not ok_body:
+        flash(subject if not ok_subj else body, 'danger')
         return redirect(url_for('main.admin_newsletter'))
 
     draft = save_draft(subject=subject, body=body, issue_id=issue_id)
@@ -3925,12 +3995,17 @@ def admin_newsletter_test():
     from services.newsletter import get_current_draft, send_test_newsletter
 
     draft = get_current_draft()
-    subject = (request.form.get('subject') or (draft.subject if draft else '')).strip()
-    body = (request.form.get('body') or (draft.body if draft else '')).strip()
-    test_email = (request.form.get('test_email') or current_user.email or '').strip()
+    raw_subject = request.form.get('subject') or (draft.subject if draft else '')
+    raw_body = request.form.get('body') or (draft.body if draft else '')
+    ok_subj, subject = validate_clean_text(raw_subject, field_name='Subject', required=True, max_length=300)
+    ok_body, body = validate_safe_html(raw_body, field_name='Newsletter body', required=True, max_length=200000)
+    ok_email, test_email = validate_email_input(request.form.get('test_email') or current_user.email, required=True)
 
-    if not subject or not body:
-        flash('Please write a subject and body before sending a test preview.', 'warning')
+    if not ok_subj or not ok_body:
+        flash(subject if not ok_subj else body, 'warning')
+        return redirect(url_for('main.admin_newsletter'))
+    if not ok_email:
+        flash(test_email, 'warning')
         return redirect(url_for('main.admin_newsletter'))
 
     ok, err = send_test_newsletter(subject=subject, body=body, test_email=test_email)
@@ -3948,8 +4023,15 @@ def admin_newsletter_approve():
     from services.newsletter import DAILY_BATCH_SIZE, approve_issue
 
     issue_id = request.form.get('issue_id', type=int)
-    subject = (request.form.get('subject') or '').strip() or None
-    body = (request.form.get('body') or '').strip() or None
+    raw_subj = request.form.get('subject')
+    raw_body = request.form.get('body')
+    ok_subj, subject = validate_clean_text(raw_subj, field_name='Subject', max_length=300)
+    ok_body, body = validate_safe_html(raw_body, field_name='Newsletter body', max_length=200000)
+    if not ok_subj or not ok_body:
+        flash(subject if not ok_subj else body, 'danger')
+        return redirect(url_for('main.admin_newsletter'))
+    subject = subject or None
+    body = body or None
     try:
         issue = approve_issue(
             issue_id=issue_id,
@@ -4059,6 +4141,10 @@ def admin_newsletter_sync():
     if action == 'add_subscriber':
         email = request.form.get('email') or ''
         name = request.form.get('name') or ''
+        ok_name, name = validate_clean_text(name, field_name='Name', max_length=120)
+        if not ok_name:
+            flash(name, 'danger')
+            return redirect(url_for('main.admin_newsletter'))
         ok, msg = subscribe_public_email(email=email, name=name)
         flash(msg, 'success' if ok else 'danger')
     else:
@@ -4080,6 +4166,13 @@ def newsletter_subscribe():
         email = request.form.get('email', '')
         name = request.form.get('name', '')
 
+    ok_name, name = validate_clean_text(name, field_name='Name', max_length=120)
+    if not ok_name:
+        if request.is_json or request.headers.get('Accept') == 'application/json':
+            return jsonify({'ok': False, 'message': name}), 400
+        flash(name, 'danger')
+        return redirect(request.referrer or url_for('main.index'))
+
     ok, msg = subscribe_public_email(email=email, name=name)
     if request.is_json or request.headers.get('Accept') == 'application/json':
         return jsonify({'ok': ok, 'message': msg}), (200 if ok else 400)
@@ -4089,15 +4182,19 @@ def newsletter_subscribe():
 
 
 @main.route('/unsubscribe', methods=['GET', 'POST'])
+@limiter.limit("15 per hour", methods=["POST"])
 def unsubscribe():
     from services.newsletter import process_unsubscribe, verify_unsubscribe_token
 
     if request.method == 'POST':
-        email = (request.form.get('email') or '').strip().lower()
+        ok_email, email = validate_email_input(request.form.get('email'), required=True)
         token = (request.form.get('token') or '').strip()
-        if not email:
-            flash('Please enter your email address.', 'warning')
-            return render_template('main/unsubscribe.html', unsubscribed=False, email=email, token=token)
+        if not ok_email:
+            flash(email, 'warning')
+            return render_template('main/unsubscribe.html', unsubscribed=False, email='', token=token)
+        if token and not verify_unsubscribe_token(email, token):
+            flash('Invalid or expired unsubscribe token.', 'danger')
+            return render_template('main/unsubscribe.html', unsubscribed=False, email=email, token='')
         process_unsubscribe(email)
         return render_template('main/unsubscribe.html', unsubscribed=True, email=email)
 
@@ -4307,17 +4404,17 @@ def admin_notifications_send():
     is_json = request.is_json
     data = request.get_json(silent=True) if is_json else request.form
 
-    title = (data.get('title') or '').strip()
-    message = (data.get('message') or '').strip()
-    link = (data.get('link') or '').strip() or None
+    ok_title, title = validate_clean_text(data.get('title'), field_name='Title', required=True, max_length=200)
+    ok_msg, message = validate_clean_text(data.get('message'), field_name='Message', required=True, max_length=2000)
+    ok_link, link = validate_relative_or_https_url(data.get('link'), allow_empty=True)
     notif_type = (data.get('type') or 'info').strip().lower()
     if notif_type not in ('info', 'success', 'warning', 'promo'):
         notif_type = 'info'
 
     target = (data.get('target') or 'all').strip().lower()
 
-    if not title or not message:
-        err = 'Title and message are required.'
+    if not ok_title or not ok_msg or not ok_link:
+        err = title if not ok_title else (message if not ok_msg else link)
         if is_json:
             return jsonify({'ok': False, 'error': err}), 400
         flash(err, 'danger')
@@ -4580,17 +4677,25 @@ def api_brands():
         ]})
 
     data = request.get_json(silent=True) or {}
-    name = (data.get('name') or '').strip()
-    if not name:
-        return jsonify({"ok": False, "error": "Brand name is required."}), 400
+    ok_name, name = validate_clean_text(data.get('name'), field_name='Brand name', required=True, max_length=120)
+    if not ok_name:
+        return jsonify({"ok": False, "error": name}), 400
+    ok_ind, industry = validate_clean_text(data.get('industry'), field_name='Industry', max_length=120)
+    ok_voice, voice = validate_clean_text(data.get('voice'), field_name='Brand voice', max_length=120)
+    ok_colors, colors = validate_clean_text(data.get('colors') or data.get('primary_color'), field_name='Colors', max_length=60)
+    ok_aud, audience = validate_clean_text(data.get('audience') or data.get('target_audience'), field_name='Audience', max_length=500)
+    ok_inst, instructions = validate_clean_text(data.get('instructions') or data.get('custom_instructions'), field_name='Instructions', max_length=2000)
+    for valid, err in ((ok_ind, industry), (ok_voice, voice), (ok_colors, colors), (ok_aud, audience), (ok_inst, instructions)):
+        if not valid:
+            return jsonify({"ok": False, "error": err}), 400
     brand = Brand(
         user_id=current_user.id,
         name=name,
-        industry=data.get('industry'),
-        voice=data.get('voice'),
-        primary_color=data.get('colors') or data.get('primary_color'),
-        target_audience=data.get('audience') or data.get('target_audience'),
-        custom_instructions=data.get('instructions') or data.get('custom_instructions'),
+        industry=industry or None,
+        voice=voice or None,
+        primary_color=colors or None,
+        target_audience=audience or None,
+        custom_instructions=instructions or None,
     )
     db.session.add(brand)
     db.session.commit()
@@ -4670,8 +4775,8 @@ def social_automation_generate_post():
             else:
                 return jsonify({"ok": False, "error": "Post generation failed. Please check automation settings."}), 400
     except Exception as exc:
-        logger.exception("Social generation route error: %s", exc)
-        return jsonify({"ok": False, "error": str(exc)}), 500
+        logger.exception("Social generation route error: %s", redact_sensitive_data(str(exc)))
+        return jsonify({"ok": False, "error": "Social post generation failed."}), 500
 
 
 @main.route('/social-automation/pause', methods=['POST'])
@@ -5086,11 +5191,15 @@ def publish_generated_content():
     if not account:
         return jsonify({'ok': False, 'error': 'That account is not connected.'}), 404
 
+    ok_title, title = validate_clean_text(data.get('title') or 'Created with Afrigen', field_name='Title', max_length=300)
+    ok_body, body_text = validate_clean_text(data.get('text'), field_name='Post text', max_length=5000)
+    if not ok_title or not ok_body:
+        return jsonify({'ok': False, 'error': title if not ok_title else body_text}), 400
     content = UserContent(
         user_id=current_user.id,
         content_type=data.get('media_type') or 'video',
-        title=(data.get('title') or 'Created with Afrigen')[:300],
-        body=data.get('text') or '',
+        title=title or 'Created with Afrigen',
+        body=body_text,
         file_url=media_url,
         status='draft',
         source='manual_publish',
@@ -5125,7 +5234,7 @@ def publish_generated_content():
     try:
         from services.connected_accounts.provider_registry import get_adapter
         result = get_adapter(provider).publish(current_user.id, content, data)
-        print(f"PUBLISH provider={provider} user_id={current_user.id} status={'success' if result.get('ok') else 'failed'} result={result}")
+        logger.info("PUBLISH provider=%s user_id=%s status=%s", provider, current_user.id, 'success' if result.get('ok') else 'failed')
         if result.get('ok'):
             content.status = 'published'
             content.published_to = provider
@@ -5133,9 +5242,9 @@ def publish_generated_content():
         db.session.commit()
         return jsonify(result)
     except Exception as exc:
-        print(f"PUBLISH provider={provider} user_id={current_user.id} status=error type={type(exc).__name__} error={exc}")
+        logger.error("PUBLISH provider=%s user_id=%s status=error type=%s", provider, current_user.id, type(exc).__name__)
         db.session.rollback()
-        return jsonify({'ok': False, 'error': str(exc)}), 500
+        return jsonify({'ok': False, 'error': 'Publishing failed. Please try again.'}), 500
 
 @main.route('/settings', methods=['GET', 'POST'])
 @login_required
@@ -5156,8 +5265,8 @@ def settings():
             if not verify_user_password(current_user.password, current_password):
                 flash('Your current password is incorrect.', 'danger')
                 return redirect(url_for('main.settings'))
-            if len(new_password) < 8:
-                flash('Your new password must be at least 8 characters long.', 'danger')
+            if len(new_password) < 8 or len(new_password) > 256:
+                flash('Your new password must be between 8 and 256 characters long.', 'danger')
                 return redirect(url_for('main.settings'))
             if new_password != confirm_password:
                 flash('The new passwords do not match.', 'danger')
@@ -5210,9 +5319,19 @@ def save_service_credential():
         
     # Handle SMTP specifically
     if provider_target == 'smtp':
-        smtp_host = request.form.get("smtp_host")
-        smtp_port = request.form.get("smtp_port")
-        smtp_user = request.form.get("smtp_username")
+        ok_host, smtp_host = validate_clean_text(request.form.get("smtp_host"), field_name="SMTP host", required=True, max_length=255)
+        ok_user, smtp_user = validate_clean_text(request.form.get("smtp_username"), field_name="SMTP username", required=True, max_length=255)
+        raw_port = (request.form.get("smtp_port") or "587").strip()
+        try:
+            smtp_port_int = int(raw_port)
+            if not 1 <= smtp_port_int <= 65535:
+                raise ValueError()
+        except (TypeError, ValueError):
+            flash("SMTP port must be a number between 1 and 65535.", "danger")
+            return redirect(url_for('main.settings'))
+        if not ok_host or not ok_user:
+            flash(smtp_host if not ok_host else smtp_user, "danger")
+            return redirect(url_for('main.settings'))
         smtp_pass = request.form.get("smtp_password")
         
         if smtp_pass and smtp_pass != "********":
@@ -5220,7 +5339,7 @@ def save_service_credential():
             
         cred.metadata_json = json.dumps({
             "host": smtp_host,
-            "port": smtp_port,
+            "port": str(smtp_port_int),
             "username": smtp_user
         })
     else:
@@ -5238,11 +5357,23 @@ def save_service_credential():
 @login_required
 def profile():
     if request.method == 'POST':
-        new_username = (request.form.get('username') or current_user.username).strip()
-        new_email = (request.form.get('email') or current_user.email).strip()
+        ok_username, new_username = validate_clean_text(
+            request.form.get('username') if 'username' in request.form else current_user.username,
+            field_name='Username',
+            required=True,
+            min_length=2,
+            max_length=80,
+        )
+        ok_email, new_email = validate_email_input(
+            request.form.get('email') if 'email' in request.form else current_user.email,
+            required=True,
+        )
 
-        if not new_username:
-            flash('Username cannot be empty.', 'danger')
+        if not ok_username:
+            flash(new_username, 'danger')
+            return redirect(url_for('main.profile'))
+        if not ok_email:
+            flash(new_email, 'danger')
             return redirect(url_for('main.profile'))
 
         existing_username = User.query.filter(User.username == new_username, User.id != current_user.id).first()
@@ -5262,21 +5393,15 @@ def profile():
 
         profile_picture_file = request.files.get('profile_picture')
         if profile_picture_file and profile_picture_file.filename:
-            if not allowed_file(profile_picture_file.filename):
-                flash('Invalid image format. Allowed: png, jpg, jpeg, webp.', 'danger')
+            ok_upload, ext_or_err = validate_image_upload(
+                profile_picture_file,
+                max_bytes=min(5 * 1024 * 1024, current_app.config.get('MAX_CONTENT_LENGTH', 10 * 1024 * 1024)),
+            )
+            if not ok_upload:
+                flash(ext_or_err, 'danger')
                 return redirect(url_for('main.profile'))
 
-            from PIL import Image
-            profile_picture_file.stream.seek(0, os.SEEK_END)
-            if profile_picture_file.stream.tell() > current_app.config['MAX_CONTENT_LENGTH']:
-                flash('Profile image is too large. Maximum size is 10 MB.', 'danger')
-                return redirect(url_for('main.profile'))
-            profile_picture_file.stream.seek(0)
-            with Image.open(profile_picture_file.stream) as uploaded_image:
-                uploaded_image.verify()
-            profile_picture_file.stream.seek(0)
-
-            extension = profile_picture_file.filename.rsplit('.', 1)[1].lower() if '.' in profile_picture_file.filename else 'png'
+            extension = ext_or_err
             temp_path = None
             try:
                 with tempfile.NamedTemporaryFile(
@@ -5357,11 +5482,13 @@ def campaign_detail(campaign_id):
 @login_required
 def copilot_chat():
     data = request.get_json(silent=True) or {}
-    message = (data.get('message') or '').strip()
+    ok_msg, message = validate_clean_text(data.get('message'), field_name='Prompt', required=True, max_length=4000)
     history = data.get('history') or []
+    if not isinstance(history, list):
+        return jsonify({"message": "Invalid conversation history.", "actions": []}), 400
 
-    if not message:
-        return jsonify({"message": "Please send a prompt to begin.", "actions": []}), 400
+    if not ok_msg:
+        return jsonify({"message": message if 'script' in message.lower() else "Please send a prompt to begin.", "actions": []}), 400
 
     try:
         from services.copilot import process_copilot_request
@@ -5413,8 +5540,18 @@ def api_automations_save():
     from services.automation import save_workflow
     data = request.get_json(silent=True) or {}
 
-    if not data.get('name'):
-        return jsonify({"ok": False, "error": "Workflow name is required"}), 400
+    ok_name, wf_name = validate_clean_text(data.get('name'), field_name='Workflow name', required=True, max_length=200)
+    if not ok_name:
+        return jsonify({"ok": False, "error": wf_name}), 400
+    nodes = data.get("nodes", [])
+    if not isinstance(nodes, list) or len(nodes) > 50:
+        return jsonify({"ok": False, "error": "Invalid workflow nodes."}), 400
+    for node in nodes:
+        if not isinstance(node, dict):
+            return jsonify({"ok": False, "error": "Invalid workflow node."}), 400
+        for key in ("prompt", "text", "label"):
+            if key in node and contains_script_payload(node.get(key)):
+                return jsonify({"ok": False, "error": "Workflow node contains disallowed script content."}), 400
 
     # Attach campaign and brand context when provided
     from models import Brand, Campaign
@@ -5469,10 +5606,14 @@ def api_campaign_plan():
     from services.workflow_planner import workflow_planner
 
     data = request.get_json(silent=True) or {}
-    name = (data.get('name') or data.get('title') or 'New Campaign').strip()
-    business_goal = (data.get('goal') or data.get('business_goal') or '').strip()
-    if not business_goal:
-        return jsonify({"ok": False, "error": "Goal is required"}), 400
+    ok_name, name = validate_clean_text(data.get('name') or data.get('title') or 'New Campaign', field_name='Campaign name', required=True, max_length=200)
+    ok_goal, business_goal = validate_clean_text(data.get('goal') or data.get('business_goal'), field_name='Goal', required=True, max_length=2000)
+    ok_aud, target_audience = validate_clean_text(data.get('target_audience'), field_name='Target audience', max_length=500)
+    ok_ind, industry = validate_clean_text(data.get('industry'), field_name='Industry', max_length=120)
+    ok_tone, tone = validate_clean_text(data.get('tone'), field_name='Tone', max_length=120)
+    for valid, err in ((ok_name, name), (ok_goal, business_goal), (ok_aud, target_audience), (ok_ind, industry), (ok_tone, tone)):
+        if not valid:
+            return jsonify({"ok": False, "error": err}), 400
 
 
     brand_id = data.get('brand_id') or None
@@ -5485,9 +5626,9 @@ def api_campaign_plan():
         title=name,
         goal=business_goal,
         business_goal=business_goal,
-        target_audience=data.get('target_audience'),
-        industry=data.get('industry'),
-        tone=data.get('tone')
+        target_audience=target_audience or None,
+        industry=industry or None,
+        tone=tone or None,
     )
     db.session.add(campaign)
     db.session.commit()

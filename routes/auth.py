@@ -12,6 +12,8 @@ from services.email import send_welcome_email
 from services.newsletter import upsert_subscriber_from_user
 from services.tracking import get_country_from_request, resolve_signup_source
 from extensions import limiter
+from utils.logging_redaction import redact_sensitive_data
+from utils.validation import contains_script_payload, validate_clean_text, validate_email_input
 import logging
 import os
 
@@ -83,10 +85,16 @@ def sanitize_name(value, *, max_length=80):
 @limiter.limit("10 per hour")
 def register():
     if request.method == 'POST':
-        username = sanitize_name(request.form.get('username'))
+        raw_username = request.form.get('username')
+        if contains_script_payload(raw_username):
+            flash('Username contains disallowed characters.', 'danger')
+            return redirect(url_for('auth.register'))
+        username = sanitize_name(raw_username)
         email = (request.form.get('email') or '').strip().lower()
         password = request.form.get('password')
         ref_code = session.get('ref_code') or request.args.get('ref')
+        if ref_code and (contains_script_payload(ref_code) or len(str(ref_code)) > 64):
+            ref_code = None
         signup_source = resolve_signup_source(request, session, default='direct')
 
         if not username or len(username) < 2:
@@ -95,8 +103,8 @@ def register():
         if len(username) > 80:
             flash('Username is too long.', 'danger')
             return redirect(url_for('auth.register'))
-        if len(password or '') < 6:
-            flash('Password must be at least 6 characters long.', 'danger')
+        if len(password or '') < 6 or len(password or '') > 256:
+            flash('Password must be between 6 and 256 characters long.', 'danger')
             return redirect(url_for('auth.register'))
 
         try:
@@ -115,14 +123,14 @@ def register():
 
         existing_user = User.query.filter_by(email=email).first()
         if existing_user:
-            logger.warning(f"Registration failed - email exists: {email}")
+            logger.warning("Registration failed - email already exists")
             flash('Email already registered!', 'danger')
             return redirect(url_for('auth.register'))
 
         # username is also unique in the DB; check it too, otherwise the commit
         # below raises an IntegrityError and 500s instead of a friendly message.
         if User.query.filter_by(username=username).first():
-            logger.warning(f"Registration failed - username taken: {username}")
+            logger.warning("Registration failed - username already taken")
             flash('Username already taken!', 'danger')
             return redirect(url_for('auth.register'))
 
@@ -170,12 +178,12 @@ def register():
         session.pop('signup_country', None)
         session.pop('ref_code', None)
 
-        logger.info(f"New user registered: {username} ({email}) from {country} via {signup_source}")
+        logger.info("New user registered: user_id=%s from %s via %s", new_user.id, country, signup_source)
 
         try:
             send_welcome_email(email, username)
         except Exception as e:
-            logger.error(f"Welcome email failed for {email}: {e}")
+            logger.error("Welcome email failed for user_id=%s: %s", new_user.id, redact_sensitive_data(str(e)))
 
         flash('Account created! Please login.', 'success')
         return redirect(url_for('auth.login'))
@@ -187,14 +195,17 @@ def register():
 @limiter.limit("10 per minute", methods=["POST"])
 def login():
     if request.method == 'POST':
-        email = request.form.get('email')
-        password = request.form.get('password')
+        ok_email, email = validate_email_input(request.form.get('email'), required=True)
+        password = request.form.get('password') or ''
+        if not ok_email or not password or len(password) > 256:
+            flash('Invalid email or password!', 'danger')
+            return render_template('auth/login.html')
 
         user = User.query.filter_by(email=email).first()
 
         if user and verify_user_password(user.password, password):
             if user.plan == 'banned':
-                logger.warning(f"Banned user login attempt: {email}")
+                logger.warning("Banned user login attempt: user_id=%s", user.id)
                 flash('Your account has been banned!', 'danger')
                 return redirect(url_for('auth.login'))
 
@@ -203,11 +214,11 @@ def login():
                 db.session.commit()
 
             login_user(user, remember=True)
-            logger.info(f"User logged in: {email}")
+            logger.info("User logged in: user_id=%s", user.id)
             flash('Welcome back!', 'success')
             return redirect(url_for('main.dashboard'))
         else:
-            logger.warning(f"Failed login attempt: {email}")
+            logger.warning("Failed login attempt")
             flash('Invalid email or password!', 'danger')
 
     return render_template('auth/login.html')
@@ -301,7 +312,7 @@ def google_callback():
                 from services.email import send_welcome_email
                 send_welcome_email(email, username)
             except Exception as e:
-                print(f"Email error: {e}")
+                logger.warning("Welcome email error: %s", redact_sensitive_data(str(e)))
 
         login_user(user, remember=True)
         flash('Logged in with Google! 🎉', 'success')
@@ -316,8 +327,8 @@ def google_callback():
 @limiter.limit("5 per hour", methods=["POST"])
 def forgot_password():
     if request.method == 'POST':
-        email = request.form.get('email')
-        user = User.query.filter_by(email=email).first()
+        ok_email, email = validate_email_input(request.form.get('email'), required=True)
+        user = User.query.filter_by(email=email).first() if ok_email else None
 
         if user:
             # Generate reset token
@@ -329,7 +340,7 @@ def forgot_password():
             try:
                 send_reset_password_email(email, user.username, reset_url)
             except Exception as e:
-                print(f"Email error: {e}")
+                logger.warning("Password reset email error: %s", redact_sensitive_data(str(e)))
                 # Don't flash an error here to prevent enumeration by observing email failures
         
         flash('If that email exists, a reset link has been sent!', 'success')
@@ -353,8 +364,8 @@ def reset_password(token):
         password = request.form.get('password')
         confirm_password = request.form.get('confirm_password')
 
-        if len(password or '') < 8:
-            flash('Password must be at least 8 characters long.', 'danger')
+        if len(password or '') < 8 or len(password or '') > 256:
+            flash('Password must be between 8 and 256 characters long.', 'danger')
             return redirect(url_for('auth.reset_password', token=token))
 
         if password != confirm_password:

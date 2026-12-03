@@ -3,7 +3,9 @@ from flask import Blueprint, abort, flash, jsonify, redirect, render_template, r
 from flask_login import current_user, login_required
 
 from models import db, DramaSeries, DramaEpisode, DramaEpisodeCharacter, MovieShot
+from routes.main import admin_required
 from services.entitlements import can_access_movie_studio, is_admin
+from utils.validation import validate_clean_text
 from services.drama_studio import (
     create_series, create_episode, add_series_character,
     add_character_to_episode, assign_character_to_shot, monthly_usage_summary,
@@ -38,12 +40,22 @@ def index():
 def create_series_view():
     if not can_access_movie_studio(current_user):
         abort(403)
+    checks = [
+        validate_clean_text(request.form.get("title"), field_name="Title", required=True, max_length=255),
+        validate_clean_text(request.form.get("genre", "Drama"), field_name="Genre", max_length=100),
+        validate_clean_text(request.form.get("synopsis"), field_name="Synopsis", max_length=3000),
+        validate_clean_text(request.form.get("visual_style", "cinematic"), field_name="Visual style", max_length=100),
+    ]
+    for valid, res in checks:
+        if not valid:
+            flash(res, "danger")
+            return redirect(url_for("drama_studio.index"))
     ok, message, series = create_series(
         current_user,
-        request.form.get("title"),
-        genre=request.form.get("genre", "Drama"),
-        synopsis=request.form.get("synopsis"),
-        visual_style=request.form.get("visual_style", "cinematic"),
+        checks[0][1],
+        genre=checks[1][1] or "Drama",
+        synopsis=checks[2][1],
+        visual_style=checks[3][1] or "cinematic",
         dialogue_language=request.form.get("dialogue_language", "nigerian_pidgin"),
         aspect_ratio=request.form.get("aspect_ratio", "9:16"),
         episode_duration_seconds=request.form.get("episode_duration_seconds", 60),
@@ -68,10 +80,15 @@ def create_episode_view(series_id):
     if not can_access_movie_studio(current_user):
         abort(403)
     _series_for_user(series_id)
+    ok_title, clean_title = validate_clean_text(request.form.get("title"), field_name="Episode title", max_length=255)
+    ok_logline, clean_logline = validate_clean_text(request.form.get("logline"), field_name="Logline", max_length=2000)
+    if not ok_title or not ok_logline:
+        flash(clean_title if not ok_title else clean_logline, "danger")
+        return redirect(url_for("drama_studio.series_workspace", series_id=series_id))
     ok, message, episode, job = create_episode(
         current_user, series_id,
-        title=request.form.get("title"),
-        logline=request.form.get("logline"),
+        title=clean_title or None,
+        logline=clean_logline or None,
     )
     if not ok:
         flash(message, "danger")
@@ -86,16 +103,33 @@ def add_character_view(series_id):
     if not can_access_movie_studio(current_user):
         abort(403)
     _series_for_user(series_id)
+    field_specs = [
+        ("name", "Character name", True, 120),
+        ("role", "Role", False, 100),
+        ("description", "Description", False, 2000),
+        ("personality", "Personality", False, 1000),
+        ("physical_appearance", "Physical appearance", False, 2000),
+        ("signature_clothing", "Signature clothing", False, 1000),
+        ("notes", "Notes", False, 2000),
+    ]
+    cleaned = {}
+    for key, label, req, max_len in field_specs:
+        default_val = "Supporting" if key == "role" else None
+        valid, val = validate_clean_text(request.form.get(key, default_val), field_name=label, required=req, max_length=max_len)
+        if not valid:
+            flash(val, "danger")
+            return redirect(url_for("drama_studio.series_workspace", series_id=series_id))
+        cleaned[key] = val
     ok, message, _character = add_series_character(
         current_user, series_id,
-        name=request.form.get("name"),
-        role=request.form.get("role", "Supporting"),
-        description=request.form.get("description"),
-        personality=request.form.get("personality"),
-        physical_appearance=request.form.get("physical_appearance"),
-        signature_clothing=request.form.get("signature_clothing"),
+        name=cleaned["name"],
+        role=cleaned["role"] or "Supporting",
+        description=cleaned["description"],
+        personality=cleaned["personality"],
+        physical_appearance=cleaned["physical_appearance"],
+        signature_clothing=cleaned["signature_clothing"],
         voice_id=request.form.get("voice_id"),
-        notes=request.form.get("notes"),
+        notes=cleaned["notes"],
     )
     flash(message, "success" if ok else "danger")
     return redirect(url_for("drama_studio.series_workspace", series_id=series_id))
@@ -167,7 +201,7 @@ def retry_episode_production_view(episode_id):
 
 
 @drama_studio_bp.route("/admin/usage", methods=["GET"])
-@login_required
+@admin_required
 def admin_drama_usage_view():
     if not is_admin(current_user):
         abort(403)

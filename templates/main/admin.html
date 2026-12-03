@@ -349,9 +349,12 @@
                             <div class="d-inline-flex gap-1">
                                 {% if user.email != 'oadedamola07@gmail.com' %}
                                     <!-- Gift Free Video Button (Exempt from rate limits) -->
-                                    <a href="{{ url_for('main.grant_free_video', user_id=user.id, count=1) }}" class="btn btn-sm" style="background: rgba(96, 165, 250, 0.15); color: #60A5FA; border: 1px solid rgba(96, 165, 250, 0.3); font-size: 12px; font-weight: 600;" title="Gift 1 Free Video to {{ user.username }}">
-                                        <i class="fa-solid fa-video me-1"></i>+ Free Video
-                                    </a>
+                                    <form method="POST" action="{{ url_for('main.grant_free_video', user_id=user.id, count=1) }}" class="d-inline">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <button type="submit" class="btn btn-sm" style="background: rgba(96, 165, 250, 0.15); color: #60A5FA; border: 1px solid rgba(96, 165, 250, 0.3); font-size: 12px; font-weight: 600;" title="Gift 1 Free Video to {{ user.username }}">
+                                            <i class="fa-solid fa-video me-1"></i>+ Free Video
+                                        </button>
+                                    </form>
 
                                     <!-- Send In-App Notification Button -->
                                     <button type="button" class="btn btn-sm" style="background: rgba(245, 166, 35, 0.15); color: #F5A623; border: 1px solid rgba(245, 166, 35, 0.3); font-size: 12px; font-weight: 600;" onclick="openNotifyModal('{{ user.id }}', '{{ user.username|e }}', '{{ user.email|e }}')" title="Send in-app message to {{ user.username }}">
@@ -370,13 +373,19 @@
                                     </form>
 
                                     {% if user.plan != 'banned' %}
-                                    <a href="{{ url_for('main.ban_user', user_id=user.id) }}" class="btn btn-sm btn-outline-danger" style="font-size: 12px;" onclick="sweetConfirmLink(event, 'Ban {{ user.username }}?')">
-                                        Ban
-                                    </a>
+                                    <form method="POST" action="{{ url_for('main.ban_user', user_id=user.id) }}" class="d-inline" onsubmit="sweetConfirmForm(event, 'Ban {{ user.username }}?')">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger" style="font-size: 12px;">
+                                            Ban
+                                        </button>
+                                    </form>
                                     {% endif %}
-                                    <a href="{{ url_for('main.delete_user', user_id=user.id) }}" class="btn btn-sm btn-outline-danger" style="font-size: 12px;" onclick="sweetConfirmLink(event, 'Permanently delete {{ user.username }}?')">
-                                        <i class="fa-solid fa-trash"></i>
-                                    </a>
+                                    <form method="POST" action="{{ url_for('main.delete_user', user_id=user.id) }}" class="d-inline" onsubmit="sweetConfirmForm(event, 'Permanently delete {{ user.username }}?')">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger" style="font-size: 12px;">
+                                            <i class="fa-solid fa-trash"></i>
+                                        </button>
+                                    </form>
                                 {% else %}
                                     <span class="admin-badge admin-badge-orange"><i class="fa-solid fa-crown me-1"></i>Super Admin</span>
                                 {% endif %}
@@ -1533,10 +1542,10 @@
         });
     }
 
-    // SweetAlert2 helper for destructive actions
-    function sweetConfirmLink(event, message) {
+    // SweetAlert2 helper for destructive POST actions
+    function sweetConfirmForm(event, message) {
         event.preventDefault();
-        const url = event.currentTarget.getAttribute('href');
+        const form = event.currentTarget;
         Swal.fire({
             title: 'Confirm Action',
             text: message,
@@ -1549,7 +1558,7 @@
             color: '#F0F6FC'
         }).then((result) => {
             if (result.isConfirmed) {
-                window.location.href = url;
+                form.submit();
             }
         });
     }

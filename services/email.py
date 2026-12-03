@@ -5,6 +5,8 @@ import html
 import logging
 import re
 
+from utils.logging_redaction import redact_sensitive_data
+
 resend.api_key = os.environ.get("RESEND_API_KEY")
 
 BASE_URL = os.environ.get("BASE_URL", "https://afrigen.com.ng")
@@ -153,9 +155,10 @@ def send_video_ready_email(user_email, username, original_prompt, video_url):
         print("Video ready email sent!")
         return True
     except Exception as e:
-        print(
-            f"EMAIL type=video_ready status=failed recipient={user_email!r} "
-            f"resend_api_key_configured={bool(os.environ.get('RESEND_API_KEY'))} error={e}"
+        logger.warning(
+            "EMAIL type=video_ready status=failed resend_api_key_configured=%s error=%s",
+            bool(os.environ.get('RESEND_API_KEY')),
+            redact_sensitive_data(str(e)),
         )
         return False
 
@@ -485,5 +488,5 @@ def send_newsletter_email(to_email, subject, html_body, unsubscribe_url=None, pr
         resend.Emails.send(payload)
         return True, None
     except Exception as exc:
-        logger.warning("Newsletter email failed for %s: %s", to_email, exc)
+        logger.warning("Newsletter email failed: %s", redact_sensitive_data(str(exc)))
         return False, str(exc)

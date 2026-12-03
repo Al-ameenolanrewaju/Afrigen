@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 from ..base import BaseProviderAdapter
 from models import db, ConnectedAccount
 from utils.encryption import decrypt_token, encrypt_token
+from utils.logging_redaction import redact_sensitive_data
 
 logger = logging.getLogger(__name__)
 
@@ -105,8 +106,8 @@ class LinkedinAdapter(BaseProviderAdapter):
         try:
             resp = requests.post("https://www.linkedin.com/oauth/v2/accessToken", data=data, timeout=15)
             if resp.status_code != 200:
-                logger.error("LinkedIn token exchange error: %s", resp.text)
-                return {"ok": False, "error": f"LinkedIn token exchange failed: {resp.text}"}
+                logger.error("LinkedIn token exchange error: %s", redact_sensitive_data(resp.text[:300]))
+                return {"ok": False, "error": "LinkedIn token exchange failed."}
 
             token_data = resp.json()
             access_token = token_data.get("access_token")

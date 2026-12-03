@@ -5,6 +5,7 @@ from flask_login import login_required, current_user
 from models import db, Campaign, CampaignTask, CampaignAsset, TaskStatus, CampaignStatus, Brand
 from services.workflow_planner import workflow_planner
 from services.workflow_executor import workflow_executor
+from utils.validation import validate_clean_text
 
 campaigns_bp = Blueprint('campaigns', __name__)
 logger = logging.getLogger(__name__)
@@ -12,9 +13,25 @@ logger = logging.getLogger(__name__)
 @campaigns_bp.route('/', methods=['POST'])
 @login_required
 def create_campaign():
-    data = request.get_json()
-    if not data or 'business_goal' not in data:
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data.get('business_goal'):
         return jsonify({"error": "business_goal is required"}), 400
+
+    ok_goal, business_goal = validate_clean_text(data.get('business_goal'), field_name="Business goal", required=True, max_length=2000)
+    if not ok_goal:
+        return jsonify({"error": business_goal}), 400
+    ok_title, title = validate_clean_text(data.get('title', 'New Campaign'), field_name="Title", max_length=200)
+    if not ok_title:
+        return jsonify({"error": title}), 400
+    ok_aud, target_audience = validate_clean_text(data.get('target_audience'), field_name="Target audience", max_length=500)
+    if not ok_aud:
+        return jsonify({"error": target_audience}), 400
+    ok_tone, tone = validate_clean_text(data.get('tone'), field_name="Tone", max_length=120)
+    if not ok_tone:
+        return jsonify({"error": tone}), 400
+    ok_ind, industry = validate_clean_text(data.get('industry'), field_name="Industry", max_length=120)
+    if not ok_ind:
+        return jsonify({"error": industry}), 400
 
     brand_id = data.get('brand_id') or None
     if brand_id:
@@ -30,12 +47,12 @@ def create_campaign():
     campaign = Campaign(
         user_id=current_user.id,
         brand_id=brand_id,
-        title=data.get('title', 'New Campaign'),
-        goal=data['business_goal'],
-        business_goal=data['business_goal'],
-        target_audience=data.get('target_audience'),
-        tone=data.get('tone'),
-        industry=data.get('industry')
+        title=title or 'New Campaign',
+        goal=business_goal,
+        business_goal=business_goal,
+        target_audience=target_audience or None,
+        tone=tone or None,
+        industry=industry or None
     )
     db.session.add(campaign)
     db.session.commit()

@@ -18,6 +18,7 @@ from models import (
 )
 from services.entitlements import can_access_movie_studio, get_user_entitlements
 from routes.main import admin_required
+from utils.validation import validate_clean_text
 from services.movie_studio import (
     generate_screenplay_treatment, generate_character_portrait_asset,
     create_scene_shots_and_storyboards, generate_shot_video_clip,
@@ -86,16 +87,22 @@ def create_project():
         flash("Movie Studio is exclusively available on the Director plan.", "warning")
         return redirect(url_for('main.upgrade'))
 
-    title = (request.form.get('title') or "Untitled Masterpiece").strip()[:200]
-    genre = request.form.get('genre', 'Afrofuturism')
-    cinematic_tone = request.form.get('cinematic_tone', 'Moody & Cinematic')
+    ok_title, title = validate_clean_text(request.form.get('title') or "Untitled Masterpiece", field_name="Title", required=True, max_length=200)
+    ok_genre, genre = validate_clean_text(request.form.get('genre', 'Afrofuturism'), field_name="Genre", max_length=100)
+    ok_tone, cinematic_tone = validate_clean_text(request.form.get('cinematic_tone', 'Moody & Cinematic'), field_name="Cinematic tone", max_length=100)
+    ok_logline, logline = validate_clean_text(request.form.get('logline'), field_name="Logline", max_length=2000)
+    for valid, err in ((ok_title, title), (ok_genre, genre), (ok_tone, cinematic_tone), (ok_logline, logline)):
+        if not valid:
+            flash(err, "danger")
+            return redirect(url_for('movie_studio.index'))
     aspect_ratio = request.form.get('aspect_ratio', '16:9')
+    if aspect_ratio not in {'16:9', '9:16', '1:1'}:
+        aspect_ratio = '16:9'
     try:
         requested_duration = int(request.form.get('target_duration', 60))
     except (TypeError, ValueError):
         requested_duration = 60
     target_duration = requested_duration if requested_duration in {60, 180, 300} else 60
-    logline = (request.form.get('logline') or '').strip()
 
     project = MovieProject(
         user_id=current_user.id,
@@ -198,8 +205,12 @@ def update_character(project_id, char_id):
     if not character or character.project_id != project.id:
         return jsonify({"success": False, "error": "Character not found"}), 404
 
-    character.physical_appearance = (request.form.get("physical_appearance") or "").strip()[:3000]
-    character.clothing = (request.form.get("clothing") or "").strip()[:1500]
+    ok_app, phys_app = validate_clean_text(request.form.get("physical_appearance"), field_name="Physical appearance", max_length=3000)
+    ok_cloth, clothing = validate_clean_text(request.form.get("clothing"), field_name="Clothing", max_length=1500)
+    if not ok_app or not ok_cloth:
+        return jsonify({"success": False, "error": phys_app if not ok_app else clothing}), 400
+    character.physical_appearance = phys_app
+    character.clothing = clothing
     voice = (request.form.get("voice_attributes") or "").strip()
     allowed_voices = {"en-NG-AbeoNeural", "en-NG-EzinneNeural"}
     character.voice_attributes = voice if voice in allowed_voices else None
@@ -415,7 +426,10 @@ def script_studio_parse():
 
     payload = request.get_json(silent=True) or {}
     raw_script = payload.get("script") or request.form.get("script") or ""
-    parsed = parse_production_script(raw_script)
+    ok_script, clean_script = validate_clean_text(raw_script, field_name="Script", required=True, max_length=50000)
+    if not ok_script:
+        return jsonify({"ok": False, "error": clean_script}), 400
+    parsed = parse_production_script(clean_script)
     return jsonify({"ok": True, "parsed": parsed})
 
 
@@ -427,13 +441,21 @@ def script_studio_render():
         return jsonify({"ok": False, "error": "Director tier required."}), 403
     from services.instructional_video import start_instructional_production_job
 
-    raw_script = (request.form.get("script") or "").strip()
+    ok_script, raw_script = validate_clean_text(request.form.get("script"), field_name="Script", required=True, max_length=50000)
     language_mode = request.form.get("language_mode", "both")
     visual_mode = request.form.get("visual_mode", "storyboard")
     voice_id = request.form.get("voice_id", "en-NG-AbeoNeural")
+    if language_mode not in {"both", "en", "pidgin", "english", "nigerian_pidgin"}:
+        language_mode = "both"
+    if visual_mode not in {"storyboard", "ai_video"}:
+        visual_mode = "storyboard"
+    if voice_id not in {"en-NG-AbeoNeural", "en-NG-EzinneNeural"}:
+        voice_id = "en-NG-AbeoNeural"
 
-    if not raw_script:
-        flash("Please paste a structured production script first.", "warning")
+    if not ok_script:
+        if request.headers.get("Accept") == "application/json":
+            return jsonify({"ok": False, "error": raw_script}), 400
+        flash(raw_script, "warning")
         return redirect(url_for("movie_studio.script_studio"))
 
     ok, info = start_instructional_production_job(

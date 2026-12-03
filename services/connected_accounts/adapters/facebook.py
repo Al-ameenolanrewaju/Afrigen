@@ -15,6 +15,7 @@ from flask import request, session
 from ..base import BaseProviderAdapter
 from models import db, ConnectedAccount
 from utils.encryption import decrypt_token, encrypt_token
+from utils.logging_redaction import redact_sensitive_data
 
 logger = logging.getLogger(__name__)
 
@@ -125,8 +126,8 @@ class FacebookAdapter(BaseProviderAdapter):
             }
             token_resp = requests.get(token_url, params=token_params, timeout=15)
             if token_resp.status_code != 200:
-                logger.error("Meta access token exchange failed: %s", token_resp.text)
-                return {"ok": False, "error": f"Failed to exchange token with Meta: {token_resp.text}"}
+                logger.error("Meta access token exchange failed: %s", redact_sensitive_data(token_resp.text[:300]))
+                return {"ok": False, "error": "Failed to exchange token with Meta."}
 
             token_data = token_resp.json()
             short_lived_token = token_data.get("access_token")

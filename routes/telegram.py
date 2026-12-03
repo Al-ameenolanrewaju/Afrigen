@@ -1,3 +1,4 @@
+import hmac
 import os
 import secrets
 import logging
@@ -5,7 +6,9 @@ from flask import Blueprint, request, jsonify, current_app
 from flask_login import login_required, current_user
 from extensions import csrf, limiter
 from models import db, User, TelegramUser
+from routes.main import admin_required
 from services.telegram_bot import telegram_bot
+from utils.logging_redaction import redact_sensitive_data
 
 logger = logging.getLogger(__name__)
 
@@ -17,27 +20,32 @@ telegram_bp = Blueprint('telegram', __name__, url_prefix='/telegram')
 @limiter.exempt
 def webhook():
     """Telegram Webhook entrypoint. Telegram pushes update JSON to this endpoint."""
-    secret_token = os.environ.get("TELEGRAM_WEBHOOK_SECRET")
+    secret_token = (os.environ.get("TELEGRAM_WEBHOOK_SECRET") or "").strip()
+    is_testing = bool(current_app.config.get("TESTING"))
+    if not secret_token and not is_testing:
+        logger.warning("Telegram webhook rejected: TELEGRAM_WEBHOOK_SECRET is not configured.")
+        return jsonify({"ok": False, "error": "Unauthorized"}), 403
     if secret_token:
-        header_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token")
-        if header_secret != secret_token:
+        header_secret = (request.headers.get("X-Telegram-Bot-Api-Secret-Token") or "").strip()
+        if not header_secret or not hmac.compare_digest(header_secret, secret_token):
             logger.warning("Invalid Telegram webhook secret token received.")
             return jsonify({"ok": False, "error": "Unauthorized"}), 403
 
     update_data = request.get_json(silent=True)
-    if not update_data:
+    if not isinstance(update_data, dict) or not update_data:
         return jsonify({"ok": False, "error": "Empty payload"}), 400
 
     try:
         telegram_bot.process_update(update_data, flask_app=current_app._get_current_object())
     except Exception as e:
-        logger.exception("Error processing Telegram update: %s", e)
+        logger.error("Error processing Telegram update: %s", redact_sensitive_data(str(e)))
 
     # Telegram requires an immediate 200 OK
     return jsonify({"ok": True}), 200
 
 
-@telegram_bp.route('/setup-webhook', methods=['GET', 'POST'])
+@telegram_bp.route('/setup-webhook', methods=['POST'])
+@admin_required
 def setup_webhook():
     """One-click utility to register the site's webhook URL with Telegram."""
     base_url = os.environ.get("SITE_URL")
@@ -63,6 +71,7 @@ def setup_webhook():
 
 
 @telegram_bp.route('/webhook-info', methods=['GET'])
+@admin_required
 def webhook_info():
     """Returns current live Telegram webhook diagnostic info."""
     info = telegram_bot.get_webhook_info()
