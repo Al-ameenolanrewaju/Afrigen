@@ -582,6 +582,70 @@ def _download_scene_asset(url: str, destination: str) -> str:
     return destination
 
 
+
+def _create_clipper_anatomy_visual(output_path: str) -> str:
+    """Create a lesson-specific clipper teaching board without external AI calls."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    W, H = 1920, 1080
+    img = Image.new("RGB", (W, H), (10, 18, 31))
+    d = ImageDraw.Draw(img)
+    try:
+        font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+        bold_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        title = ImageFont.truetype(bold_path, 66)
+        sub = ImageFont.truetype(bold_path, 38)
+        body = ImageFont.truetype(font_path, 30)
+        small = ImageFont.truetype(font_path, 25)
+    except Exception:
+        title = sub = body = small = ImageFont.load_default()
+
+    yellow = (255, 197, 45)
+    white = (242, 246, 252)
+    muted = (170, 185, 205)
+    panel = (20, 33, 51)
+    d.rounded_rectangle((55, 45, 1865, 1035), radius=34, fill=panel, outline=(65, 82, 105), width=4)
+    d.text((100, 90), "BARBING & MODERN GROOMING  |  WEEK 3", font=small, fill=yellow)
+    d.text((100, 145), "CLIPPER ANATOMY & MOTOR TYPES", font=title, fill=white)
+    d.text((100, 235), "The motor is housed inside the barber clipper — it is not a separate machine.", font=body, fill=muted)
+
+    # Purpose-built side-profile clipper illustration.
+    d.rounded_rectangle((115, 390, 930, 690), radius=120, fill=(94, 22, 43), outline=(225, 183, 120), width=8)
+    d.rounded_rectangle((200, 445, 820, 635), radius=85, fill=(35, 45, 61), outline=(130, 148, 170), width=5)
+    # Blade head and teeth.
+    d.rectangle((85, 470, 225, 610), fill=(177, 190, 204), outline=white, width=4)
+    for x in range(92, 220, 18):
+        d.polygon([(x,470),(x+12,430),(x+18,470)], fill=(215,222,230))
+    # Internal motor housing window and motor body.
+    d.rounded_rectangle((320, 475, 610, 600), radius=25, fill=(13, 22, 35), outline=yellow, width=5)
+    d.rounded_rectangle((375, 495, 555, 580), radius=18, fill=(117, 126, 139), outline=white, width=3)
+    d.ellipse((430, 510, 500, 565), fill=(55, 65, 80), outline=yellow, width=4)
+    # Taper lever and switch.
+    d.line((690, 500, 760, 610), fill=(205, 214, 224), width=18)
+    d.ellipse((665, 470, 710, 515), fill=yellow)
+    d.text((120, 735), "BARBER CLIPPER — CUTAWAY VIEW", font=sub, fill=yellow)
+    d.text((120, 790), "Blade assembly  •  Motor housing  •  Taper lever", font=body, fill=white)
+
+    # Two clear motor concept panels; no unrelated industrial rotor footage.
+    d.rounded_rectangle((1010, 340, 1795, 625), radius=28, fill=(27, 44, 65), outline=yellow, width=4)
+    d.text((1060, 385), "ELECTROMAGNETIC MOTOR", font=sub, fill=yellow)
+    d.text((1060, 465), "Coil and magnetic field drive", font=body, fill=white)
+    d.text((1060, 510), "the blade in rapid back-and-forth motion.", font=body, fill=white)
+    d.text((1060, 565), "Lesson reference: 7,200 SPM", font=small, fill=muted)
+
+    d.rounded_rectangle((1010, 665, 1795, 920), radius=28, fill=(27, 44, 65), outline=(100, 160, 220), width=4)
+    d.text((1060, 710), "ROTARY MOTOR", font=sub, fill=(130, 190, 255))
+    # Simple rotor symbol contained in a motor housing.
+    d.rounded_rectangle((1065, 790, 1300, 865), radius=22, fill=(67, 82, 103), outline=white, width=3)
+    d.ellipse((1135, 798, 1225, 858), fill=(183, 119, 48), outline=yellow, width=4)
+    d.line((1180, 825, 1335, 825), fill=white, width=10)
+    d.text((1360, 790), "A spinning rotor turns", font=body, fill=white)
+    d.text((1360, 835), "the clipper drive mechanism.", font=body, fill=white)
+    d.text((100, 955), "TRAINING DIAGRAM  |  Identify the motor within the clipper body", font=small, fill=muted)
+    img.save(output_path, format="PNG", optimize=True)
+    return output_path
+
+
 def produce_instructional_videos(
     user_id: int,
     parsed_script: Dict,
@@ -687,10 +751,17 @@ def produce_instructional_videos(
                     scene_assets=saved_assets,
                 )
 
+        # Scene 1 contained unrelated industrial rotor footage. Replace it with
+        # a purpose-built clipper anatomy teaching board; no FAL call is made.
+        if 1 in visual_assets:
+            clipper_board = os.path.join(temp_dir, "clipper_anatomy_board.png")
+            _create_clipper_anatomy_visual(clipper_board)
+            visual_assets[1] = (clipper_board, False)
+
         if job_content_id:
             _update_progress(
                 30,
-                "Replacement visuals secured — voiceover and mastering",
+                "Clipper-specific teaching visual prepared — voiceover and mastering",
                 force_regenerate_scene_assets=False,
                 scene_assets=saved_assets,
             )
