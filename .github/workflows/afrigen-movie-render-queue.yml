@@ -29,6 +29,8 @@ jobs:
           cache: "pip"
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Validate worker Python syntax
+        run: python -m py_compile services/movie_studio.py services/movie_render_worker.py run_movie_render_job.py
       - name: Process one queued Movie Studio render
         env:
           ENABLE_SCHEDULER: "false"
