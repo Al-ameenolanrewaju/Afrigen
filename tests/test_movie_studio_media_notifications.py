@@ -81,7 +81,7 @@ def test_movie_studio_portrait_and_clip_success_create_notifications():
         assert all(item.type == "success" for item in notifications)
 
 
-def test_movie_studio_completed_render_creates_notification(monkeypatch):
+def test_movie_studio_render_is_queued_for_external_worker():
     with app.app_context():
         user, project = _project_with_user()
         scene = MovieScene(project_id=project.id, scene_number=1)
@@ -96,30 +96,58 @@ def test_movie_studio_completed_render_creates_notification(monkeypatch):
             status="completed",
         ))
         db.session.commit()
-        project_id = project.id
+
+        ok, job_id = start_movie_render_job(project.id, user.id, app_instance=app)
+
+        assert ok is True
+        job = db.session.get(MovieRenderJob, job_id)
+        assert job.status == "pending"
+        assert job.progress == 0
+        assert Notification.query.filter_by(user_id=user.id).count() == 0
+
+
+def test_movie_render_worker_completes_queued_job_without_generation_calls(monkeypatch):
+    with app.app_context():
+        user, project = _project_with_user()
+        scene = MovieScene(project_id=project.id, scene_number=1)
+        db.session.add(scene)
+        db.session.flush()
+        db.session.add(MovieShot(
+            scene_id=scene.id,
+            project_id=project.id,
+            shot_number=1,
+            visual_prompt="A sunrise over the city",
+            video_url="https://media.example.test/clip.mp4",
+            status="completed",
+        ))
+        job = MovieRenderJob(
+            project_id=project.id,
+            user_id=user.id,
+            status="pending",
+            progress=0,
+        )
+        db.session.add(job)
+        db.session.commit()
+        job_id = job.id
         user_id = user.id
 
-        class ImmediateThread:
-            def __init__(self, target, daemon):
-                self.target = target
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
 
-            def start(self):
-                self.target()
+            def iter_content(self, chunk_size):
+                yield b"source clip"
 
         def fake_run(command, **_kwargs):
             with open(command[-1], "wb") as output_file:
                 output_file.write(b"rendered video")
             return SimpleNamespace(returncode=0, stderr="")
 
-        monkeypatch.setattr("services.movie_studio.threading.Thread", ImmediateThread)
         monkeypatch.setattr(
-            "services.movie_studio.requests.get",
-            lambda *_args, **_kwargs: SimpleNamespace(
-                status_code=200,
-                content=b"source clip",
-            ),
+            "services.movie_render_worker.requests.get",
+            lambda *_args, **_kwargs: FakeResponse(),
         )
-        monkeypatch.setattr("services.movie_studio.subprocess.run", fake_run)
+        monkeypatch.setattr("services.movie_render_worker.subprocess.run", fake_run)
         monkeypatch.setitem(
             sys.modules,
             "imageio_ffmpeg",
@@ -131,14 +159,15 @@ def test_movie_studio_completed_render_creates_notification(monkeypatch):
             SimpleNamespace(upload_file=lambda _path: "https://media.example.test/movie.mp4"),
         )
 
-        ok, _job_id = start_movie_render_job(project_id, user_id, app_instance=app)
+        from services.movie_render_worker import run_pending_movie_render_jobs
+        assert run_pending_movie_render_jobs() is True
 
-        assert ok is True
+        completed = db.session.get(MovieRenderJob, job_id)
+        assert completed.status == "completed"
+        assert completed.output_video_url == "https://media.example.test/movie.mp4"
         notification = Notification.query.filter_by(user_id=user_id).one()
         assert notification.title == "Your movie is ready"
         assert notification.type == "success"
-        assert MovieRenderJob.query.one().status == "completed"
-
 
 def test_movie_master_render_requires_full_target_footage():
     from services.movie_studio import start_movie_render_job
