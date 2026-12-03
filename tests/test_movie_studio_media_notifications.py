@@ -181,3 +181,85 @@ def test_movie_master_render_requires_full_target_footage():
         assert ok is False
         assert "0 of 60 seconds" in message
         assert MovieRenderJob.query.count() == 0
+
+
+
+def test_movie_render_worker_retries_transient_failure_with_backoff(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from services.movie_render_worker import run_pending_movie_render_jobs
+
+    with app.app_context():
+        user, project = _project_with_user()
+        scene = MovieScene(project_id=project.id, scene_number=1)
+        db.session.add(scene)
+        db.session.flush()
+        db.session.add(MovieShot(
+            scene_id=scene.id, project_id=project.id, shot_number=1,
+            visual_prompt="A sunrise", video_url="https://media.example.test/clip.mp4",
+            status="completed",
+        ))
+        job = MovieRenderJob(project_id=project.id, user_id=user.id, status="pending")
+        db.session.add(job)
+        db.session.commit()
+        job_id = job.id
+
+        monkeypatch.setattr(
+            "services.movie_render_worker.requests.get",
+            lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("temporary download outage")),
+        )
+        assert run_pending_movie_render_jobs() is False
+
+        db.session.expire_all()
+        retried = db.session.get(MovieRenderJob, job_id)
+        assert retried.status == "pending"
+        assert retried.attempt_count == 1
+        assert retried.next_retry_at is not None
+        assert retried.next_retry_at > datetime.now(timezone.utc).replace(tzinfo=None)
+        assert "temporary download outage" in retried.last_error
+
+
+def test_movie_render_worker_recovers_stale_processing_job(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from services.movie_render_worker import run_pending_movie_render_jobs
+
+    with app.app_context():
+        user, project = _project_with_user()
+        job = MovieRenderJob(
+            project_id=project.id, user_id=user.id, status="processing",
+            attempt_count=1,
+            started_at=datetime.now(timezone.utc) - timedelta(hours=1),
+        )
+        db.session.add(job)
+        db.session.commit()
+        job_id = job.id
+
+        assert run_pending_movie_render_jobs() is False
+        db.session.expire_all()
+        recovered = db.session.get(MovieRenderJob, job_id)
+        assert recovered.status == "pending"
+        assert recovered.next_retry_at is not None
+        assert recovered.started_at is None
+        assert "stopped before completing" in recovered.last_error
+
+
+def test_movie_render_worker_stops_after_maximum_attempts():
+    from datetime import datetime, timedelta, timezone
+    from services.movie_render_worker import _recover_stale_jobs
+
+    with app.app_context():
+        user, project = _project_with_user()
+        job = MovieRenderJob(
+            project_id=project.id, user_id=user.id, status="processing",
+            attempt_count=3,
+            started_at=datetime.now(timezone.utc) - timedelta(hours=1),
+        )
+        db.session.add(job)
+        db.session.commit()
+        job_id = job.id
+
+        assert _recover_stale_jobs() == 1
+        db.session.expire_all()
+        failed = db.session.get(MovieRenderJob, job_id)
+        assert failed.status == "failed"
+        assert failed.next_retry_at is None
+        assert failed.last_error
