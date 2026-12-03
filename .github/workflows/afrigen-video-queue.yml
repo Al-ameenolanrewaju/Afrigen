@@ -5,6 +5,8 @@ on:
   push:
     paths:
       - ".github/workflows/afrigen-video-queue.yml"
+      - "services/instructional_video.py"
+      - "run_video_job.py"
   schedule:
     - cron: "*/5 * * * *"
 
