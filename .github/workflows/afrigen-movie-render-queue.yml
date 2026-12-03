@@ -3,6 +3,8 @@ name: Afrigen Movie Studio render queue
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     paths:
       - ".github/workflows/afrigen-movie-render-queue.yml"
       - "services/movie_render_worker.py"
