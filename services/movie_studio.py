@@ -630,7 +630,6 @@ def start_movie_render_job(project_id: int, user_id: int, app_instance=None):
         error_message=None,
     )
     db.session.add(render_job)
-    project.status = "rendering"
     db.session.commit()
     return True, render_job.id
 
