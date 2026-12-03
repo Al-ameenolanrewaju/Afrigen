@@ -32,6 +32,15 @@
       <div><span class="ai-kicker">FOUNDER WORKSPACE</span><h2>Platform intelligence, at a glance.</h2><p>Business performance, user activity, AI operations and platform health in one place.</p></div>
       <form method="get" class="ai-period"><label for="period">REPORTING PERIOD</label><select id="period" name="period" onchange="this.form.submit()"><option value="7" {% if period=='7' %}selected{% endif %}>Last 7 days</option><option value="30" {% if period=='30' %}selected{% endif %}>Last 30 days</option><option value="90" {% if period=='90' %}selected{% endif %}>Last 90 days</option></select><small>Compared with the preceding equivalent period</small></form>
     </section>
+    <section class="ai-panel" style="margin:18px 0;border:1px solid #b7791f;">
+      <div class="ai-panel-head">
+        <div><h3>Video job recovery · Job #71</h3><p>Restore the three already-generated FAL clips, then queue voiceover and mastering. This does not generate replacement videos.</p></div>
+      </div>
+      <form method="POST" action="{{ url_for('movie_studio.recover_script_studio_71') }}" onsubmit="return confirm('Recover the three existing clips for Job #71 and queue voiceover/mastering? No new video generations will be submitted.');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-warning" style="min-height:48px;padding:10px 18px;font-weight:700;">Recover existing clips for Job #71</button>
+      </form>
+    </section>
     <section class="ai-kpis">
       <article class="ai-kpi"><span>Total users</span><strong>{{ "{:,}".format(intelligence.total_users) }}</strong><small>All registered accounts</small><i class="fa-solid fa-users"></i></article>
       <article class="ai-kpi"><span>New registrations</span><strong>{{ "{:,}".format(intelligence.signups) }}</strong><small>{% if intelligence.signup_change is not none %}{{ '%+.1f'|format(intelligence.signup_change) }}% vs previous period{% else %}No prior-period baseline{% endif %}</small><i class="fa-solid fa-user-plus"></i></article>
