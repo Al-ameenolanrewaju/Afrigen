@@ -611,3 +611,112 @@ def recover_script_studio_69():
             "message": "Recovery stopped safely. No new video generation was submitted. Check server logs for the retrieval or storage error.",
             "recovered_scenes": recovered,
         }), 500
+
+
+
+@movie_studio_bp.route('/admin/recover-script-studio-71', methods=['POST'])
+@admin_required
+def recover_script_studio_71():
+    """Recover the three already-completed FAL clips for job 71; never generate."""
+    from models import UserContent
+    from services.instructional_video import _persist_scene_asset, parse_production_script
+
+    job = db.session.get(UserContent, 71)
+    if not job or job.source != "script_studio":
+        return jsonify({"success": False, "message": "Recovery job not found."}), 404
+
+    try:
+        metadata = json.loads(job.content_metadata or "{}")
+    except (TypeError, ValueError):
+        metadata = {}
+
+    scenes = (parse_production_script(job.body or "").get("scenes") or [])
+    if len(scenes) != 3 or metadata.get("visual_mode") != "ai_video":
+        return jsonify({"success": False, "message": "Job 71 does not match the expected three-scene AI-video job."}), 409
+    if job.status == "ready" and job.file_url:
+        return jsonify({"success": True, "message": "Job 71 is already complete."})
+
+    source_urls = {
+        1: "https://v3b.fal.media/files/b/0ab4d4f4/hq_iYWNZ_dMTKQGvYOFbZ_output.mp4",
+        2: "https://v3b.fal.media/files/b/0ab4d4f6/6DPCVx9fLwIrtvEE3RO1_output.mp4",
+        3: "https://v3b.fal.media/files/b/0ab4d504/i_kJ3wiGzjZhY-Qsv6eUf_output.mp4",
+    }
+    request_ids = {
+        1: "01a237bb-ae1d-7ee2-bde2-00eb5af62425",
+        2: "01a237bb-c305-7f53-abcd-a53427ca2bbd",
+        3: "01a237bb-d7ef-7fc1-8e79-57f14f7df56e",
+    }
+    saved_assets = metadata.get("scene_assets") or {}
+    recovered = []
+
+    try:
+        for scene_number, video_url in source_urls.items():
+            existing = saved_assets.get(str(scene_number)) or {}
+            if existing.get("url") and existing.get("kind") == "video":
+                recovered.append(scene_number)
+                continue
+
+            response = requests.get(video_url, timeout=(20, 240), stream=True)
+            response.raise_for_status()
+            fd, local_path = tempfile.mkstemp(prefix=f"afrigen_job71_scene_{scene_number}_", suffix=".mp4")
+            os.close(fd)
+            try:
+                total = 0
+                with open(local_path, "wb") as target:
+                    for chunk in response.iter_content(chunk_size=1024 * 1024):
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > 250 * 1024 * 1024:
+                            raise RuntimeError(f"Scene {scene_number} exceeds the 250 MB recovery limit.")
+                        target.write(chunk)
+                if total < 1024:
+                    raise RuntimeError(f"Scene {scene_number} download was empty or invalid.")
+                durable_url = _persist_scene_asset(local_path, scene_number, True)
+                if not durable_url:
+                    raise RuntimeError(f"Could not persist recovered scene {scene_number}.")
+            finally:
+                try:
+                    os.remove(local_path)
+                except OSError:
+                    pass
+
+            saved_assets[str(scene_number)] = {
+                "url": durable_url,
+                "kind": "video",
+                "recovered_from_request_id": request_ids[scene_number],
+            }
+            metadata["scene_assets"] = saved_assets
+            metadata["recovery_required"] = True
+            metadata["safe_to_retry"] = False
+            job.content_metadata = json.dumps(metadata)
+            job.updated_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).replace(tzinfo=None)
+            db.session.commit()
+            recovered.append(scene_number)
+
+        metadata.update({
+            "progress": 30,
+            "stage": "Original FAL scenes recovered — queued for voiceover and mastering",
+            "scene_assets": saved_assets,
+            "recovery_required": False,
+            "safe_to_retry": True,
+            "error": None,
+        })
+        job.content_metadata = json.dumps(metadata)
+        job.status = "queued"
+        job.updated_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).replace(tzinfo=None)
+        db.session.commit()
+        return jsonify({
+            "success": True,
+            "message": "All three original FAL scene videos were recovered and queued for voiceover and mastering. No new generation was submitted.",
+            "recovered_scenes": recovered,
+            "status": "queued",
+        })
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("FAL scene recovery failed for Script Studio job 71")
+        return jsonify({
+            "success": False,
+            "message": "Recovery stopped safely. No new video generation was submitted. Check server logs for the retrieval or storage error.",
+            "recovered_scenes": recovered,
+        }), 500
