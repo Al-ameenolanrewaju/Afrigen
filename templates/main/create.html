@@ -601,18 +601,22 @@
 
     <!-- Mode Selector Bar (Synced with URL parameter ?mode=...) -->
     <nav class="mode-selector-nav" aria-label="Creation Mode Navigation">
+        {% if can_generate_video %}
         <button type="button" class="mode-tab-btn {{ 'active' if (initial_mode or 'video') == 'video' else '' }}" id="tab_video" onclick="switchMode('video')">
             <i class="fa-solid fa-video"></i>
             <span>AI Video</span>
         </button>
+        {% endif %}
         <button type="button" class="mode-tab-btn {{ 'active' if (initial_mode or 'video') == 'image' else '' }}" id="tab_image" onclick="switchMode('image')">
             <i class="fa-solid fa-image"></i>
             <span>AI Photo</span>
         </button>
+        {% if can_generate_image_to_video %}
         <button type="button" class="mode-tab-btn {{ 'active' if (initial_mode or 'video') == 'animate' else '' }}" id="tab_animate" onclick="switchMode('animate')">
             <i class="fa-solid fa-wand-magic-sparkles"></i>
             <span>Image to Video</span>
         </button>
+        {% endif %}
         <button type="button" class="mode-tab-btn {{ 'active' if (initial_mode or 'video') == 'voice' else '' }}" id="tab_voice" onclick="switchMode('voice')">
             <i class="fa-solid fa-microphone-lines"></i>
             <span>AI Voiceover</span>
