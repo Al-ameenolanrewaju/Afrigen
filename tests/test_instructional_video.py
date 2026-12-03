@@ -226,10 +226,11 @@ def test_script_studio_queue_worker_processes_queued_job_without_provider_calls(
         )
         db.session.add(director)
         db.session.commit()
+        director_id = director.id
 
         ok, result = instructional_video.start_instructional_production_job(
             app_obj=app,
-            user_id=director.id,
+            user_id=director_id,
             raw_script=EDUMINDS_SAMPLE_SCRIPT,
             language_mode="both",
             visual_mode="storyboard",
@@ -281,7 +282,7 @@ def test_script_studio_queue_worker_processes_queued_job_without_provider_calls(
         assert instructional_video.run_pending_instructional_video_jobs() is True
         assert len(calls) == 1
         assert calls[0]["job_content_id"] == job_id
-        assert calls[0]["user_id"] == director.id
+        assert calls[0]["user_id"] == director_id
         assert calls[0]["language_mode"] == "both"
         assert calls[0]["visual_mode"] == "storyboard"
 
@@ -293,7 +294,7 @@ def test_script_studio_queue_worker_processes_queued_job_without_provider_calls(
         assert metadata["progress"] == 100
         assert set(metadata["outputs"]) == {"en", "pcm"}
         notification = Notification.query.filter_by(
-            user_id=director.id,
+            user_id=director_id,
             title="Instructional Video Mastered (1080p)",
         ).one()
         assert notification.type == "success"
