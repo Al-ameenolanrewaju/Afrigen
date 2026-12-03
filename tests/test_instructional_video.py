@@ -211,6 +211,60 @@ def test_script_studio_job_is_persisted_to_database_queue():
 
 
 
+def test_script_studio_stale_partial_assets_require_manual_recovery(monkeypatch):
+    import json
+    from datetime import datetime, timezone, timedelta
+    from services import instructional_video
+
+    with app.app_context():
+        director = User(
+            username="stale_queue_director",
+            email="stale-queue-director@afrigen.com",
+            password="x",
+            plan="director",
+        )
+        db.session.add(director)
+        db.session.commit()
+        row = UserContent(
+            user_id=director.id,
+            content_type="video",
+            title="Interrupted lesson",
+            body=EDUMINDS_SAMPLE_SCRIPT,
+            source="script_studio",
+            status="processing",
+            updated_at=datetime.now(timezone.utc) - timedelta(minutes=30),
+            content_metadata=json.dumps({
+                "scenes_count": 3,
+                "scene_assets": {
+                    "1": {
+                        "kind": "image",
+                        "url": "https://storage.example.test/scene-1.jpg",
+                    },
+                },
+            }),
+        )
+        db.session.add(row)
+        db.session.commit()
+        job_id = row.id
+
+        monkeypatch.setattr(
+            instructional_video,
+            "produce_instructional_videos",
+            lambda **_kwargs: (_ for _ in ()).throw(
+                AssertionError("Partial-asset recovery must not start production.")
+            ),
+        )
+
+        assert instructional_video.run_pending_instructional_video_jobs() is False
+        db.session.expire_all()
+        failed = db.session.get(UserContent, job_id)
+        metadata = json.loads(failed.content_metadata or "{}")
+        assert failed.status == "failed"
+        assert metadata["recovery_required"] is True
+        assert metadata["safe_to_retry"] is False
+        assert "manual recovery required" in metadata["stage"].lower()
+
+
 def test_script_studio_queue_worker_processes_queued_job_without_provider_calls(monkeypatch):
     """Exercise the DB queue handoff while isolating all media/provider work."""
     import json
