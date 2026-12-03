@@ -480,9 +480,38 @@ def _save_output_asset(local_mp4: str, filename: str) -> str:
     bucket = (os.environ.get("SUPABASE_STORAGE_BUCKET") or "").strip()
     if supabase_url and service_key and bucket:
         try:
+            # Supabase Storage rejects oversized objects (413). Keep the 1080p
+            # master intact when it already fits; otherwise create a compact
+            # 1080p H.264/AAC upload copy before retrying Storage.
+            upload_path = local_mp4
+            upload_copy = None
+            size_limit = 40 * 1024 * 1024
+            if os.path.getsize(local_mp4) > size_limit:
+                import imageio_ffmpeg
+                ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+                fd, upload_copy = tempfile.mkstemp(suffix=".mp4")
+                os.close(fd)
+                compact_cmd = [
+                    ffmpeg_exe, "-y", "-i", local_mp4,
+                    "-map", "0:v:0", "-map", "0:a?",
+                    "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p",
+                    "-c:v", "libx264", "-preset", "medium", "-crf", "29",
+                    "-maxrate", "1800k", "-bufsize", "3600k",
+                    "-profile:v", "high", "-level:v", "4.1",
+                    "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+                    "-movflags", "+faststart", "-threads", "2", upload_copy,
+                ]
+                compact = subprocess.run(compact_cmd, capture_output=True, text=True, timeout=900)
+                if compact.returncode != 0 or not os.path.exists(upload_copy):
+                    raise RuntimeError(f"1080p size-optimization failed: {(compact.stderr or '')[-1000:]}")
+                optimized_size = os.path.getsize(upload_copy)
+                logger.info("Optimized oversized 1080p master for Storage: original_bytes=%s upload_bytes=%s", os.path.getsize(local_mp4), optimized_size)
+                if optimized_size > size_limit:
+                    raise RuntimeError(f"Optimized 1080p MP4 is still too large for Storage: {optimized_size} bytes (limit target {size_limit}).")
+                upload_path = upload_copy
             object_path = "instructional-videos/" + filename
             endpoint = f"{supabase_url}/storage/v1/object/{bucket}/{object_path}"
-            with open(local_mp4, "rb") as media_file:
+            with open(upload_path, "rb") as media_file:
                 response = requests.post(
                     endpoint, data=media_file,
                     headers={"apikey": service_key, "Authorization": f"Bearer {service_key}",
