@@ -4634,6 +4634,20 @@ def create():
         'speech': 'voice',
     }
     initial_mode = mode_aliases.get(raw_mode, 'video')
+    # Resolve creation-mode entitlements server-side so Free users cannot
+    # enter video modes by opening /create?mode=video or ?mode=animate.
+    can_generate_video = (
+        is_paid_plan(current_user.plan)
+        or (getattr(current_user, 'free_video_allowance', 0) or 0) > 0
+    )
+    from services.credits import get_tier
+    can_generate_image_to_video = get_tier(current_user.plan) >= 2
+
+    if initial_mode == 'video' and not can_generate_video:
+        initial_mode = 'image'
+    if initial_mode == 'animate' and not can_generate_image_to_video:
+        initial_mode = 'image'
+
     recent_creations = Generation.query.filter_by(
         user_id=current_user.id
     ).order_by(
@@ -4643,6 +4657,8 @@ def create():
     return render_template(
         'main/create.html',
         initial_mode=initial_mode,
+        can_generate_video=can_generate_video,
+        can_generate_image_to_video=can_generate_image_to_video,
         recent_creations=recent_creations
     )
 
