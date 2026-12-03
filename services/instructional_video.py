@@ -1064,7 +1064,7 @@ def run_pending_instructional_video_jobs() -> bool:
                     "stage": "Interrupted — manual recovery required",
                     "error": "Production stopped updating. No automatic provider resubmission was made.",
                     "recovery_required": True,
-                    "safe_to_retry": bool(assets),
+                    "safe_to_retry": complete_saved_video_set,
                 })
                 stale_row.status = "failed"
             stale_row.content_metadata = json.dumps(stale_meta)
@@ -1112,7 +1112,24 @@ def run_pending_instructional_video_jobs() -> bool:
                     failed_meta = json.loads(failed_row.content_metadata or "{}")
                 except (TypeError, ValueError):
                     failed_meta = {}
-                failed_meta.update({"progress": 0, "stage": "Production failed", "error": str(exc)})
+                assets = failed_meta.get("scene_assets") or {}
+                scene_count = int(failed_meta.get("scenes_count") or 0)
+                complete_saved_video_set = (
+                    scene_count > 0
+                    and len(assets) >= scene_count
+                    and all(
+                        (assets.get(str(n)) or {}).get("kind") in ("video", "image")
+                        and (assets.get(str(n)) or {}).get("url", "").startswith("https://")
+                        for n in range(1, scene_count + 1)
+                    )
+                )
+                failed_meta.update({
+                    "progress": 0,
+                    "stage": "Production failed — recovery review required",
+                    "error": str(exc),
+                    "recovery_required": True,
+                    "safe_to_retry": complete_saved_video_set,
+                })
                 failed_row.status = "failed"
                 failed_row.content_metadata = json.dumps(failed_meta)
                 db.session.commit()
