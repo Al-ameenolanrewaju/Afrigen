@@ -623,6 +623,22 @@
         </button>
     </nav>
 
+    {% if current_user.plan in ['free', 'spark'] %}
+    <section class="studio-card mb-4" aria-label="Explore premium video creation">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <div class="flex-grow-1">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <span class="badge bg-warning text-dark">EXPLORE MORE</span>
+                    <span class="small text-warning fw-bold">AFRIGEN VIDEO CREATION</span>
+                </div>
+                <h2 class="h5 text-white mb-2">Go beyond still images</h2>
+                <p class="small text-secondary mb-0">Create cinematic videos from text prompts, or turn your own photos into moving scenes with Image-to-Video. Video creation is available across paid plans; Image-to-Video is included with Studio and Director.</p>
+            </div>
+            <a href="{{ url_for('main.upgrade') }}" class="btn btn-warning fw-semibold"><i class="fa-solid fa-lock me-1"></i> Explore video plans</a>
+        </div>
+    </section>
+    {% endif %}
+
     <!-- Main Workspace Grid -->
     <div class="studio-workspace-grid">
         
