@@ -1,9 +1,12 @@
 name: Afrigen video queue
-# Recovery retry trigger: queue dispatches on worker-code changes.
+# Queue workers must never run from feature or audit branches.
+# Recovery retry trigger: queue dispatches on worker-code changes on main only.
 
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     paths:
       - ".github/workflows/afrigen-video-queue.yml"
       - "services/instructional_video.py"
