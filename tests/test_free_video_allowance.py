@@ -103,7 +103,7 @@ def test_free_user_cannot_use_premium_movie_video_style():
 
         ok, error, cost = video_gate(user, "movie", duration="5")
         assert not ok
-        assert "paid plan" in error.lower()
+        assert "studio or director plan" in error.lower()
 
 
 def test_free_user_without_enough_video_credits_is_blocked():
