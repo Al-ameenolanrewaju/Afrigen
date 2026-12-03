@@ -162,6 +162,7 @@ def test_movie_render_worker_completes_queued_job_without_generation_calls(monke
         from services.movie_render_worker import run_pending_movie_render_jobs
         assert run_pending_movie_render_jobs() is True
 
+        db.session.expire_all()
         completed = db.session.get(MovieRenderJob, job_id)
         assert completed.status == "completed"
         assert completed.output_video_url == "https://media.example.test/movie.mp4"
