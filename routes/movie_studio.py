@@ -638,7 +638,7 @@ def recover_script_studio_71():
 
     source_urls = {
         1: "https://v3b.fal.media/files/b/0ab4d4f4/hq_iYWNZ_dMTKQGvYOFbZ_output.mp4",
-        2: "https://v3b.fal.media/files/b/0ab4d4f6/6DPCVx9fLwIrtvEE3RO1_output.mp4",
+        2: "https://v3b.fal.media/files/b/0ab4d4f6/6DPCVx9fLwIrtvEE3ROy1_output.mp4",
         3: "https://v3b.fal.media/files/b/0ab4d504/i_kJ3wiGzjZhY-Qsv6eUf_output.mp4",
     }
     request_ids = {
