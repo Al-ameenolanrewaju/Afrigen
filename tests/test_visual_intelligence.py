@@ -90,7 +90,7 @@ def test_pixabay_search_requires_key_and_caches_results(monkeypatch):
             return {"hits": [{
                 "id": 123,
                 "pageURL": "https://pixabay.com/videos/barber-clipper-123/",
-                "tags": "barber clipper blade loosen screws align tighten calibration",
+                "tags": "barber clipper blade loosen screws align tighten calibration test",
                 "duration": 12,
                 "user": "creator",
                 "videos": {"large": {
