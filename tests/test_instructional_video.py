@@ -200,6 +200,10 @@ def test_script_studio_endpoints_and_dual_language_render(monkeypatch):
     assert parse_resp.status_code == 200
     parsed = parse_resp.get_json()["parsed"]
     assert len(parsed["scenes"]) == 3
+    visual_plan = parse_resp.get_json()["visual_plan"]
+    assert len(visual_plan["scenes"]) == 3
+    assert visual_plan["requires_practical_visuals"] is True
+    assert visual_plan["scenes"][1]["visual_type"] == "practical_demonstration"
 
     mock_result = {
         "ok": True,
