@@ -719,9 +719,12 @@ def _create_clipper_anatomy_visual(output_path: str) -> str:
 
 
 def _saved_asset_satisfies_scene(scene_plan: Dict, asset: Dict) -> bool:
-    """Accept only durable assets whose media type can teach the planned scene."""
+    """Accept only durable assets whose media type and license record are adequate."""
     if not isinstance(asset, dict) or not str(asset.get("url") or "").startswith("https://"):
         return False
+    if asset.get("source") == "approved_stock":
+        if not asset.get("license") or not str(asset.get("source_url") or "").startswith("https://"):
+            return False
     kind = asset.get("kind")
     if scene_plan.get("requires_motion"):
         return kind == "video"
