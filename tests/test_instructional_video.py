@@ -126,6 +126,22 @@ def test_worker_reuses_only_saved_motion_footage_for_practical_scenes():
     assert not _saved_asset_satisfies_scene(
         diagram, {"url": "/static/temporary.jpg", "kind": "image"}
     )
+    assert not _saved_asset_satisfies_scene(
+        practical, {
+            "url": "https://cdn.example.com/stock.mp4",
+            "kind": "video",
+            "source": "approved_stock",
+        }
+    )
+    assert _saved_asset_satisfies_scene(
+        practical, {
+            "url": "https://cdn.example.com/stock.mp4",
+            "kind": "video",
+            "source": "approved_stock",
+            "license": "Pixabay Content License",
+            "source_url": "https://pixabay.com/videos/example/",
+        }
+    )
 
 
 def test_practical_scene_image_prompt_describes_real_hands_on_closeup():
