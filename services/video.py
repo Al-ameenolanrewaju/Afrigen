@@ -22,6 +22,23 @@ logger = logging.getLogger(__name__)
 MAX_RETRIES = 3
 RETRY_DELAY = 5  # seconds between retries
 
+def _extract_fal_video_url(result):
+    """Read a video URL from dict- or SDK-object-shaped Fal result payloads."""
+    if result is None:
+        return None
+    video = result.get("video") if isinstance(result, dict) else getattr(result, "video", None)
+    if isinstance(video, dict):
+        url = video.get("url")
+    else:
+        url = getattr(video, "url", None)
+    if not url and isinstance(result, dict):
+        data = result.get("data")
+        if isinstance(data, dict):
+            nested = data.get("video")
+            url = nested.get("url") if isinstance(nested, dict) else None
+    return str(url) if isinstance(url, str) and url.startswith("https://") else None
+
+
 # Bold TTF bundled in the repo so drawtext always has a font, regardless of host.
 FONT_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -81,9 +98,7 @@ def generate_video(
                 print(f"FAL video status: request_id={request_id} state={state}")
                 if "COMPLETED" in state:
                     result = fal_client.result(model, request_id)
-                    video_url = None
-                    if isinstance(result, dict) and isinstance(result.get("video"), dict):
-                        video_url = result["video"].get("url")
+                    video_url = _extract_fal_video_url(result)
                     if video_url:
                         print(f"Video generated successfully on attempt {attempt}; request_id={request_id}")
                         return {"success": True, "video_url": video_url}

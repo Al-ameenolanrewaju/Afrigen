@@ -1392,10 +1392,13 @@ def _recover_approved_practical_scene_asset(
         return {"ok": False, "pending": True, "error": "The accepted request is not complete yet."}
 
     result = fal_client.result(model, request_id)
-    video = result.get("video") if isinstance(result, dict) else None
-    url = video.get("url") if isinstance(video, dict) else None
-    if not url or not str(url).startswith("https://"):
-        raise RuntimeError("Completed provider request returned no valid video URL.")
+    from services.video import _extract_fal_video_url
+    url = _extract_fal_video_url(result)
+    if not url:
+        raise RuntimeError(
+            "Provider reports completion but returned no usable video URL; "
+            "the request remains locked for manual recovery."
+        )
 
     raw_path = os.path.join(temp_dir, f"recovered_practical_scene_{int(scene_number)}_raw.mp4")
     trimmed_path = os.path.join(temp_dir, f"recovered_practical_scene_{int(scene_number)}_2s.mp4")
