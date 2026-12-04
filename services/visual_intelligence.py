@@ -88,8 +88,18 @@ _GENERIC_SUBJECT_TERMS = {
 }
 
 
+_CAMERA_DIRECTION_PATTERNS = (
+    re.compile(r"\b(?:rotating|rotated|rotate|rotation)\s+(?:camera|shot|view|angle)\b", re.IGNORECASE),
+    re.compile(r"\b(?:camera|shot|view|angle)\s+(?:rotates|rotating|rotation)\b", re.IGNORECASE),
+    re.compile(r"\b(?:pan|panning|zoom|zooming|tracking)\s+(?:shot|camera|view|movement)\b", re.IGNORECASE),
+)
+
+
 def _scene_text(scene: Dict[str, Any]) -> str:
-    return " ".join(str(scene.get(key) or "") for key in ("title", "visual_direction", "vo_en", "vo_pcm")).strip()
+    text = " ".join(str(scene.get(key) or "") for key in ("title", "visual_direction", "vo_en", "vo_pcm")).strip()
+    for pattern in _CAMERA_DIRECTION_PATTERNS:
+        text = pattern.sub(" ", text)
+    return text
 
 
 def _actions_for_scene(scene: Dict[str, Any]) -> List[str]:

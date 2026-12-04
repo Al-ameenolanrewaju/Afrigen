@@ -28,7 +28,7 @@ def test_plain_lesson_prompt_is_converted_to_scene_schema():
     assert all(scene["vo_pcm"].strip() for scene in parsed["scenes"])
     assert parsed["source_format"] == "plain_prompt"
     assert generate.call_args.kwargs["task_type"] == "Audio Script"
-    assert generate.call_args.kwargs["max_tokens"] == 900
+    assert generate.call_args.kwargs["max_tokens"] == 1200
     assert generate.call_args.kwargs["response_format"] == {"type": "json_object"}
 
 
@@ -111,7 +111,7 @@ def test_scene_plan_requires_verbatim_source_basis():
                 "Teach clipper anatomy, motor operation and guard attachment."
             )
         except ValueError as exc:
-            assert "complete English and Nigerian Pidgin narration" in str(exc)
+            assert "English and Nigerian Pidgin narration grounded" in str(exc)
         else:
             raise AssertionError("Expected a non-source citation to be rejected")
 
