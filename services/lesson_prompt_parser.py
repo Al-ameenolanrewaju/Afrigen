@@ -7,9 +7,9 @@ Convert the user's plain-language lesson brief into a complete production plan.
 Return ONLY valid JSON with keys: course, lesson, master_prompt, sop, opening_vo,
 conclusion_vo, scenes. scenes must contain 3-5 concise objects with keys:
 scene_number (integer starting at 1), timing (string), title, visual_direction,
-callout, vo_en, vo_pcm, planned_duration (number).
+callout, vo_en, vo_pcm, source_basis, planned_duration (number).
 Write concise, accurate English narration in vo_en AND a natural Nigerian Pidgin equivalent in vo_pcm for EVERY scene. Never leave vo_pcm empty and never write 'not supplied'. Keep both versions short enough for clear spoken delivery.
-Keep the entire JSON response compact and below 850 output tokens. Use 3-5 scenes, short titles, one-sentence visual directions, very concise English and Pidgin narration for every scene, and brief callouts. Avoid verbose prose. Every scene needs a concrete visual_direction. Use practical demonstrations for physical procedures, close-up moving footage for mechanisms, and labelled diagrams for anatomy/components. For practical scenes, describe visible, sequential hand actions and the object being handled; avoid vague directions such as 'demonstrate proper handling'. For mechanisms, explain only the operation supported by the prompt. Do not assume a piston, motor type, or internal design unless the prompt establishes it. Never invent measurements, safety specifications, or facts not supplied by the user; describe uncertain details generally. Keep each scene focused on one teaching objective. Include an opening and conclusion narration.
+Keep the entire JSON response compact and below 850 output tokens. Use 3-5 scenes, short titles, one-sentence visual directions, very concise English and Pidgin narration for every scene, and brief callouts. Avoid verbose prose. Every scene needs a concrete visual_direction. Use practical demonstrations for physical procedures, close-up moving footage for mechanisms, and labelled diagrams for anatomy/components. For practical scenes, describe visible, sequential hand actions and the object being handled; avoid vague directions such as 'demonstrate proper handling'. For mechanisms, explain only the operation supported by the prompt. Do not assume a piston, motor type, or internal design unless the prompt establishes it. Treat the user's prompt as the sole source of technical truth. Preserve its terminology and level of detail. Do not add steps, tools, parts, mechanisms, causes, measurements, maintenance advice, safety specifications, or technical facts that the user did not state. A topic name is not permission to invent its procedure: if the prompt says 'guard calibration' but gives no calibration steps, show only the guard and the stated calibration topic; do not invent screws, tools, tension adjustments, or a sequence. If the prompt names a mechanism but does not explain how it works, use a labelled overview and say only what the prompt supports. For every scene, source_basis must be an exact, verbatim excerpt from the user's prompt that supports the scene's teaching content. If no exact support exists, omit that claim and keep the scene general. Never invent measurements, safety specifications, or facts not supplied by the user; describe uncertain details generally. Keep each scene focused on one teaching objective. Include an opening and conclusion narration.
 The result must teach the supplied lesson, not merely advertise it. Do not mention
 AI providers, models, APIs, or internal systems. No markdown fences or commentary."""
 
@@ -53,7 +53,8 @@ def generate_lesson_plan(prompt, user=None):
         visual = str(scene.get("visual_direction") or "").strip()
         narration = str(scene.get("vo_en") or "").strip()
         narration_pcm = str(scene.get("vo_pcm") or "").strip()
-        if not title or not visual or not narration or not narration_pcm:
+        source_basis = str(scene.get("source_basis") or "").strip()
+        if not title or not visual or not narration or not narration_pcm or not source_basis or source_basis.casefold() not in (prompt or "").casefold():
             continue
         normalized.append({
             "scene_number": index,
@@ -63,10 +64,26 @@ def generate_lesson_plan(prompt, user=None):
             "callout": str(scene.get("callout") or "")[:1000],
             "vo_en": narration[:5000],
             "vo_pcm": narration_pcm[:3000],
+            "source_basis": source_basis[:1200],
             "planned_duration": max(0.0, float(scene.get("planned_duration") or 0)),
         })
     if len(normalized) < 3:
         raise ValueError("Afrigen could not generate complete English and Nigerian Pidgin narration for every scene. Please try again.")
+    # Fail closed when common technical specifics are absent from the supplied lesson.
+    unsupported_specifics = (
+        "blade tension", "tension screw", "small tool", "piston", "armature",
+        "alternating current", "oil application", "lubrication", "voltage",
+        "rpm", "spring adjustment", "bearing adjustment",
+    )
+    source_text = (prompt or "").casefold()
+    for scene in normalized:
+        scene_text = " ".join(str(scene.get(key) or "") for key in ("title", "visual_direction", "vo_en", "vo_pcm")).casefold()
+        invented = [term for term in unsupported_specifics if term in scene_text and term not in source_text]
+        if invented:
+            raise ValueError(
+                "Afrigen detected technical details that are not in your lesson prompt "
+                f"({', '.join(invented)}). Add those details to your source material or remove them, then preview again."
+            )
     data["scenes"] = normalized
     data["course"] = str(data.get("course") or "Instructional Training")[:300]
     data["lesson"] = str(data.get("lesson") or "Lesson")[:300]

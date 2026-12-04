@@ -12,9 +12,9 @@ def _valid_plan():
         "opening_vo": "Today we will study clipper anatomy.",
         "conclusion_vo": "You can now identify the main components.",
         "scenes": [
-            {"title": "Identify clipper parts", "visual_direction": "Close-up labelled view of clipper parts", "vo_en": "Identify the housing and blade.", "vo_pcm": "Make you identify the body and blade.", "callout": "Main components"},
-            {"title": "Understand the motor", "visual_direction": "Show an animated motor mechanism moving", "vo_en": "The motor drives blade movement.", "vo_pcm": "Na motor dey move the blade.", "callout": "Motor action"},
-            {"title": "Attach a guard", "visual_direction": "Hands attach a guard to the clipper in one continuous shot", "vo_en": "Align the guard and press until it locks.", "vo_pcm": "Line up the guard, press am make e lock.", "callout": "Guard attachment"},
+            {"title": "Identify clipper parts", "visual_direction": "Close-up labelled view of clipper parts", "vo_en": "Identify the housing and blade.", "vo_pcm": "Make you identify the body and blade.", "source_basis": "clipper anatomy", "callout": "Main components"},
+            {"title": "Understand the motor", "visual_direction": "Show an animated motor mechanism moving", "vo_en": "The motor drives blade movement.", "vo_pcm": "Na motor dey move the blade.", "source_basis": "motor operation", "callout": "Motor action"},
+            {"title": "Attach a guard", "visual_direction": "Hands attach a guard to the clipper in one continuous shot", "vo_en": "Align the guard and press until it locks.", "vo_pcm": "Line up the guard, press am make e lock.", "source_basis": "guard attachment", "callout": "Guard attachment"},
         ],
     }
 
@@ -76,3 +76,41 @@ def test_malformed_json_returns_retryable_planner_error():
             assert "incomplete lesson plan" in str(exc)
         else:
             raise AssertionError("Expected malformed JSON to be rejected safely")
+
+
+
+def test_scene_plan_rejects_technical_procedure_not_in_source_prompt():
+    plan = _valid_plan()
+    plan["scenes"][2]["visual_direction"] = (
+        "Hands attach the guard, then adjust the blade tension screw with a small tool."
+    )
+    with patch(
+        "services.provider_manager.provider_manager.generate_text",
+        return_value=json.dumps(plan),
+    ):
+        try:
+            generate_lesson_plan(
+                "Teach clipper anatomy, motor operation and guard attachment."
+            )
+        except ValueError as exc:
+            assert "not in your lesson prompt" in str(exc)
+            assert "tension screw" in str(exc)
+        else:
+            raise AssertionError("Expected unsupported technical procedure to be rejected")
+
+
+def test_scene_plan_requires_verbatim_source_basis():
+    plan = _valid_plan()
+    plan["scenes"][0]["source_basis"] = "The clipper has four main components."
+    with patch(
+        "services.provider_manager.provider_manager.generate_text",
+        return_value=json.dumps(plan),
+    ):
+        try:
+            generate_lesson_plan(
+                "Teach clipper anatomy, motor operation and guard attachment."
+            )
+        except ValueError as exc:
+            assert "complete English and Nigerian Pidgin narration" in str(exc)
+        else:
+            raise AssertionError("Expected a non-source citation to be rejected")
