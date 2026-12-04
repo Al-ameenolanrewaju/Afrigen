@@ -8,12 +8,8 @@ Return ONLY valid JSON with keys: course, lesson, master_prompt, sop, opening_vo
 conclusion_vo, scenes. scenes must contain 3-5 concise objects with keys:
 scene_number (integer starting at 1), timing (string), title, visual_direction,
 callout, vo_en, vo_pcm, planned_duration (number).
-Write useful, accurate English narration in vo_en. vo_pcm may be an empty string.
-Keep the entire JSON response compact and below 850 output tokens. Use 3-5 scenes, short titles, one-sentence visual directions, one-sentence narration, and brief callouts. Avoid verbose prose. Every scene needs a concrete visual_direction. Use practical demonstrations for
-physical procedures, close-up moving footage for mechanisms, and labelled diagrams
-for anatomy/components. Never invent measurements, safety specifications, or facts
-not supplied by the user; describe uncertain details generally. Keep each scene
-focused on one teaching objective. Include an opening and conclusion narration.
+Write concise, accurate English narration in vo_en AND a natural Nigerian Pidgin equivalent in vo_pcm for EVERY scene. Never leave vo_pcm empty and never write 'not supplied'. Keep both versions short enough for clear spoken delivery.
+Keep the entire JSON response compact and below 850 output tokens. Use 3-5 scenes, short titles, one-sentence visual directions, very concise English and Pidgin narration for every scene, and brief callouts. Avoid verbose prose. Every scene needs a concrete visual_direction. Use practical demonstrations for physical procedures, close-up moving footage for mechanisms, and labelled diagrams for anatomy/components. For practical scenes, describe visible, sequential hand actions and the object being handled; avoid vague directions such as 'demonstrate proper handling'. For mechanisms, explain only the operation supported by the prompt. Do not assume a piston, motor type, or internal design unless the prompt establishes it. Never invent measurements, safety specifications, or facts not supplied by the user; describe uncertain details generally. Keep each scene focused on one teaching objective. Include an opening and conclusion narration.
 The result must teach the supplied lesson, not merely advertise it. Do not mention
 AI providers, models, APIs, or internal systems. No markdown fences or commentary."""
 
@@ -48,7 +44,8 @@ def generate_lesson_plan(prompt, user=None):
         title = str(scene.get("title") or "").strip()
         visual = str(scene.get("visual_direction") or "").strip()
         narration = str(scene.get("vo_en") or "").strip()
-        if not title or not visual or not narration:
+        narration_pcm = str(scene.get("vo_pcm") or "").strip()
+        if not title or not visual or not narration or not narration_pcm:
             continue
         normalized.append({
             "scene_number": index,
@@ -57,11 +54,11 @@ def generate_lesson_plan(prompt, user=None):
             "visual_direction": visual[:3000],
             "callout": str(scene.get("callout") or "")[:1000],
             "vo_en": narration[:5000],
-            "vo_pcm": str(scene.get("vo_pcm") or "")[:5000],
+            "vo_pcm": narration_pcm[:3000],
             "planned_duration": max(0.0, float(scene.get("planned_duration") or 0)),
         })
     if len(normalized) < 3:
-        raise ValueError("The generated lesson plan was incomplete. Please try again.")
+        raise ValueError("Afrigen could not generate complete English and Nigerian Pidgin narration for every scene. Please try again.")
     data["scenes"] = normalized
     data["course"] = str(data.get("course") or "Instructional Training")[:300]
     data["lesson"] = str(data.get("lesson") or "Lesson")[:300]
