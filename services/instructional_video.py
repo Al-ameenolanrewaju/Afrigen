@@ -785,7 +785,9 @@ def produce_instructional_videos(
                 continue
 
             saved = saved_assets.get(str(s_num)) or {}
-            force_regenerate = bool(_read_job_meta().get("force_regenerate_scene_assets"))
+            # Practical lessons must never reuse old AI-video/storyboard assets:
+            # each scene needs a newly generated action-specific Cloudflare still.
+            force_regenerate = requires_motion_demos or bool(_read_job_meta().get("force_regenerate_scene_assets"))
             if not force_regenerate and saved.get("url") and saved.get("kind") in ("video", "image"):
                 suffix = ".mp4" if saved["kind"] == "video" else ".jpg"
                 restored_path = os.path.join(temp_dir, f"restored_scene_{s_num}{suffix}")
@@ -834,7 +836,7 @@ def produce_instructional_videos(
 
         # Keep the static anatomy board only for non-practical storyboard lessons.
         # Practical AI-video lessons must retain the generated demonstration footage.
-        if 1 in visual_assets and visual_mode != "ai_video":
+        if 1 in visual_assets and visual_mode != "ai_video" and not requires_motion_demos:
             clipper_board = os.path.join(temp_dir, "clipper_anatomy_board.png")
             _create_clipper_anatomy_visual(clipper_board)
             visual_assets[1] = (clipper_board, False)
