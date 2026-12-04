@@ -311,7 +311,13 @@ async function previewParsedScript() {
           </div>`;
       });
     }
+    const narrationMode = document.getElementById("languageMode")?.value || "both";
     p.scenes.forEach(s => {
+      const narrationMarkup = narrationMode === "en"
+        ? `<div class="small" style="color:#94A3B8;"><strong>English voiceover:</strong> ${s.vo_en ? esc(s.vo_en) : "Not supplied"}</div>`
+        : narrationMode === "pidgin"
+          ? `<div class="small" style="color:#94A3B8;"><strong>Pidgin voiceover:</strong> ${s.vo_pcm ? esc(s.vo_pcm) : "Not supplied"}</div>`
+          : `<div class="small mb-1" style="color:#94A3B8;"><strong>English voiceover:</strong> ${s.vo_en ? esc(s.vo_en) : "Not supplied"}</div><div class="small" style="color:#94A3B8;"><strong>Pidgin voiceover:</strong> ${s.vo_pcm ? esc(s.vo_pcm) : "Not supplied"}</div>`;
       html += `
         <div class="ss-media-preview mb-3">
           <div class="p-3">
@@ -321,8 +327,7 @@ async function previewParsedScript() {
             </div>
             <div class="small mb-2" style="color:#CBD5E1;"><strong>Visual direction</strong><br>${esc(s.visual_direction || 'No visual direction supplied.')}</div>
             <div class="small mb-2" style="color:#CBD5E1;"><strong>On-screen callout</strong><br>${esc(s.callout || 'None')}</div>
-            <div class="small mb-1" style="color:#94A3B8;"><strong>English voiceover:</strong> ${s.vo_en ? esc(s.vo_en) : 'Not supplied'}</div>
-            <div class="small" style="color:#94A3B8;"><strong>Pidgin voiceover:</strong> ${s.vo_pcm ? esc(s.vo_pcm) : 'Not supplied'}</div>
+            ${narrationMarkup}
           </div>
         </div>`;
     });
@@ -350,6 +355,8 @@ async function previewParsedScript() {
   };
   input.addEventListener('input', schedulePreview);
   input.addEventListener('paste', () => setTimeout(schedulePreview, 0));
+  const languageSelect = document.getElementById("languageMode");
+  if (languageSelect) languageSelect.addEventListener("change", schedulePreview);
 })();
 
 (function pollActiveJobs() {

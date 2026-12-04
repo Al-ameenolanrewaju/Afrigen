@@ -456,7 +456,8 @@ def script_studio_render():
     language_mode = request.form.get("language_mode", "both")
     visual_mode = request.form.get("visual_mode", "storyboard")
     voice_id = request.form.get("voice_id", "en-NG-AbeoNeural")
-    if language_mode not in {"both", "en", "pidgin", "english", "nigerian_pidgin"}:
+    language_mode = {"pidgin": "pcm", "nigerian_pidgin": "pcm", "english": "en"}.get(language_mode, language_mode)
+    if language_mode not in {"both", "en", "pcm"}:
         language_mode = "both"
     if visual_mode not in {"storyboard", "ai_video"}:
         visual_mode = "storyboard"
@@ -483,7 +484,8 @@ def script_studio_render():
         return jsonify({"ok": ok, **info}), (200 if ok else 400)
 
     if ok:
-        flash("1080p Broadcast production queued! Your EN / Pidgin masters are rendering below.", "success")
+        language_label = {"both": "English and Nigerian Pidgin", "en": "English", "pcm": "Nigerian Pidgin"}.get(language_mode, "selected-language")
+        flash(f"1080p Broadcast production queued! Your {language_label} narration master(s) are rendering below.", "success")
     else:
         flash(info.get("error", "Could not start script render."), "danger")
     return redirect(url_for("movie_studio.script_studio"))
