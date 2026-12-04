@@ -18,6 +18,9 @@ from services.instructional_video import (
     _saved_asset_satisfies_scene,
     produce_instructional_videos,
     reserve_approved_practical_scene_generation,
+    persist_practical_scene_provider_submission,
+    refund_practical_scene_preaccept_failure,
+    trim_practical_scene_clip,
 )
 
 EDUMINDS_SAMPLE_SCRIPT = """====================================================================
@@ -504,3 +507,128 @@ def test_paid_scene_reservation_consumes_approval_and_credits_once():
         db.session.delete(refreshed_job)
         db.session.delete(user)
         db.session.commit()
+
+
+
+def test_provider_acceptance_is_persisted_and_blocks_refund():
+    import json
+    import time
+    from services.video import KLING_T2V_MODEL, estimate_fal_video_cost
+
+    with app.app_context():
+        user = User(
+            username="accepted-owner", email="accepted-owner@example.test",
+            password="x", plan="director", credits=1000,
+        )
+        db.session.add(user)
+        db.session.commit()
+        approval = {
+            "status": "approved", "approval_id": "accepted-approval",
+            "approved_by": 999, "consumed": False,
+            "job_id": 0, "user_id": user.id, "scene_number": 1,
+            "provider_model": KLING_T2V_MODEL, "duration_seconds": 5,
+            "max_provider_cost_usd": 0.30, "expires_at": time.time() + 600,
+        }
+        job = UserContent(
+            user_id=user.id, content_type="video", source="script_studio",
+            status="processing", body="accepted request",
+            content_metadata=json.dumps({"paid_scene_approvals": {"1": approval}}),
+        )
+        db.session.add(job)
+        db.session.commit()
+        approval.update({
+            "job_id": job.id, "billing_status": "charged", "credit_cost": 8,
+            "provider_status": "not_submitted",
+        })
+        job.content_metadata = json.dumps({"paid_scene_approvals": {"1": approval}})
+        db.session.commit()
+
+        saved = persist_practical_scene_provider_submission(
+            job.id, 1, KLING_T2V_MODEL, "provider-request-abc"
+        )
+        assert saved["ok"] is True
+        duplicate = persist_practical_scene_provider_submission(
+            job.id, 1, KLING_T2V_MODEL, "provider-request-abc"
+        )
+        assert duplicate["duplicate_callback"] is True
+        blocked = refund_practical_scene_preaccept_failure(
+            job.id, 1, "submission_timeout"
+        )
+        assert blocked["ok"] is False
+        assert "acceptance" in blocked["error"].lower()
+
+        stored = json.loads(db.session.get(UserContent, job.id).content_metadata)
+        record = stored["paid_scene_approvals"]["1"]
+        assert record["provider_status"] == "accepted"
+        assert record["provider_request_id"] == "provider-request-abc"
+        db.session.delete(job)
+        db.session.delete(user)
+        db.session.commit()
+
+
+def test_definitive_preaccept_failure_refunds_once():
+    import json
+    import time
+    from services.video import KLING_T2V_MODEL
+
+    with app.app_context():
+        user = User(
+            username="refund-owner", email="refund-owner@example.test",
+            password="x", plan="director", credits=500,
+        )
+        db.session.add(user)
+        db.session.commit()
+        approval = {
+            "status": "approved", "approval_id": "refund-approval",
+            "approved_by": 999, "consumed": True,
+            "job_id": 0, "user_id": user.id, "scene_number": 1,
+            "provider_model": KLING_T2V_MODEL, "duration_seconds": 5,
+            "max_provider_cost_usd": 0.30, "expires_at": time.time() + 600,
+            "billing_status": "charged", "credit_cost": 8,
+            "provider_status": "not_submitted",
+        }
+        job = UserContent(
+            user_id=user.id, content_type="video", source="script_studio",
+            status="processing", body="rejected request",
+            content_metadata=json.dumps({"paid_scene_approvals": {"1": approval}}),
+        )
+        db.session.add(job)
+        db.session.commit()
+        approval["job_id"] = job.id
+        job.content_metadata = json.dumps({"paid_scene_approvals": {"1": approval}})
+        db.session.commit()
+        before = user.credits
+
+        first = refund_practical_scene_preaccept_failure(job.id, 1, "provider_rejected")
+        assert first["ok"] is True
+        db.session.refresh(user)
+        refunded_balance = user.credits
+        assert refunded_balance == before + 8
+
+        second = refund_practical_scene_preaccept_failure(job.id, 1, "provider_rejected")
+        assert second["ok"] is True
+        assert second["already_refunded"] is True
+        db.session.refresh(user)
+        assert user.credits == refunded_balance
+        db.session.delete(job)
+        db.session.delete(user)
+        db.session.commit()
+
+
+def test_practical_scene_clip_is_trimmed_to_two_seconds():
+    import imageio_ffmpeg
+    from services.instructional_video import trim_practical_scene_clip
+
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    with tempfile.TemporaryDirectory() as tmp:
+        source = os.path.join(tmp, "source.mp4")
+        output = os.path.join(tmp, "trimmed.mp4")
+        image = os.path.join(tmp, "source.jpg")
+        Image.new("RGB", (640, 360), color=(40, 50, 60)).save(image)
+        subprocess.run([
+            ffmpeg, "-y", "-loop", "1", "-i", image, "-t", "5",
+            "-vf", "fps=30", "-c:v", "libx264", "-pix_fmt", "yuv420p", source,
+        ], capture_output=True, check=True, timeout=60)
+        trim_practical_scene_clip(source, output, ffmpeg_exe=ffmpeg)
+        duration = probe_media_duration(output, ffmpeg_exe=ffmpeg)
+        assert 1.9 <= duration <= 2.1
