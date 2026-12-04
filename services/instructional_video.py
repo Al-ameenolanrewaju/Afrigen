@@ -1077,6 +1077,58 @@ def produce_instructional_videos(
 
 
 
+
+def refund_practical_scene_preaccept_failure(
+    job_id: int,
+    scene_number: int,
+    failure_code: str,
+) -> Dict:
+    """Refund once only when the provider definitively never accepted submission."""
+    from models import User
+    from services.credits import refund_video
+
+    row = UserContent.query.filter_by(
+        id=int(job_id), source="script_studio"
+    ).with_for_update().first()
+    if not row:
+        return {"ok": False, "error": "Script Studio job not found."}
+    try:
+        metadata = json.loads(row.content_metadata or "{}")
+    except (TypeError, ValueError):
+        metadata = {}
+    approvals = metadata.get("paid_scene_approvals") or {}
+    approval = approvals.get(str(int(scene_number)))
+    if not isinstance(approval, dict) or approval.get("billing_status") != "charged":
+        return {"ok": False, "error": "No charged approval exists."}
+    if approval.get("provider_status") != "not_submitted":
+        # Accepted/unknown requests may still incur provider charges.
+        return {"ok": False, "error": "Refund blocked: provider acceptance is not definitively ruled out."}
+    if approval.get("refund_status") == "refunded":
+        return {"ok": True, "already_refunded": True}
+    if approval.get("refund_status") not in (None, "not_refunded"):
+        return {"ok": False, "error": "Refund state is not eligible."}
+
+    user = User.query.filter_by(id=row.user_id).with_for_update().first()
+    if not user:
+        return {"ok": False, "error": "Job owner no longer exists."}
+    credit_cost = int(approval.get("credit_cost") or 0)
+    refund_video(
+        user,
+        credit_cost,
+        reason=f"Practical-scene provider rejected before acceptance | job {row.id} | scene {int(scene_number)}",
+    )
+    approval["billing_status"] = "refunded"
+    approval["refund_status"] = "refunded"
+    approval["refund_failure_code"] = str(failure_code)[:80]
+    approval["refunded_at"] = time.time()
+    approvals[str(int(scene_number))] = approval
+    metadata["paid_scene_approvals"] = approvals
+    row.content_metadata = json.dumps(metadata)
+    row.updated_at = datetime.now(timezone.utc)
+    db.session.commit()
+    return {"ok": True, "refunded_credits": credit_cost}
+
+
 def persist_practical_scene_provider_submission(
     job_id: int,
     scene_number: int,
