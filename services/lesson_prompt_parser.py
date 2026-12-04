@@ -21,16 +21,30 @@ def _extract_json(text):
         raise ValueError("Lesson planner returned no valid JSON object.")
     return json.loads(value[start:end + 1])
 
-def generate_lesson_plan(prompt, user=None):
+def generate_lesson_plan(prompt, user=None, language_mode="both"):
     from services.provider_manager import provider_manager
+    language_mode = {"pidgin": "pcm", "nigerian_pidgin": "pcm", "english": "en"}.get(
+        str(language_mode or "both").strip().lower(), str(language_mode or "both").strip().lower()
+    )
+    if language_mode not in {"both", "en", "pcm"}:
+        language_mode = "both"
+    language_rules = {
+        "both": "Write concise English narration in vo_en AND its Nigerian Pidgin equivalent in vo_pcm for every scene.",
+        "en": "Write concise English narration in vo_en for every scene. Leave vo_pcm empty; do not generate a second narration track.",
+        "pcm": "Write concise Nigerian Pidgin narration in vo_pcm for every scene. Leave vo_en empty; do not generate a second narration track.",
+    }[language_mode]
+    system_prompt = SYSTEM_PROMPT.replace(
+        "Write concise, accurate English narration in vo_en AND a natural Nigerian Pidgin equivalent in vo_pcm for EVERY scene. Never leave vo_pcm empty and never write 'not supplied'. Keep both versions short enough for clear spoken delivery.",
+        language_rules,
+    )
     response = provider_manager.generate_text(
         task_type="Audio Script",
         messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": (prompt or "").strip()},
         ],
         user=user,
-        max_tokens=900,
+        max_tokens=1200 if language_mode == "both" else 900,
         temperature=0.2,
         response_format={"type": "json_object"},
     )
@@ -54,7 +68,13 @@ def generate_lesson_plan(prompt, user=None):
         narration = str(scene.get("vo_en") or "").strip()
         narration_pcm = str(scene.get("vo_pcm") or "").strip()
         source_basis = str(scene.get("source_basis") or "").strip()
-        if not title or not visual or not narration or not narration_pcm or not source_basis or source_basis.casefold() not in (prompt or "").casefold():
+        required_narration_missing = (
+            (language_mode in {"both", "en"} and not narration)
+            or (language_mode in {"both", "pcm"} and not narration_pcm)
+        )
+        normalize_source = lambda value: " ".join(str(value or "").split()).casefold()
+        source_supported = bool(source_basis) and normalize_source(source_basis) in normalize_source(prompt)
+        if not title or not visual or required_narration_missing or not source_supported:
             continue
         normalized.append({
             "scene_number": index,
@@ -68,7 +88,8 @@ def generate_lesson_plan(prompt, user=None):
             "planned_duration": max(0.0, float(scene.get("planned_duration") or 0)),
         })
     if len(normalized) < 3:
-        raise ValueError("Afrigen could not generate complete English and Nigerian Pidgin narration for every scene. Please try again.")
+        required = "English and Nigerian Pidgin" if language_mode == "both" else ("English" if language_mode == "en" else "Nigerian Pidgin")
+        raise ValueError(f"Afrigen could not build three complete scenes with {required} narration grounded in the supplied lesson. Please preview again; your prompt has not been changed.")
     # Fail closed when common technical specifics are absent from the supplied lesson.
     unsupported_specifics = (
         "blade tension", "tension screw", "small tool", "piston", "armature",
@@ -85,6 +106,7 @@ def generate_lesson_plan(prompt, user=None):
                 f"({', '.join(invented)}). Add those details to your source material or remove them, then preview again."
             )
     data["scenes"] = normalized
+    data["language_mode"] = language_mode
     data["course"] = str(data.get("course") or "Instructional Training")[:300]
     data["lesson"] = str(data.get("lesson") or "Lesson")[:300]
     data["master_prompt"] = str(data.get("master_prompt") or prompt)[:5000]
