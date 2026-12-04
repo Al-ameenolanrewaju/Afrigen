@@ -585,6 +585,76 @@ def _download_scene_asset(url: str, destination: str) -> str:
 
 
 
+
+_PRACTICAL_ACTION_PATTERN = re.compile(
+    r"\b(loosen|tighten|position|align|adjust|turn|rotate|install|remove|"
+    r"demonstrat(?:e|es|ing)|cycle|move|set|calibrat(?:e|es|ing)|"
+    r"blend|cut|trim|attach|detach|disassemble|assemble|test)\b",
+    re.IGNORECASE,
+)
+
+
+def _scene_requires_motion_demo(scene: Dict) -> bool:
+    """Return True when the scene teaches an observable hands-on action."""
+    searchable = " ".join(
+        str(scene.get(key) or "")
+        for key in ("title", "visual_direction", "vo_en", "vo_pcm")
+    )
+    return bool(_PRACTICAL_ACTION_PATTERN.search(searchable))
+
+
+def _script_requires_motion_demos(parsed_script: Dict) -> bool:
+    """Detect practical steps that cannot be taught with static storyboard frames."""
+    return any(_scene_requires_motion_demo(scene) for scene in parsed_script.get("scenes") or [])
+
+
+def _build_practical_scene_prompt(scene: Dict, master_context: str = "", course: str = "", lesson: str = "") -> str:
+    """Turn a scene's stated practical direction into a visible, synchronized demonstration brief."""
+    title = str(scene.get("title") or "Practical demonstration").strip()
+    direction = str(scene.get("visual_direction") or title).strip()
+    narration = str(scene.get("vo_en") or "").strip()
+    return (
+        f"Create a realistic vocational training demonstration for {course or 'the course'} — "
+        f"{lesson or 'the lesson'}, scene: {title}. "
+        f"Demonstrate this exact procedure on camera: {direction}. "
+        f"Relevant narration context: {narration[:700]}. "
+        "Show a real adult instructor or technician performing the procedure with their hands "
+        "and the actual tools clearly visible. Use a stable wide establishing shot followed by "
+        "tight close-ups of the hands, tool placement, contact points, and each physical movement. "
+        "Show the actions continuously and in the correct order; when the instruction says loosen, "
+        "tighten, turn, position, align, or adjust, visibly perform that exact movement rather than "
+        "merely showing the finished result. Keep the subject, tool, and working area in frame. "
+        "Use realistic proportions, anatomically correct hands, physically plausible tool handling, "
+        "and consistent equipment throughout the shot. This is a practical lesson, not a slideshow: "
+        "do not substitute static pictures, unrelated stock footage, abstract graphics, or a talking "
+        "head for the demonstration. No generated text, labels, subtitles, logos, or watermarks. "
+        f"Additional lesson context: {master_context[:350]}"
+    )
+
+def _build_practical_scene_image_prompt(scene: Dict, master_context: str = "", course: str = "", lesson: str = "") -> str:
+    """Create a precise practical-training still for Cloudflare image generation."""
+    title = str(scene.get("title") or "Practical demonstration").strip()
+    direction = str(scene.get("visual_direction") or title).strip()
+    narration = str(scene.get("vo_en") or "").strip()
+    return (
+        f"Photorealistic vocational training photograph for {course or 'the course'} — "
+        f"{lesson or 'the lesson'}, scene: {title}. "
+        f"Show this exact practical step: {direction}. "
+        f"Context from the instructor narration: {narration[:700]}. "
+        "Tight instructional close-up with an adult barber's real hands clearly performing "
+        "the named step on a real professional electric hair clipper. Keep both hands, the "
+        "relevant screws/blade/lever, and the exact contact point visible. The clipper must "
+        "be anatomically and mechanically plausible, with realistic proportions and correctly "
+        "aligned parts. Use a clean barber workstation, neutral uncluttered background, crisp "
+        "macro photography, accurate metal and plastic materials, natural skin texture, "
+        "professional training-video lighting, and a 16:9 landscape composition. Depict one "
+        "clear teachable moment, not a collage or infographic. No text, arrows, labels, subtitles, "
+        "logos, watermarks, extra fingers, distorted hands, or impossible tool geometry. "
+        f"Lesson reference: {master_context[:300]}"
+    )
+
+
+
 def _create_clipper_anatomy_visual(output_path: str) -> str:
     """Create a lesson-specific clipper teaching board without external AI calls."""
     from PIL import Image, ImageDraw, ImageFont
@@ -664,6 +734,9 @@ def produce_instructional_videos(
     scenes = parsed_script.get("scenes") or []
     if not scenes:
         raise ValueError("No valid scenes found in script.")
+    requires_motion_demos = _script_requires_motion_demos(parsed_script)
+    # Practical lessons use Cloudflare Workers AI stills with close-up, action-specific
+    # compositions. This path never spends Afrigen video credits or calls FAL.
 
     languages = ["en", "pcm"] if language_mode == "both" else [language_mode if language_mode in ("en", "pcm") else "en"]
     master_prompt = parsed_script.get("master_prompt") or ""
@@ -732,14 +805,20 @@ def produce_instructional_videos(
                         ) from restore_err
 
             vis_prompt = sc.get("visual_direction") or sc.get("title") or master_prompt
+            if requires_motion_demos:
+                vis_prompt = _build_practical_scene_image_prompt(
+                    sc, master_context=master_prompt, course=course, lesson=lesson
+                )
             asset_path, is_video = None, False
-            if visual_mode == "ai_video":
-                # User explicitly approved exactly three FAL scene generations.
-                # Never silently replace a failed paid video with a still image.
-                logger.info("Submitting approved FAL video generation for scene %s", s_num)
+            if visual_mode == "ai_video" and not requires_motion_demos:
+                # Non-practical cinematic jobs retain their existing video path.
+                # Practical barbering lessons never invoke FAL or consume video credits.
+                logger.info("Submitting non-practical AI video generation for scene %s", s_num)
                 asset_path = _generate_16_9_scene_video(vis_prompt, master_prompt, duration="10")
                 is_video = True
             else:
+                logger.info("Generating %s visual with Cloudflare Workers AI for scene %s",
+                            "practical close-up" if requires_motion_demos else "storyboard", s_num)
                 asset_path = _generate_16_9_scene_image(vis_prompt, master_prompt)
                 is_video = False
 
@@ -753,9 +832,9 @@ def produce_instructional_videos(
                     scene_assets=saved_assets,
                 )
 
-        # Scene 1 contained unrelated industrial rotor footage. Replace it with
-        # a purpose-built clipper anatomy teaching board; no FAL call is made.
-        if 1 in visual_assets:
+        # Keep the static anatomy board only for non-practical storyboard lessons.
+        # Practical AI-video lessons must retain the generated demonstration footage.
+        if 1 in visual_assets and visual_mode != "ai_video":
             clipper_board = os.path.join(temp_dir, "clipper_anatomy_board.png")
             _create_clipper_anatomy_visual(clipper_board)
             visual_assets[1] = (clipper_board, False)

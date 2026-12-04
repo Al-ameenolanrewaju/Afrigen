@@ -12,6 +12,10 @@ from services.instructional_video import (
     master_broadcast_mp4,
     parse_production_script,
     render_broadcast_scene_segment,
+    _build_practical_scene_prompt,
+    _build_practical_scene_image_prompt,
+    _script_requires_motion_demos,
+    produce_instructional_videos,
 )
 
 EDUMINDS_SAMPLE_SCRIPT = """====================================================================
@@ -86,6 +90,40 @@ def test_parse_eduminds_vocational_script():
     assert "dey vibrates fast-fast" in s1["vo_pcm"]
     assert "0.3mm–0.5mm Parallel Setback" in s2["callout"]
     assert "LEVER RANGE: 0.5mm (#000 Closed)" in s3["callout"]
+
+
+
+def test_practical_script_requires_motion_and_builds_action_prompt():
+    parsed = parse_production_script(EDUMINDS_SAMPLE_SCRIPT)
+    assert _script_requires_motion_demos(parsed) is True
+
+    prompt = _build_practical_scene_prompt(
+        parsed["scenes"][1],
+        master_context=parsed["master_prompt"],
+        course=parsed["course"],
+        lesson=parsed["lesson"],
+    )
+    assert "Loosen both blade screws" in prompt
+    assert "real adult instructor" in prompt
+    assert "visibly perform that exact movement" in prompt
+    assert "not a slideshow" in prompt
+
+
+def test_practical_scene_image_prompt_describes_real_hands_on_closeup():
+    parsed = parse_production_script(EDUMINDS_SAMPLE_SCRIPT)
+    scene = parsed["scenes"][1]
+    prompt = _build_practical_scene_image_prompt(
+        scene,
+        master_context=parsed["master_prompt"],
+        course=parsed["course"],
+        lesson=parsed["lesson"],
+    )
+    assert "Loosen both blade screws" in prompt
+    assert "barber's real hands" in prompt
+    assert "exact contact point visible" in prompt
+    assert "16:9 landscape composition" in prompt
+    assert "no text" in prompt.lower()
+
 
 
 def test_ffmpeg_1080p_broadcast_mastering_real_binary():
