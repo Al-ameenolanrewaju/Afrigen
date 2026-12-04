@@ -734,9 +734,16 @@ def produce_instructional_videos(
     scenes = parsed_script.get("scenes") or []
     if not scenes:
         raise ValueError("No valid scenes found in script.")
-    requires_motion_demos = _script_requires_motion_demos(parsed_script)
-    # Practical lessons use Cloudflare Workers AI stills with close-up, action-specific
-    # compositions. This path never spends Afrigen video credits or calls FAL.
+    from services.visual_intelligence import build_visual_intelligence_plan
+
+    visual_plan = build_visual_intelligence_plan(parsed_script)
+    plan_by_scene = {
+        int(item.get("scene_number") or index + 1): item
+        for index, item in enumerate(visual_plan.get("scenes") or [])
+    }
+    requires_motion_demos = bool(visual_plan.get("requires_practical_visuals"))
+    # Practical actions require actual moving footage. Static AI images are not
+    # accepted as demonstrations; missing action footage is reported explicitly.
 
     languages = ["en", "pcm"] if language_mode == "both" else [language_mode if language_mode in ("en", "pcm") else "en"]
     master_prompt = parsed_script.get("master_prompt") or ""
@@ -773,9 +780,10 @@ def produce_instructional_videos(
             db.session.rollback()
 
     try:
-        _update_progress(10, "Checking saved scene assets...")
+        _update_progress(10, "Checking saved scene assets...", visual_plan=visual_plan)
 
-        # Restore completed visuals from durable storage before calling any paid provider.
+        # Restore completed visuals from durable storage before selecting or
+        # generating anything. The plan is persisted for audit/recovery.
         saved_assets = _read_job_meta().get("scene_assets") or {}
         visual_assets: Dict[int, Tuple[str, bool]] = {}
         for idx, sc in enumerate(scenes, start=1):
@@ -785,10 +793,16 @@ def produce_instructional_videos(
                 continue
 
             saved = saved_assets.get(str(s_num)) or {}
-            # Practical lessons must never reuse old AI-video/storyboard assets:
-            # each scene needs a newly generated action-specific Cloudflare still.
-            force_regenerate = requires_motion_demos or bool(_read_job_meta().get("force_regenerate_scene_assets"))
-            if not force_regenerate and saved.get("url") and saved.get("kind") in ("video", "image"):
+            scene_plan = plan_by_scene.get(s_num, {})
+            scene_requires_motion = bool(scene_plan.get("requires_motion"))
+            # A practical demonstration is valid only when its saved source is
+            # moving footage. Legacy storyboard stills are deliberately ignored.
+            usable_saved_asset = (
+                saved.get("url")
+                and saved.get("kind") in (("video",) if scene_requires_motion else ("video", "image"))
+            )
+            force_regenerate = bool(_read_job_meta().get("force_regenerate_scene_assets"))
+            if not force_regenerate and usable_saved_asset:
                 suffix = ".mp4" if saved["kind"] == "video" else ".jpg"
                 restored_path = os.path.join(temp_dir, f"restored_scene_{s_num}{suffix}")
                 try:
@@ -796,23 +810,31 @@ def produce_instructional_videos(
                     visual_assets[s_num] = (restored_path, saved["kind"] == "video")
                     continue
                 except Exception as restore_err:
-                    # This zero-generation recovery path must never silently
-                    # regenerate storyboard assets if a durable saved asset
-                    # cannot be downloaded. Fail safely and preserve the job.
                     logger.exception("Could not restore saved Script Studio scene %s", s_num)
-                    if saved.get("url"):
-                        raise RuntimeError(
-                            f"Saved storyboard scene {s_num} could not be restored; "
-                            "stopping without generating replacement visuals."
-                        ) from restore_err
+                    raise RuntimeError(
+                        f"Saved scene {s_num} could not be restored; stopping without replacement generation."
+                    ) from restore_err
+
+            # Overrides are supplied by trusted application code (not user URLs).
+            if s_num in overrides:
+                override_path, override_is_video = overrides[s_num]
+                if scene_requires_motion and not override_is_video:
+                    raise RuntimeError(
+                        f"Scene {s_num} requires moving practical footage; a still image cannot demonstrate the action."
+                    )
+                visual_assets[s_num] = (override_path, bool(override_is_video))
+                continue
+
+            if scene_requires_motion:
+                missing_actions = ", ".join(scene_plan.get("required_actions") or []) or "the required physical procedure"
+                raise RuntimeError(
+                    f"Scene {s_num} is missing real demonstration footage for: {missing_actions}. "
+                    "No still-image substitute or unapproved paid generation was used."
+                )
 
             vis_prompt = sc.get("visual_direction") or sc.get("title") or master_prompt
-            if requires_motion_demos:
-                vis_prompt = _build_practical_scene_image_prompt(
-                    sc, master_context=master_prompt, course=course, lesson=lesson
-                )
             asset_path, is_video = None, False
-            if visual_mode == "ai_video" and not requires_motion_demos:
+            if visual_mode == "ai_video":
                 # Non-practical cinematic jobs retain their existing video path.
                 # Practical barbering lessons never invoke FAL or consume video credits.
                 logger.info("Submitting non-practical AI video generation for scene %s", s_num)
@@ -836,7 +858,7 @@ def produce_instructional_videos(
 
         # Keep the static anatomy board only for non-practical storyboard lessons.
         # Practical AI-video lessons must retain the generated demonstration footage.
-        if 1 in visual_assets and visual_mode != "ai_video" and not requires_motion_demos:
+        if 1 in visual_assets and visual_mode != "ai_video" and not plan_by_scene.get(1, {}).get("requires_motion"):
             clipper_board = os.path.join(temp_dir, "clipper_anatomy_board.png")
             _create_clipper_anatomy_visual(clipper_board)
             visual_assets[1] = (clipper_board, False)
@@ -844,9 +866,10 @@ def produce_instructional_videos(
         if job_content_id:
             _update_progress(
                 30,
-                "Clipper-specific teaching visual prepared — voiceover and mastering",
+                "Scene visuals prepared — voiceover and mastering",
                 force_regenerate_scene_assets=False,
                 scene_assets=saved_assets,
+                visual_plan=visual_plan,
             )
 
         # Step 2: Render & master each requested language version
