@@ -587,12 +587,12 @@ def recover_script_studio_practical_scene(job_id, scene_number):
     if scene_number < 1:
         return jsonify({"ok": False, "error": "Scene number must be positive."}), 400
 
-    row = (
-        UserContent.query
-        .filter_by(id=job_id, source="script_studio")
-        .with_for_update()
-        .first()
-    )
+    # This is a read-only preflight. Do not hold a database row lock while
+    # polling/downloading from the provider; the recovery helper locks only
+    # when it persists the reconciled result.
+    row = UserContent.query.filter_by(
+        id=job_id, source="script_studio"
+    ).first()
     if not row:
         return jsonify({"ok": False, "error": "Script Studio job not found."}), 404
 
