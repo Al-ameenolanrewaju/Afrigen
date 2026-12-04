@@ -1052,3 +1052,149 @@ def test_physical_rotation_still_triggers_practical_motion_gate():
         "vo_en": "Demonstrate the adjustment.",
     }
     assert _script_requires_motion_demos({"scenes": [scene]}) is True
+
+
+def test_script_studio_retry_requires_fresh_approval_for_each_missing_motion_scene():
+    import json
+    from unittest.mock import patch
+
+    with app.app_context():
+        admin = User(
+            username="retry-approval-admin",
+            email="retry-approval-admin@example.test",
+            password="x",
+            plan="director",
+        )
+        db.session.add(admin)
+        db.session.commit()
+        parent = UserContent(
+            user_id=admin.id,
+            content_type="video",
+            source="script_studio",
+            status="failed",
+            body=EDUMINDS_SAMPLE_SCRIPT,
+            content_metadata=json.dumps({
+                "language_mode": "en",
+                "visual_mode": "storyboard",
+                "voice_id": "en-NG-AbeoNeural",
+                "outputs": {},
+            }),
+        )
+        db.session.add(parent)
+        db.session.commit()
+        parent_id = parent.id
+        admin_id = admin.id
+        before_count = UserContent.query.filter_by(source="script_studio").count()
+
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session["_user_id"] = str(admin_id)
+        session["_fresh"] = True
+    with patch("routes.main.is_admin_user", return_value=True):
+        response = client.post(f"/movie-studio/script-studio/admin/jobs/{parent_id}/retry")
+
+    assert response.status_code == 409
+    payload = response.get_json()
+    assert payload["requires_admin_approval"] is True
+    assert payload["missing_approval_scenes"]
+    assert "No retry job was created" in payload["error"]
+    with app.app_context():
+        assert UserContent.query.filter_by(source="script_studio").count() == before_count
+        db.session.delete(db.session.get(UserContent, parent_id))
+        db.session.delete(db.session.get(User, admin_id))
+        db.session.commit()
+
+
+def test_script_studio_retry_rebinds_only_valid_unused_approvals_to_child_job():
+    import json
+    import time
+    from unittest.mock import patch
+    from services.visual_intelligence import build_visual_intelligence_plan
+    from services.video import KLING_T2V_MODEL, estimate_fal_video_cost
+
+    with app.app_context():
+        admin = User(
+            username="retry-transfer-admin",
+            email="retry-transfer-admin@example.test",
+            password="x",
+            plan="director",
+        )
+        db.session.add(admin)
+        db.session.commit()
+        parsed = parse_production_script(EDUMINDS_SAMPLE_SCRIPT, user=admin, language_mode="en")
+        plan = build_visual_intelligence_plan(parsed)
+        motion_scenes = [
+            item for item in plan["scenes"] if item.get("requires_motion")
+        ]
+        approvals = {}
+        for scene in motion_scenes:
+            number = int(scene["scene_number"])
+            approvals[str(number)] = {
+                "status": "approved",
+                "approval_id": f"parent-approval-{number}",
+                "approved_by": admin.id,
+                "job_id": 9001,
+                "user_id": admin.id,
+                "scene_number": number,
+                "provider_model": KLING_T2V_MODEL,
+                "duration_seconds": 5,
+                "max_provider_cost_usd": 0.30,
+                "expires_at": time.time() + 1800,
+                "consumed": False,
+                "billing_status": "not_reserved",
+            }
+        parent = UserContent(
+            user_id=admin.id,
+            content_type="video",
+            source="script_studio",
+            status="failed",
+            body=EDUMINDS_SAMPLE_SCRIPT,
+            content_metadata=json.dumps({
+                "language_mode": "en",
+                "visual_mode": "storyboard",
+                "voice_id": "en-NG-AbeoNeural",
+                "outputs": {},
+                "paid_scene_approvals": approvals,
+            }),
+        )
+        db.session.add(parent)
+        db.session.commit()
+        parent_id = parent.id
+        admin_id = admin.id
+        parent_meta = json.loads(parent.content_metadata)
+        for approval in parent_meta["paid_scene_approvals"].values():
+            approval["job_id"] = parent_id
+        parent.content_metadata = json.dumps(parent_meta)
+        db.session.commit()
+
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session["_user_id"] = str(admin_id)
+        session["_fresh"] = True
+    with patch("routes.main.is_admin_user", return_value=True):
+        response = client.post(f"/movie-studio/script-studio/admin/jobs/{parent_id}/retry")
+
+    assert response.status_code == 202
+    payload = response.get_json()
+    child_id = payload["job_id"]
+    assert child_id != parent_id
+    with app.app_context():
+        child = db.session.get(UserContent, child_id)
+        child_meta = json.loads(child.content_metadata)
+        transferred = child_meta["paid_scene_approvals"]
+        assert set(transferred) == {str(item["scene_number"]) for item in motion_scenes}
+        for scene_key, approval in transferred.items():
+            assert approval["job_id"] == child_id
+            assert approval["user_id"] == admin_id
+            assert approval["consumed"] is False
+            assert approval["billing_status"] == "not_reserved"
+            assert approval["approval_id"] != f"parent-approval-{scene_key}"
+            assert "provider_request_id" not in approval
+        assert child_meta["retry_parent_id"] == parent_id
+        parent = db.session.get(UserContent, parent_id)
+        parent_meta = json.loads(parent.content_metadata)
+        assert parent_meta["retry_child_id"] == child_id
+        db.session.delete(child)
+        db.session.delete(parent)
+        db.session.delete(db.session.get(User, admin_id))
+        db.session.commit()

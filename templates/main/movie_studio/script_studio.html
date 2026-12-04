@@ -243,6 +243,23 @@
               {% else %}
                 <div class="small text-danger">{{ meta.error or meta.stage or 'Render failed.' }}</div>
                 {% if is_admin and not meta.retry_child_id and not meta.retry_in_progress %}
+                  {% for scene in (meta.visual_plan.scenes or []) %}
+                    {% set scene_key = scene.scene_number|string %}
+                    {% set scene_asset = (meta.scene_assets or {}).get(scene_key, {}) %}
+                    {% if scene.requires_motion and scene_asset.kind != 'video' %}
+                      <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                        <span class="small text-warning">Scene {{ scene.scene_number }} needs verified moving footage.</span>
+                        <button type="button"
+                                class="btn btn-sm btn-outline-info js-approve-practical-scene"
+                                data-job-id="{{ row.id }}"
+                                data-scene-number="{{ scene.scene_number }}"
+                                data-csrf="{{ csrf_token() }}">
+                          <i class="fa-solid fa-shield-check me-1"></i> Approve scene {{ scene.scene_number }} (max $0.30)
+                        </button>
+                      </div>
+                    {% endif %}
+                  {% endfor %}
+                  <div class="small mt-2" style="color:#94A3B8;">Approve each missing practical scene first. Approval authorizes one 5-second fallback request, expires after 30 minutes, and does not charge until generation is reserved.</div>
                   <button type="button"
                           class="btn btn-sm btn-outline-warning mt-2 js-retry-script-job"
                           data-job-id="{{ row.id }}"
@@ -253,7 +270,7 @@
                 {% elif is_admin and meta.retry_in_progress %}
                   <div class="small text-info mt-2">A retry is being prepared…</div>
                 {% elif is_admin and meta.retry_child_id %}
-                  <div class="small text-info mt-2">Retry job #{{ meta.retry_child_id }} has already been created.</div>
+                  <div class="small text-info mt-2">Retry job #{{ meta.retry_child_id }} already exists. Find that job card below; approve any missing practical scenes there before retrying.</div>
                 {% endif %}
               {% endif %}
             </div>
@@ -371,6 +388,47 @@ async function previewParsedScript() {
   input.addEventListener('paste', () => setTimeout(schedulePreview, 0));
   const languageSelect = document.getElementById("languageMode");
   if (languageSelect) languageSelect.addEventListener("change", schedulePreview);
+})();
+
+(function bindPracticalSceneApproval() {
+  document.addEventListener('click', async (event) => {
+    const button = event.target.closest('.js-approve-practical-scene');
+    if (!button || button.disabled) return;
+    const jobId = button.dataset.jobId;
+    const sceneNumber = Number(button.dataset.sceneNumber);
+    if (!jobId || !Number.isInteger(sceneNumber) || sceneNumber < 1) return;
+    const card = button.closest('[data-job-id]');
+    const feedback = card?.querySelector('.js-retry-feedback');
+    if (!window.confirm(
+      `Approve one practical-footage fallback for scene ${sceneNumber}? This permits a single 5-second generation request with a maximum provider spend of $0.30. Afrigen credits are reserved only when generation starts.`
+    )) return;
+
+    button.disabled = true;
+    button.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i> Recording approval…';
+    try {
+      const response = await fetch(`/movie-studio/script-studio/admin/jobs/${encodeURIComponent(jobId)}/approve-scene`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': button.dataset.csrf || ''
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          scene_number: sceneNumber,
+          max_provider_cost_usd: 0.30,
+          expires_in_minutes: 30
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.error || 'Scene approval could not be recorded.');
+      button.innerHTML = '<i class="fa-solid fa-check me-1"></i> Scene approved';
+      if (feedback) feedback.textContent = `Scene ${sceneNumber} approved. Approve any other missing practical scenes, then retry the job.`;
+    } catch (error) {
+      button.disabled = false;
+      button.innerHTML = `<i class="fa-solid fa-shield-check me-1"></i> Approve scene ${sceneNumber} (max $0.30)`;
+      if (feedback) feedback.textContent = error.message || 'Scene approval failed.';
+    }
+  });
 })();
 
 (function bindSafeScriptStudioRetry() {
