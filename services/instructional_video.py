@@ -889,10 +889,28 @@ def produce_instructional_videos(
                     continue
 
                 missing_actions = ", ".join(scene_plan.get("required_actions") or []) or "the required physical procedure"
-                raise RuntimeError(
-                    f"Scene {s_num} is missing verified moving footage for: {missing_actions}. "
-                    "No unrelated footage, still-image substitute, or unapproved paid generation was used."
+                paid_result = _generate_approved_practical_scene_asset(
+                    job_id=job_content_id,
+                    scene_number=s_num,
+                    scene_plan=scene_plan,
+                    scene=sc,
+                    master_context=master_prompt,
+                    temp_dir=temp_dir,
+                ) if job_content_id else {"ok": False, "error": "No persisted job is available for paid-scene approval."}
+                if not paid_result.get("ok"):
+                    raise RuntimeError(
+                        f"Scene {s_num} is missing verified moving footage for: {missing_actions}. "
+                        f"{paid_result.get('error') or 'No approved fallback is available.'}"
+                    )
+                generated_path = paid_result["path"]
+                visual_assets[s_num] = (generated_path, True)
+                saved_assets[str(s_num)] = paid_result["asset"]
+                _update_progress(
+                    min(30, 10 + int((idx / max(1, len(scenes))) * 20)),
+                    f"Approved practical footage secured for scene {s_num}.",
+                    scene_assets=saved_assets,
                 )
+                continue
 
             vis_prompt = sc.get("visual_direction") or sc.get("title") or master_prompt
             asset_path, is_video = None, False
@@ -1288,6 +1306,137 @@ def reserve_approved_practical_scene_generation(job_id: int, scene_number: int) 
         db.session.rollback()
         logger.exception("Could not reserve approved practical scene generation")
         return {"ok": False, "error": "Credit reservation failed safely; no provider request was submitted."}
+
+
+def _generate_approved_practical_scene_asset(
+    job_id: int,
+    scene_number: int,
+    scene_plan: Dict,
+    scene: Dict,
+    master_context: str,
+    temp_dir: str,
+) -> Dict:
+    """Generate one explicitly approved practical insert; never resubmit ambiguous requests."""
+    from services.video import generate_video, KLING_T2V_MODEL
+
+    reservation = reserve_approved_practical_scene_generation(job_id, scene_number)
+    if not reservation.get("ok"):
+        return {"ok": False, "error": reservation.get("error") or "No valid admin approval exists."}
+
+    prompt = _build_practical_scene_prompt(
+        scene,
+        master_context=master_context,
+        course="",
+        lesson="",
+    )
+    accepted = {"value": False}
+
+    def _persist_acceptance(model: str, request_id: str) -> None:
+        persist_practical_scene_provider_submission(job_id, scene_number, model, request_id)
+        accepted["value"] = True
+
+    result = generate_video(
+        prompt=(
+            f"{prompt}. {master_context[:160]}. "
+            "Realistic vocational training demonstration, 16:9, 1080p, "
+            "clear visible hand movements and tool interaction, stable camera, no text."
+        ).strip(),
+        style="realistic",
+        aspect_ratio="16:9",
+        duration="5",
+        allow_fal=True,
+        max_attempts=1,
+        on_submitted=_persist_acceptance,
+    )
+
+    if not result or not result.get("success") or not result.get("video_url"):
+        # Refund only when the provider explicitly rejected the request before acceptance.
+        if result and result.get("definitive_rejection") and not accepted["value"]:
+            refund_practical_scene_preaccept_failure(
+                job_id, scene_number, str(result.get("error") or "provider_rejected")
+            )
+            return {"ok": False, "error": "The approved fallback was rejected before generation; reserved credits were refunded."}
+
+        # Any uncertain submission is locked as unknown. It must be reconciled,
+        # never resubmitted or refunded automatically.
+        try:
+            row = (UserContent.query.filter_by(
+                id=int(job_id), source="script_studio"
+            ).with_for_update().first())
+            if row:
+                meta = json.loads(row.content_metadata or "{}")
+                approvals = meta.get("paid_scene_approvals") or {}
+                approval = approvals.get(str(int(scene_number))) or {}
+                if approval.get("billing_status") == "charged":
+                    approval["provider_status"] = "unknown"
+                    approval["provider_error"] = str((result or {}).get("error") or "ambiguous_provider_result")[:240]
+                    approval["provider_request_id"] = (result or {}).get("request_id") or approval.get("provider_request_id")
+                    approvals[str(int(scene_number))] = approval
+                    meta["paid_scene_approvals"] = approvals
+                    row.content_metadata = json.dumps(meta)
+                    row.updated_at = datetime.now(timezone.utc)
+                    db.session.commit()
+        except Exception:
+            db.session.rollback()
+            logger.exception("Could not persist ambiguous practical-scene state")
+        return {"ok": False, "error": "Generation status is uncertain. The scene is locked for recovery; no duplicate request or automatic refund was made."}
+
+    if not accepted["value"]:
+        # Success without a durable acceptance record is unsafe to attach to a job.
+        return {"ok": False, "error": "The generated clip could not be linked to its approval; manual recovery is required."}
+
+    raw_path = os.path.join(temp_dir, f"approved_practical_scene_{int(scene_number)}_raw.mp4")
+    trimmed_path = os.path.join(temp_dir, f"approved_practical_scene_{int(scene_number)}_2s.mp4")
+    response = requests.get(result["video_url"], timeout=(20, 180), stream=True)
+    response.raise_for_status()
+    total = 0
+    with open(raw_path, "wb") as target:
+        for chunk in response.iter_content(chunk_size=1024 * 1024):
+            if not chunk:
+                continue
+            total += len(chunk)
+            if total > 300 * 1024 * 1024:
+                raise RuntimeError("Generated practical clip exceeds 300 MB.")
+            target.write(chunk)
+    if total < 1024:
+        raise RuntimeError("Generated practical clip download was empty.")
+
+    trim_practical_scene_clip(raw_path, trimmed_path, duration_seconds=2.0)
+    durable_url = _persist_scene_asset(trimmed_path, scene_number, True)
+    if not durable_url:
+        raise RuntimeError("Approved practical clip could not be saved to durable storage.")
+
+    row = (UserContent.query.filter_by(
+        id=int(job_id), source="script_studio"
+    ).with_for_update().first())
+    if not row:
+        raise RuntimeError("Script Studio job disappeared before scene asset persistence.")
+    meta = json.loads(row.content_metadata or "{}")
+    approvals = meta.get("paid_scene_approvals") or {}
+    approval = approvals.get(str(int(scene_number))) or {}
+    if approval.get("provider_status") not in {"accepted", "completed"}:
+        raise RuntimeError("Provider acceptance record is not in a recoverable state.")
+    approval["provider_status"] = "completed"
+    approval["completed_at"] = time.time()
+    approvals[str(int(scene_number))] = approval
+    meta["paid_scene_approvals"] = approvals
+    row.content_metadata = json.dumps(meta)
+    row.updated_at = datetime.now(timezone.utc)
+    db.session.commit()
+
+    return {
+        "ok": True,
+        "path": trimmed_path,
+        "asset": {
+            "url": durable_url,
+            "kind": "video",
+            "source": "approved_generated_fallback",
+            "approval_id": approval.get("approval_id"),
+            "provider_request_id": approval.get("provider_request_id"),
+            "provider_model": KLING_T2V_MODEL,
+            "duration_seconds": 2,
+        },
+    }
 
 
 def _recover_original_job_69_assets() -> bool:
