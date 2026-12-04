@@ -39,7 +39,7 @@ def test_planner_identifies_practical_actions_and_mechanism_visuals():
 
 
 def test_uploaded_footage_has_highest_priority():
-    plan = build_visual_intelligence_plan(_lesson())["scenes"][1]
+    import time\n    plan = build_visual_intelligence_plan(_lesson())["scenes"][1]
     result = resolve_scene_visual(
         plan,
         uploaded_assets={2: {"url": "https://assets.example.test/clip.mp4"}},
@@ -159,7 +159,7 @@ def test_paid_fallback_requires_job_scene_model_and_cost_bound_approval():
         "provider_model": "fal-ai/kling-video/v1/standard/text-to-video",
         "duration_seconds": 5,
         "max_provider_cost_usd": 0.30,
-        "expires_at": 2000,
+        "expires_at": time.time() + 600,
     }
     kwargs = {
         "allow_paid_generation": True,
