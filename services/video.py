@@ -33,6 +33,7 @@ def generate_video(
     duration="5",
     allow_fal=False,
     max_attempts=None,
+    on_submitted=None,
 ):
     if not allow_fal:
         return {"success": False, "error": "Video generation is a Pro feature."}
@@ -52,6 +53,21 @@ def generate_video(
             if not request_id:
                 raise RuntimeError("Fal accepted the request but returned no request ID.")
             print(f"FAL video request accepted: model={model} request_id={request_id}")
+            if on_submitted and request_id:
+                # Persist the provider request ID before polling. If this callback
+                # fails, return an ambiguous accepted state; never submit again.
+                try:
+                    on_submitted(model, request_id)
+                except Exception as persist_error:
+                    logger.exception("Could not persist accepted video request ID")
+                    return {
+                        "success": False,
+                        "accepted": True,
+                        "ambiguous": True,
+                        "request_id": request_id,
+                        "model": model,
+                        "error": "Provider accepted the request but its tracking record could not be confirmed.",
+                    }
 
             deadline = time.monotonic() + 900
             poll_interval = 10
