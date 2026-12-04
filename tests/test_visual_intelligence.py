@@ -2,6 +2,7 @@
 from services.visual_intelligence import (
     build_visual_intelligence_plan,
     resolve_scene_visual,
+    pixabay_stock_video_search,
 )
 
 
@@ -55,12 +56,88 @@ def test_stock_requires_license_and_source_metadata():
         plan,
         stock_search=lambda *_: [
             {"url": "https://stock.example.test/unlicensed.mp4"},
-            {"url": "https://stock.example.test/licensed.mp4", "license": "Pexels License", "source_url": "https://www.pexels.com/video/example"},
+            {"url": "https://stock.example.test/licensed.mp4", "license": "Pixabay Content License", "source_url": "https://pixabay.com/videos/example"},
         ],
     )
     assert result["source"] == "approved_stock"
-    assert result["asset"]["license"] == "Pexels License"
+    assert result["asset"]["license"] == "Pixabay Content License"
 
+
+
+def test_pixabay_search_requires_key_and_caches_results(monkeypatch):
+    import services.visual_intelligence as vi
+
+    plan = build_visual_intelligence_plan(_lesson())["scenes"][1]
+    monkeypatch.delenv("PIXABAY_API_KEY", raising=False)
+    assert pixabay_stock_video_search("barber clipper blade", plan) == []
+
+    monkeypatch.setenv("PIXABAY_API_KEY", "test-key")
+    calls = []
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {
+                "hits": [{
+                    "id": 123,
+                    "pageURL": "https://pixabay.com/videos/barber-clipper-123/",
+                    "tags": "barber clipper blade loosen screws calibration",
+                    "duration": 12,
+                    "user": "creator",
+                    "videos": {"large": {
+                        "url": "https://cdn.pixabay.com/video/action.mp4",
+                        "width": 1920,
+                        "height": 1080,
+                    }},
+                }]
+            }
+
+    def fake_get(url, **kwargs):
+        calls.append((url, kwargs))
+        return Response()
+
+    monkeypatch.setattr(vi.requests, "get", fake_get)
+    cache = {}
+    first = pixabay_stock_video_search("barber clipper blade", plan, cache=cache, now=1000)
+    second = pixabay_stock_video_search("barber clipper blade", plan, cache=cache, now=1001)
+
+    assert len(calls) == 1
+    assert first == second
+    assert first[0]["license"] == "Pixabay Content License"
+    assert first[0]["suitable"] is True
+    assert first[0]["source_url"].startswith("https://pixabay.com/")
+
+
+def test_pixabay_stock_rejects_unmatched_action_tags(monkeypatch):
+    import services.visual_intelligence as vi
+
+    monkeypatch.setenv("PIXABAY_API_KEY", "test-key")
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {
+                "hits": [{
+                    "id": 456,
+                    "pageURL": "https://pixabay.com/videos/generic-haircut-456/",
+                    "tags": "haircut barber salon",
+                    "duration": 8,
+                    "videos": {"medium": {
+                        "url": "https://cdn.pixabay.com/video/generic.mp4",
+                        "width": 1280,
+                        "height": 720,
+                    }},
+                }]
+            }
+
+    monkeypatch.setattr(vi.requests, "get", lambda *a, **k: Response())
+    plan = build_visual_intelligence_plan(_lesson())["scenes"][1]
+    result = pixabay_stock_video_search("barber clipper blade", plan, cache={}, now=1000)
+    assert result and result[0]["suitable"] is False
 
 def test_fal_fallback_is_two_seconds_and_requires_explicit_credit_approval():
     plan = build_visual_intelligence_plan(_lesson())["scenes"][1]
