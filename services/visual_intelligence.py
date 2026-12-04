@@ -155,7 +155,7 @@ def pixabay_stock_video_search(
         page_url = hit.get("pageURL")
         if not url or not page_url or not url.startswith("https://") or not page_url.startswith("https://"):
             continue
-        action_match = bool(required_actions and any(re.search(rf"\\b{re.escape(action)}\\b", tags) for action in required_actions))
+        action_match = bool(required_actions and any(re.search(rf"\b{re.escape(action)}\b", tags) for action in required_actions))
         subject_match = any(term in tags for term in subject_terms)
         candidates.append({
             "url": url,
