@@ -430,7 +430,9 @@ def script_studio_parse():
     if not ok_script:
         return jsonify({"ok": False, "error": clean_script}), 400
     parsed = parse_production_script(clean_script)
-    return jsonify({"ok": True, "parsed": parsed})
+    from services.visual_intelligence import build_visual_intelligence_plan
+    visual_plan = build_visual_intelligence_plan(parsed)
+    return jsonify({"ok": True, "parsed": parsed, "visual_plan": visual_plan})
 
 
 @movie_studio_bp.route('/script-studio/render', methods=['POST'])
