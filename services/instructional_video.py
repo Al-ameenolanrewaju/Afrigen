@@ -1818,6 +1818,7 @@ def start_instructional_production_job(
     app_obj, user_id: int, raw_script: str,
     language_mode: str = "both", visual_mode: str = "storyboard",
     voice_id: str = "en-NG-AbeoNeural", user=None, sync: bool = False,
+    initial_metadata=None,
 ) -> Tuple[bool, Dict]:
     """Persist a Script Studio job; production runs through the recoverable DB queue."""
     parsed = parse_production_script(raw_script, user=user, language_mode=language_mode)
@@ -1826,22 +1827,29 @@ def start_instructional_production_job(
 
     lesson = parsed.get("lesson") or "Instructional Production"
     course = parsed.get("course") or "Course Lesson"
+    job_metadata = {
+        "progress": 5 if sync else 0,
+        "stage": "Starting synchronous test render..." if sync else "Queued for 1080p production...",
+        "language_mode": language_mode, "visual_mode": visual_mode,
+        "voice_id": voice_id, "scenes_count": len(parsed["scenes"]), "outputs": {},
+        "parsed_script": parsed,
+        "visual_plan": __import__("services.visual_intelligence", fromlist=["build_visual_intelligence_plan"]).build_visual_intelligence_plan(parsed),
+    }
     record = UserContent(
         user_id=user_id, content_type="video",
         title=f"{lesson} (1080p Master)"[:300],
         summary=course[:500], body=raw_script,
         status="processing" if sync else "queued",
         source="script_studio", provider_used=f"afrigen_1080p_{visual_mode}",
-        content_metadata=json.dumps({
-            "progress": 5 if sync else 0,
-            "stage": "Starting synchronous test render..." if sync else "Queued for 1080p production...",
-            "language_mode": language_mode, "visual_mode": visual_mode,
-            "voice_id": voice_id, "scenes_count": len(parsed["scenes"]), "outputs": {},
-            "parsed_script": parsed,
-            "visual_plan": __import__("services.visual_intelligence", fromlist=["build_visual_intelligence_plan"]).build_visual_intelligence_plan(parsed),
-        }),
+        content_metadata=json.dumps(job_metadata),
     )
     db.session.add(record)
+    db.session.flush()
+    if callable(initial_metadata):
+        job_metadata.update(initial_metadata(record.id) or {})
+    elif isinstance(initial_metadata, dict):
+        job_metadata.update(initial_metadata)
+    record.content_metadata = json.dumps(job_metadata)
     db.session.commit()
     record_id = record.id
 
