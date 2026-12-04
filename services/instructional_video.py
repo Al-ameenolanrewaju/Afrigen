@@ -1802,10 +1802,10 @@ def run_pending_instructional_video_jobs() -> bool:
 def start_instructional_production_job(
     app_obj, user_id: int, raw_script: str,
     language_mode: str = "both", visual_mode: str = "storyboard",
-    voice_id: str = "en-NG-AbeoNeural", sync: bool = False,
+    voice_id: str = "en-NG-AbeoNeural", user=None, sync: bool = False,
 ) -> Tuple[bool, Dict]:
     """Persist a Script Studio job; production runs through the recoverable DB queue."""
-    parsed = parse_production_script(raw_script)
+    parsed = parse_production_script(raw_script, user=user)
     if not parsed.get("scenes"):
         return False, {"error": "Afrigen could not create a lesson scene plan. Please revise your prompt and try again."}
 
