@@ -114,3 +114,37 @@ def test_scene_plan_requires_verbatim_source_basis():
             assert "complete English and Nigerian Pidgin narration" in str(exc)
         else:
             raise AssertionError("Expected a non-source citation to be rejected")
+
+
+def test_english_only_plan_does_not_require_pidgin_narration():
+    plan = _valid_plan()
+    for scene in plan["scenes"]:
+        scene["vo_pcm"] = ""
+    with patch("services.provider_manager.provider_manager.generate_text", return_value=json.dumps(plan)) as generate:
+        parsed = generate_lesson_plan("Teach clipper anatomy, motor operation and guard attachment.", language_mode="en")
+    assert len(parsed["scenes"]) == 3
+    assert all(scene["vo_en"] and not scene["vo_pcm"] for scene in parsed["scenes"])
+    assert parsed["language_mode"] == "en"
+    system_message = generate.call_args.kwargs["messages"][0]["content"]
+    assert "Leave vo_pcm empty" in system_message
+
+
+def test_pidgin_only_plan_does_not_require_english_narration():
+    plan = _valid_plan()
+    for scene in plan["scenes"]:
+        scene["vo_en"] = ""
+    with patch("services.provider_manager.provider_manager.generate_text", return_value=json.dumps(plan)) as generate:
+        parsed = generate_lesson_plan("Teach clipper anatomy, motor operation and guard attachment.", language_mode="pidgin")
+    assert len(parsed["scenes"]) == 3
+    assert all(scene["vo_pcm"] and not scene["vo_en"] for scene in parsed["scenes"])
+    assert parsed["language_mode"] == "pcm"
+    system_message = generate.call_args.kwargs["messages"][0]["content"]
+    assert "Leave vo_en empty" in system_message
+
+
+def test_source_basis_matching_ignores_whitespace_only_differences():
+    plan = _valid_plan()
+    plan["scenes"][0]["source_basis"] = "clipper   anatomy"
+    with patch("services.provider_manager.provider_manager.generate_text", return_value=json.dumps(plan)):
+        parsed = generate_lesson_plan("Teach clipper anatomy, motor operation and guard attachment.")
+    assert len(parsed["scenes"]) == 3
