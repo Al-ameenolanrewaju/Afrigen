@@ -895,15 +895,16 @@ def test_completed_recovered_scene_restores_local_path_without_provider_call():
         db.session.add(job)
         db.session.commit()
 
-        with tempfile.TemporaryDirectory() as tmp, \\
-             patch.object(
-                 instructional, "_download_scene_asset",
-                 return_value=os.path.join(tmp, "restored.mp4"),
-             ) as download, \\
-             patch.dict("sys.modules", {"fal_client": None}):
-            result = instructional._recover_approved_practical_scene_asset(
-                job.id, 1, tmp
-            )
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(
+                instructional,
+                "_download_scene_asset",
+                return_value=os.path.join(tmp, "restored.mp4"),
+            ) as download:
+                with patch.dict("sys.modules", {"fal_client": None}):
+                    result = instructional._recover_approved_practical_scene_asset(
+                        job.id, 1, tmp
+                    )
 
         assert result["ok"] is True
         assert result["already_saved"] is True
