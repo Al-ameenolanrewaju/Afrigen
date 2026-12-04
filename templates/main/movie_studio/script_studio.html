@@ -269,6 +269,7 @@ async function previewParsedScript() {
       return;
     }
 
+    const esc = value => String(value || '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
     const p = data.parsed;
     const plan = data.visual_plan || {};
     const plannedScenes = Array.isArray(plan.scenes) ? plan.scenes : [];
@@ -306,7 +307,6 @@ async function previewParsedScript() {
           </div>`;
       });
     }
-    const esc = value => String(value || '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
     p.scenes.forEach(s => {
       html += `
         <div class="ss-media-preview mb-3">
