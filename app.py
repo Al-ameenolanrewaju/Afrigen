@@ -271,6 +271,7 @@ if enable_scheduler:
         max_instances=1,
     )
 
+    scheduler.add_job(
         id="monitoring_daily_report",
         func=generate_daily_intelligence_report_job,
         trigger="cron",
