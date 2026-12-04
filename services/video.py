@@ -103,6 +103,11 @@ def generate_video(
         except Exception as e:
             error_str = str(e)
             last_error = error_str
+            # Only explicit client/auth/billing/validation rejection codes prove
+            # the provider refused the request before accepting billable work.
+            definitive_rejection = bool(re.search(
+                r"(?:HTTP\\s*)?(?:400|401|402|403|422)\\b", error_str, re.IGNORECASE
+            ))
             print(
                 f"Video attempt {attempt}/{attempts} failed: "
                 f"{redact_secrets(error_str)}; request_id={request_id if 'request_id' in locals() else 'not-issued'}"
@@ -118,6 +123,7 @@ def generate_video(
                     "success": False,
                     "error": redact_secrets(error_str),
                     "request_id": request_id if "request_id" in locals() else None,
+                    "definitive_rejection": definitive_rejection and not ("request_id" in locals() and request_id),
                 }
 
             print(f"Retrying in {RETRY_DELAY} seconds...")
