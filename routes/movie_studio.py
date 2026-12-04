@@ -538,6 +538,85 @@ def retry_script_studio_job(job_id):
     if not owner:
         return jsonify({"ok": False, "error": "The original job owner could not be found."}), 409
 
+    # A retry is a new job, so only safe, durable assets and still-unused,
+    # unexpired approvals may be carried forward. Paid approvals are rebound to
+    # the child job before it is committed to the queue; consumed/provider
+    # request state is never copied.
+    from services.instructional_video import parse_production_script, _saved_asset_satisfies_scene
+    from services.visual_intelligence import build_visual_intelligence_plan, validate_paid_scene_approval
+    from services.video import KLING_T2V_MODEL, estimate_fal_video_cost
+
+    parsed_retry = parse_production_script(row.body, user=owner, language_mode=language_mode)
+    retry_plan = build_visual_intelligence_plan(parsed_retry)
+    retry_scenes = retry_plan.get("scenes") or []
+    parent_assets = parent_meta.get("scene_assets") or {}
+    parent_approvals = parent_meta.get("paid_scene_approvals") or {}
+    retry_assets = {}
+    transferable_approvals = {}
+    missing_approval_scenes = []
+
+    for scene_plan in retry_scenes:
+        scene_number = int(scene_plan.get("scene_number") or 0)
+        scene_key = str(scene_number)
+        asset = parent_assets.get(scene_key) or {}
+        if _saved_asset_satisfies_scene(scene_plan, asset):
+            retry_assets[scene_key] = dict(asset)
+            continue
+        if not scene_plan.get("requires_motion"):
+            continue
+
+        approval = parent_approvals.get(scene_key)
+        estimated_cost = estimate_fal_video_cost(KLING_T2V_MODEL, "5")
+        if validate_paid_scene_approval(
+            approval,
+            job_id=row.id,
+            user_id=row.user_id,
+            scene_number=scene_number,
+            provider_model=KLING_T2V_MODEL,
+            duration_seconds=5,
+            estimated_cost_usd=estimated_cost,
+        ) and approval.get("billing_status") == "not_reserved":
+            transferable_approvals[scene_key] = dict(approval)
+        else:
+            missing_approval_scenes.append(scene_number)
+
+    if missing_approval_scenes:
+        scene_labels = ", ".join(str(number) for number in missing_approval_scenes)
+        return jsonify({
+            "ok": False,
+            "error": (
+                f"Approve the practical footage for scene(s) {scene_labels} before retrying. "
+                "No retry job was created and no credits were charged."
+            ),
+            "missing_approval_scenes": missing_approval_scenes,
+            "requires_admin_approval": True,
+        }), 409
+
+    def _retry_metadata_for_child(child_job_id):
+        child_approvals = {}
+        for scene_key, source_approval in transferable_approvals.items():
+            cloned = dict(source_approval)
+            cloned.update({
+                "approval_id": uuid.uuid4().hex,
+                "job_id": int(child_job_id),
+                "user_id": int(row.user_id),
+                "consumed": False,
+                "billing_status": "not_reserved",
+            })
+            for transient_key in (
+                "credit_cost", "provider_cost_estimate_usd", "provider_status",
+                "provider_request_id", "provider_error", "provider_accepted_at",
+                "reserved_at", "completed_at", "refund_status", "refunded_at",
+                "recovery_required",
+            ):
+                cloned.pop(transient_key, None)
+            child_approvals[scene_key] = cloned
+        return {
+            "scene_assets": retry_assets,
+            "paid_scene_approvals": child_approvals,
+            "retry_parent_id": int(row.id),
+        }
+
     # Persist a retry lease before creating the child record to prevent duplicate
     # clicks/admin requests from creating multiple videos.
     parent_meta["retry_in_progress"] = True
@@ -554,6 +633,7 @@ def retry_script_studio_job(job_id):
             voice_id=voice_id,
             user=owner,
             sync=False,
+            initial_metadata=_retry_metadata_for_child,
         )
         if not ok or not result.get("job_id"):
             raise ValueError(result.get("error") or "Afrigen could not create the retry job.")
