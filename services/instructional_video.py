@@ -603,12 +603,21 @@ _PRACTICAL_ACTION_PATTERN = re.compile(
 )
 
 
+_CAMERA_DIRECTION_RE = re.compile(
+    r"\\b(?:rotating|rotated|rotate|rotation)\\s+(?:camera|shot|view|angle)\\b"
+    r"|\\b(?:camera|shot|view|angle)\\s+(?:rotates|rotating|rotation)\\b"
+    r"|\\b(?:pan|panning|zoom|zooming|tracking)\\s+(?:shot|camera|view|movement)\\b",
+    re.IGNORECASE,
+)
+
+
 def _scene_requires_motion_demo(scene: Dict) -> bool:
-    """Return True when the scene teaches an observable hands-on action."""
+    """Return True only when the lesson teaches an observable hands-on action."""
     searchable = " ".join(
         str(scene.get(key) or "")
         for key in ("title", "visual_direction", "vo_en", "vo_pcm")
     )
+    searchable = _CAMERA_DIRECTION_RE.sub(" ", searchable)
     return bool(_PRACTICAL_ACTION_PATTERN.search(searchable))
 
 
