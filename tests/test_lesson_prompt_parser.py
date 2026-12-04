@@ -12,9 +12,9 @@ def _valid_plan():
         "opening_vo": "Today we will study clipper anatomy.",
         "conclusion_vo": "You can now identify the main components.",
         "scenes": [
-            {"title": "Identify clipper parts", "visual_direction": "Close-up labelled view of clipper parts", "vo_en": "Identify the housing and blade.", "callout": "Main components"},
-            {"title": "Understand the motor", "visual_direction": "Show an animated motor mechanism moving", "vo_en": "The motor drives blade movement.", "callout": "Motor action"},
-            {"title": "Attach a guard", "visual_direction": "Hands attach a guard to the clipper in one continuous shot", "vo_en": "Demonstrate attaching the guard securely.", "callout": "Guard attachment"},
+            {"title": "Identify clipper parts", "visual_direction": "Close-up labelled view of clipper parts", "vo_en": "Identify the housing and blade.", "vo_pcm": "Make you identify the body and blade.", "callout": "Main components"},
+            {"title": "Understand the motor", "visual_direction": "Show an animated motor mechanism moving", "vo_en": "The motor drives blade movement.", "vo_pcm": "Na motor dey move the blade.", "callout": "Motor action"},
+            {"title": "Attach a guard", "visual_direction": "Hands attach a guard to the clipper in one continuous shot", "vo_en": "Align the guard and press until it locks.", "vo_pcm": "Line up the guard, press am make e lock.", "callout": "Guard attachment"},
         ],
     }
 
@@ -25,6 +25,7 @@ def test_plain_lesson_prompt_is_converted_to_scene_schema():
     assert len(parsed["scenes"]) == 3
     assert parsed["scenes"][2]["scene_number"] == 3
     assert parsed["scenes"][2]["visual_direction"].startswith("Hands attach")
+    assert all(scene["vo_pcm"].strip() for scene in parsed["scenes"])
     assert parsed["source_format"] == "plain_prompt"
     assert generate.call_args.kwargs["task_type"] == "Audio Script"
     assert generate.call_args.kwargs["max_tokens"] == 900
@@ -50,3 +51,16 @@ def test_incomplete_ai_plan_is_rejected():
             assert "complete lesson scene plan" in str(exc)
         else:
             raise AssertionError("Expected incomplete plan to be rejected")
+
+
+
+def test_plain_prompt_rejects_missing_pidgin_voiceover():
+    plan = _valid_plan()
+    plan["scenes"][1]["vo_pcm"] = ""
+    with patch("services.provider_manager.provider_manager.generate_text", return_value=json.dumps(plan)):
+        try:
+            generate_lesson_plan("Teach clipper anatomy.")
+        except ValueError as exc:
+            assert "English and Nigerian Pidgin" in str(exc)
+        else:
+            raise AssertionError("Expected missing Pidgin narration to be rejected")
