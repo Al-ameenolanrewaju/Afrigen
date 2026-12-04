@@ -89,9 +89,9 @@ _GENERIC_SUBJECT_TERMS = {
 
 
 _CAMERA_DIRECTION_PATTERNS = (
-    re.compile(r"\\b(?:rotating|rotated|rotate|rotation)\\s+(?:camera|shot|view|angle)\\b", re.IGNORECASE),
-    re.compile(r"\\b(?:camera|shot|view|angle)\\s+(?:rotates|rotating|rotation)\\b", re.IGNORECASE),
-    re.compile(r"\\b(?:pan|panning|zoom|zooming|tracking)\\s+(?:shot|camera|view|movement)\\b", re.IGNORECASE),
+    re.compile(r"\b(?:rotating|rotated|rotate|rotation)\s+(?:camera|shot|view|angle)\b", re.IGNORECASE),
+    re.compile(r"\b(?:camera|shot|view|angle)\s+(?:rotates|rotating|rotation)\b", re.IGNORECASE),
+    re.compile(r"\b(?:pan|panning|zoom|zooming|tracking)\s+(?:shot|camera|view|movement)\b", re.IGNORECASE),
 )
 
 
