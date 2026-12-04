@@ -25,7 +25,13 @@ def _get_test_client():
                 credits=100
             )
             db.session.add(user)
-            db.session.commit()
+        # Each test starts from a deterministic paid-plan fixture. The shared
+        # test database persists committed changes between tests, so reset the
+        # user here rather than inheriting a previous free-plan test's state.
+        user.plan = "creator"
+        user.credits = 100
+        user.free_video_allowance = 0
+        db.session.commit()
         with client.session_transaction() as sess:
             sess["_user_id"] = str(user.id)
             sess["_fresh"] = True
