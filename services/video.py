@@ -25,6 +25,48 @@ FONT_PATH = os.path.join(
 )
 
 
+def _extract_fal_video_url(result):
+    """Extract a video URL from dict or SDK-object Fal responses."""
+    if result is None:
+        return None
+
+    def read(obj, key):
+        if isinstance(obj, dict):
+            return obj.get(key)
+        return getattr(obj, key, None)
+
+    candidates = [result]
+    if isinstance(result, dict):
+        candidates.extend(result.get(key) for key in ("video", "data", "output", "result"))
+    else:
+        candidates.extend(
+            getattr(result, key, None)
+            for key in ("video", "data", "output", "result")
+        )
+
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        url = read(candidate, "url")
+        if isinstance(url, str) and url.startswith("https://"):
+            return url
+        if isinstance(candidate, dict):
+            for nested_key in ("video", "data", "output", "result"):
+                nested = candidate.get(nested_key)
+                if nested is not None:
+                    nested_url = _extract_fal_video_url(nested)
+                    if nested_url:
+                        return nested_url
+        else:
+            for nested_key in ("video", "data", "output", "result"):
+                nested = getattr(candidate, nested_key, None)
+                if nested is not None:
+                    nested_url = _extract_fal_video_url(nested)
+                    if nested_url:
+                        return nested_url
+    return None
+
+
 def generate_video(
     prompt,
     style="cinematic",
@@ -61,12 +103,10 @@ def generate_video(
                 print(f"FAL video status: request_id={request_id} state={state}")
                 if "COMPLETED" in state:
                     result = fal_client.result(model, request_id)
-                    video_url = None
-                    if isinstance(result, dict) and isinstance(result.get("video"), dict):
-                        video_url = result["video"].get("url")
+                    video_url = _extract_fal_video_url(result)
                     if video_url:
                         print(f"Video generated successfully on attempt {attempt}; request_id={request_id}")
-                        return {"success": True, "video_url": video_url}
+                        return {"success": True, "video_url": video_url, "request_id": request_id}
                     raise RuntimeError("Fal completed the video request without returning a video URL.")
                 if "FAILED" in state:
                     raise RuntimeError(f"Fal video request failed (request_id={request_id}).")

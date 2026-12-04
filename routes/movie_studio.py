@@ -497,7 +497,59 @@ def script_studio_job_status(job_id):
         "outputs": meta.get("outputs", {}),
         "spec": meta.get("spec", ""),
         "error": meta.get("error"),
+        "recovery_required": meta.get("recovery_required", False),
+        "safe_to_retry": meta.get("safe_to_retry", False),
+        "practical_approvals": meta.get("practical_approvals", {}),
+        "provider_requests": meta.get("provider_requests", {}),
+        "retry_of_job_id": meta.get("retry_of_job_id"),
     })
+
+
+@movie_studio_bp.route('/script-studio/jobs/<int:job_id>/approve-practical', methods=['POST'])
+@login_required
+def script_studio_approve_practical(job_id):
+    from services.instructional_video import approve_practical_scenes
+
+    payload = request.get_json(silent=True) or request.form
+    raw_scenes = payload.get("scene_numbers") or payload.get("scene_numbers[]") or []
+    if isinstance(raw_scenes, str):
+        raw_scenes = [raw_scenes]
+    try:
+        scene_numbers = [int(n) for n in raw_scenes]
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Invalid scene numbers."}), 400
+    ok, info = approve_practical_scenes(job_id, current_user.id, scene_numbers)
+    return jsonify({"ok": ok, **info}), (200 if ok else 404)
+
+
+@movie_studio_bp.route('/script-studio/jobs/<int:job_id>/retry', methods=['POST'])
+@login_required
+def script_studio_retry(job_id):
+    from services.instructional_video import get_or_create_practical_retry_job
+
+    ok, info = get_or_create_practical_retry_job(
+        app_obj=current_app._get_current_object(),
+        original_job_id=job_id,
+        user_id=current_user.id,
+    )
+    if not ok:
+        return jsonify({"ok": False, **info}), 404
+    return jsonify({"ok": True, **{k: v for k, v in info.items() if k != "meta"}})
+
+
+@movie_studio_bp.route('/script-studio/jobs/<int:job_id>/recover-scene/<int:scene_number>', methods=['POST'])
+@login_required
+def script_studio_recover_scene(job_id, scene_number):
+    row = db.session.get(UserContent, job_id)
+    if not row or row.user_id != current_user.id or row.source != "script_studio":
+        return jsonify({"ok": False, "error": "Not found"}), 404
+    from services.instructional_video import recover_accepted_practical_scene
+
+    ok, info = recover_accepted_practical_scene(job_id, scene_number)
+    status = 200 if ok else 409
+    if info.get("provider_state") == "COMPLETED" and not ok:
+        status = 502
+    return jsonify({"ok": ok, **info}), status
 
 
 

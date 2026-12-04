@@ -229,7 +229,7 @@ def _generate_16_9_scene_image(prompt: str, master_context: str = "") -> str:
         image.save(path, format="JPEG", quality=94, optimize=True)
     return path
 
-def _generate_16_9_scene_video(prompt: str, master_context: str = "", duration: str = "10") -> str:
+def _generate_16_9_scene_video(prompt: str, master_context: str = "", duration: str = "10", job_content_id: Optional[int] = None, scene_number: Optional[int] = None) -> str:
     """Generate a 16:9 AI video clip via Kling / Fal video engine."""
     from services.video import generate_video
     full_prompt = (
@@ -245,6 +245,23 @@ def _generate_16_9_scene_video(prompt: str, master_context: str = "", duration: 
         max_attempts=1,
     )
     if res and res.get("success") and res.get("video_url"):
+        request_id = res.get("request_id")
+        if job_content_id and request_id:
+            try:
+                row = db.session.get(UserContent, job_content_id)
+                if row:
+                    meta = json.loads(row.content_metadata or "{}")
+                    provider_requests = meta.setdefault("provider_requests", {})
+                    provider_requests[str(scene_number)] = {
+                        "request_id": request_id,
+                        "model": "fal-ai/kling-video/v1/standard/text-to-video",
+                        "status": "accepted",
+                    }
+                    row.content_metadata = json.dumps(meta)
+                    db.session.commit()
+            except Exception:
+                db.session.rollback()
+                logger.exception("Could not persist Fal request ID for Script Studio scene")
         resp = requests.get(res["video_url"], timeout=120)
         resp.raise_for_status()
         fd, path = tempfile.mkstemp(suffix=".mp4")
@@ -737,7 +754,13 @@ def produce_instructional_videos(
                 # User explicitly approved exactly three FAL scene generations.
                 # Never silently replace a failed paid video with a still image.
                 logger.info("Submitting approved FAL video generation for scene %s", s_num)
-                asset_path = _generate_16_9_scene_video(vis_prompt, master_prompt, duration="10")
+                asset_path = _generate_16_9_scene_video(
+                    vis_prompt,
+                    master_prompt,
+                    duration="10",
+                    job_content_id=job_content_id,
+                    scene_number=s_num,
+                )
                 is_video = True
             else:
                 asset_path = _generate_16_9_scene_image(vis_prompt, master_prompt)
@@ -1181,3 +1204,201 @@ def start_instructional_production_job(
             logger.exception("Synchronous Script Studio render failed for job %s", record_id)
             return False, {"job_id": record_id, "error": str(exc)}
     return True, {"job_id": record_id, "status": "queued", "scenes": len(parsed["scenes"])}
+
+
+def approve_practical_scenes(job_id: int, user_id: int, scene_numbers: List[int]) -> Tuple[bool, Dict]:
+    """Persist practical-footage approvals for the exact original/retry job pair."""
+    row = db.session.get(UserContent, job_id)
+    if not row or row.user_id != user_id or row.source != "script_studio":
+        return False, {"error": "Script Studio job not found."}
+    try:
+        meta = json.loads(row.content_metadata or "{}")
+    except (TypeError, ValueError):
+        meta = {}
+
+    if meta.get("retry_of_job_id"):
+        retry_job_id = row.id
+        original_job_id = int(meta["retry_of_job_id"])
+    else:
+        original_job_id = row.id
+        retry_job_id = None
+
+    expires_at = (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat()
+    approvals = meta.setdefault("practical_approvals", {})
+    for scene_number in sorted(set(int(n) for n in scene_numbers)):
+        approvals[str(scene_number)] = {
+            "original_job_id": original_job_id,
+            "retry_job_id": retry_job_id,
+            "scene_number": scene_number,
+            "status": "valid",
+            "consumed": False,
+            "expires_at": expires_at,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+    meta["practical_approval_required"] = True
+    row.content_metadata = json.dumps(meta)
+    db.session.commit()
+    return True, {"original_job_id": original_job_id, "retry_job_id": retry_job_id, "approvals": approvals}
+
+
+def get_or_create_practical_retry_job(app_obj, original_job_id: int, user_id: int) -> Tuple[bool, Dict]:
+    """Resume or create exactly one retry row for an original Script Studio job."""
+    original = db.session.get(UserContent, original_job_id)
+    if not original or original.user_id != user_id or original.source != "script_studio":
+        return False, {"error": "Original Script Studio job not found."}
+
+    existing = None
+    candidates = UserContent.query.filter_by(
+        user_id=user_id, source="script_studio"
+    ).order_by(UserContent.created_at.desc()).all()
+    for candidate in candidates:
+        try:
+            candidate_meta = json.loads(candidate.content_metadata or "{}")
+        except (TypeError, ValueError):
+            candidate_meta = {}
+        if candidate_meta.get("retry_of_job_id") == original_job_id:
+            existing = candidate
+            break
+
+    if existing:
+        existing_meta = json.loads(existing.content_metadata or "{}")
+        return True, {"job_id": existing.id, "status": existing.status, "created": False, "meta": existing_meta}
+
+    try:
+        original_meta = json.loads(original.content_metadata or "{}")
+    except (TypeError, ValueError):
+        original_meta = {}
+    meta = dict(original_meta)
+    meta.update({
+        "progress": 0,
+        "stage": "Retry queued for approved practical scenes",
+        "retry_of_job_id": original_job_id,
+        "practical_approvals": original_meta.get("practical_approvals", {}),
+        "provider_requests": {},
+        "recovery_required": True,
+        "safe_to_retry": True,
+        "error": None,
+    })
+    retry = UserContent(
+        user_id=user_id,
+        content_type="video",
+        title=f"{original.title} — Retry"[:300],
+        summary=original.summary,
+        body=original.body,
+        status="queued",
+        source="script_studio",
+        provider_used=original.provider_used,
+        content_metadata=json.dumps(meta),
+    )
+    db.session.add(retry)
+    db.session.commit()
+    return True, {"job_id": retry.id, "status": retry.status, "created": True, "meta": meta}
+
+
+def recover_accepted_practical_scene(job_id: int, scene_number: int) -> Tuple[bool, Dict]:
+    """Recover an existing accepted Fal request; never submit a replacement request."""
+    row = db.session.get(UserContent, job_id)
+    if not row or row.source != "script_studio":
+        return False, {"error": "Script Studio job not found."}
+    try:
+        meta = json.loads(row.content_metadata or "{}")
+    except (TypeError, ValueError):
+        meta = {}
+    scene_key = str(scene_number)
+    approval = (meta.get("practical_approvals") or {}).get(scene_key)
+    if not approval:
+        return False, {"error": f"Scene {scene_number} has no practical-footage approval."}
+    if approval.get("consumed"):
+        return False, {"error": f"Scene {scene_number} approval was already consumed."}
+    try:
+        expires_at = datetime.fromisoformat(str(approval["expires_at"]).replace("Z", "+00:00"))
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at <= datetime.now(timezone.utc):
+            approval["status"] = "expired"
+            row.content_metadata = json.dumps(meta)
+            db.session.commit()
+            return False, {"error": f"Scene {scene_number} approval has expired."}
+    except (KeyError, TypeError, ValueError):
+        return False, {"error": f"Scene {scene_number} approval is invalid."}
+
+    saved = (meta.get("scene_assets") or {}).get(scene_key) or {}
+    if saved.get("kind") == "video" and str(saved.get("url", "")).startswith("https://"):
+        approval["consumed"] = True
+        approval["status"] = "consumed"
+        row.content_metadata = json.dumps(meta)
+        db.session.commit()
+        return True, {"scene_number": scene_number, "asset": saved, "already_recovered": True}
+
+    request = (meta.get("provider_requests") or {}).get(scene_key)
+    if not request or not request.get("request_id"):
+        return False, {"pending_request": True, "error": "No provider request ID is persisted; require explicit operator authorization before submitting."}
+
+    model = request.get("model") or "fal-ai/kling-video/v1/standard/text-to-video"
+    request_id = request["request_id"]
+    try:
+        import fal_client
+        status = fal_client.status(model, request_id, logs=False)
+    except TypeError:
+        status = fal_client.status(model, request_id)
+    state = str(getattr(status, "status", status)).upper()
+    if "FAILED" in state:
+        return False, {"error": "Provider request failed.", "provider_state": "FAILED", "request_id": request_id}
+    if "EXPIRED" in state:
+        return False, {"error": "Provider request expired.", "provider_state": "EXPIRED", "request_id": request_id}
+    if "COMPLETED" not in state:
+        return True, {"pending": True, "provider_state": "PENDING", "request_id": request_id}
+
+    try:
+        import fal_client
+        result = fal_client.result(model, request_id)
+        from services.video import _extract_fal_video_url
+        video_url = _extract_fal_video_url(result)
+        if not video_url:
+            return False, {"error": "Provider completed but returned no usable video URL.", "provider_state": "COMPLETED", "request_id": request_id}
+        response = requests.get(video_url, timeout=(20, 240), stream=True)
+        response.raise_for_status()
+        fd, local_path = tempfile.mkstemp(prefix=f"afrigen_recovery_scene_{scene_number}_", suffix=".mp4")
+        os.close(fd)
+        total = 0
+        try:
+            with open(local_path, "wb") as target:
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > 250 * 1024 * 1024:
+                        raise RuntimeError("Recovered scene exceeded 250 MB.")
+                    target.write(chunk)
+            if total < 1024:
+                raise RuntimeError("Recovered scene was empty.")
+            durable_url = _persist_scene_asset(local_path, scene_number, True)
+            if not durable_url:
+                raise RuntimeError("Could not persist recovered scene.")
+        finally:
+            try:
+                os.remove(local_path)
+            except OSError:
+                pass
+        saved_assets = meta.setdefault("scene_assets", {})
+        saved_assets[scene_key] = {
+            "url": durable_url,
+            "kind": "video",
+            "recovered_from_request_id": request_id,
+        }
+        approval["consumed"] = True
+        approval["status"] = "consumed"
+        meta["recovery_required"] = False
+        meta["safe_to_retry"] = True
+        row.content_metadata = json.dumps(meta)
+        db.session.commit()
+        return True, {
+            "scene_number": scene_number,
+            "asset": saved_assets[scene_key],
+            "provider_state": "COMPLETED",
+            "request_id": request_id,
+        }
+    except Exception as exc:
+        db.session.rollback()
+        logger.exception("Could not recover accepted practical scene %s for job %s", scene_number, job_id)
+        return False, {"error": str(exc), "provider_state": "COMPLETED", "request_id": request_id}

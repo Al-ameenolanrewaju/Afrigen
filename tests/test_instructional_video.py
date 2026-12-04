@@ -2,6 +2,9 @@
 import os
 import subprocess
 import tempfile
+import json
+from datetime import datetime, timezone, timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from PIL import Image
@@ -352,3 +355,112 @@ def test_script_studio_queue_worker_processes_queued_job_without_provider_calls(
             title="Instructional Video Mastered (1080p)",
         ).one()
         assert notification.type == "success"
+
+
+def test_extract_fal_video_url_supports_dict_object_and_nested_shapes():
+    from services.video import _extract_fal_video_url
+
+    url = "https://cdn.example.test/recovered.mp4"
+    assert _extract_fal_video_url({"video": {"url": url}}) == url
+    assert _extract_fal_video_url(SimpleNamespace(video=SimpleNamespace(url=url))) == url
+    assert _extract_fal_video_url({"data": {"output": {"video": {"url": url}}}}) == url
+    assert _extract_fal_video_url({"video": {"url": "relative.mp4"}}) is None
+
+
+def test_practical_retry_is_deduplicated_and_approval_is_persisted():
+    from services.instructional_video import (
+        approve_practical_scenes,
+        get_or_create_practical_retry_job,
+        start_instructional_production_job,
+    )
+
+    with app.app_context():
+        director = User(
+            username="retry76_director",
+            email="retry76-director@afrigen.com",
+            password="x",
+            plan="director",
+        )
+        db.session.add(director)
+        db.session.commit()
+        ok, original = start_instructional_production_job(
+            app_obj=app,
+            user_id=director.id,
+            raw_script=EDUMINDS_SAMPLE_SCRIPT,
+            visual_mode="ai_video",
+            sync=False,
+        )
+        assert ok
+
+        original_id = original["job_id"]
+        approved, approval_info = approve_practical_scenes(original_id, director.id, [3, 4, 5])
+        assert approved
+        assert set(approval_info["approvals"]) == {"3", "4", "5"}
+
+        created, retry_info = get_or_create_practical_retry_job(app, original_id, director.id)
+        assert created
+        retry_id = retry_info["job_id"]
+        assert retry_info["created"] is True
+
+        created_again, repeat_info = get_or_create_practical_retry_job(app, original_id, director.id)
+        assert created_again
+        assert repeat_info["created"] is False
+        assert repeat_info["job_id"] == retry_id
+
+        retry = db.session.get(UserContent, retry_id)
+        meta = json.loads(retry.content_metadata or "{}")
+        assert meta["retry_of_job_id"] == original_id
+        assert set(meta["practical_approvals"]) == {"3", "4", "5"}
+
+
+def test_recovery_with_pending_request_does_not_submit(monkeypatch):
+    from services import instructional_video
+
+    with app.app_context():
+        director = User(
+            username="pending_recovery_director",
+            email="pending-recovery-director@afrigen.com",
+            password="x",
+            plan="director",
+        )
+        db.session.add(director)
+        db.session.commit()
+        ok, result = instructional_video.start_instructional_production_job(
+            app_obj=app,
+            user_id=director.id,
+            raw_script=EDUMINDS_SAMPLE_SCRIPT,
+            visual_mode="ai_video",
+            sync=False,
+        )
+        assert ok
+        job_id = result["job_id"]
+        row = db.session.get(UserContent, job_id)
+        meta = json.loads(row.content_metadata or "{}")
+        meta["practical_approvals"] = {
+            "3": {
+                "scene_number": 3,
+                "status": "valid",
+                "consumed": False,
+                "expires_at": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(),
+            }
+        }
+        meta["provider_requests"] = {
+            "3": {
+                "request_id": "fal-request-76",
+                "model": "fal-ai/kling-video/v1/standard/text-to-video",
+            }
+        }
+        row.content_metadata = json.dumps(meta)
+        db.session.commit()
+
+        import fal_client
+        monkeypatch.setattr(
+            fal_client,
+            "status",
+            lambda model, request_id, logs=False: SimpleNamespace(status="IN_QUEUE"),
+        )
+
+        recovered, recovery = instructional_video.recover_accepted_practical_scene(job_id, 3)
+        assert recovered
+        assert recovery["pending"] is True
+        assert recovery["request_id"] == "fal-request-76"

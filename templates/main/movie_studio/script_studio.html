@@ -240,6 +240,24 @@
                 </div>
               {% else %}
                 <div class="small text-danger">{{ meta.error or meta.stage or 'Render failed.' }}</div>
+                {% if meta.recovery_required %}
+                  <div class="alert alert-dark border border-danger small mt-2 mb-2">
+                    <strong>Practical-footage recovery pending</strong>
+                    <div>Job #{{ row.id }}{% if meta.retry_of_job_id %} is the retry for Job #{{ meta.retry_of_job_id }}{% endif %}. Recovered scenes remain locked until an accepted provider result is verified and saved.</div>
+                  </div>
+                  <div class="d-flex flex-wrap gap-2 mb-2 js-practical-approvals" data-job-id="{{ row.id }}">
+                    {% for scene_no in range(1, (meta.scenes_count|default(0, true) + 1)) %}
+                      {% set approval = (meta.practical_approvals or {}).get(scene_no|string) %}
+                      <label class="btn btn-sm {% if approval and not approval.consumed %}btn-warning{% else %}btn-outline-warning{% endif %}">
+                        <input class="form-check-input me-1 js-practical-scene" type="checkbox" value="{{ scene_no }}" {% if approval and not approval.consumed %}checked{% endif %}>
+                        Scene {{ scene_no }}
+                      </label>
+                    {% endfor %}
+                  </div>
+                  <button type="button" class="btn btn-sm btn-warning fw-bold js-retry-practical" data-job-id="{{ row.id }}">
+                    Retry with current planner
+                  </button>
+                {% endif %}
               {% endif %}
             </div>
           {% else %}
@@ -298,6 +316,37 @@ async function previewParsedScript() {
     container.innerHTML = '<div class="alert alert-danger small mb-0">Failed to parse script.</div>';
   }
 }
+
+document.querySelectorAll('.js-retry-practical').forEach(button => {
+  button.addEventListener('click', async () => {
+    const jobId = button.dataset.jobId;
+    const container = document.querySelector(`.js-practical-approvals[data-job-id="${jobId}"]`);
+    const scenes = container
+      ? Array.from(container.querySelectorAll('.js-practical-scene:checked')).map(input => input.value)
+      : [];
+    button.disabled = true;
+    try {
+      if (scenes.length) {
+        await fetch(`/movie-studio/script-studio/jobs/${jobId}/approve-practical`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({scene_numbers: scenes})
+        }).then(response => response.json());
+      }
+      const response = await fetch(`/movie-studio/script-studio/jobs/${jobId}/retry`, {method: 'POST'});
+      const data = await response.json();
+      if (data.ok) {
+        window.location.reload();
+      } else {
+        alert(data.error || 'The retry could not be started safely.');
+        button.disabled = false;
+      }
+    } catch (_) {
+      alert('The retry request failed. No replacement video was submitted.');
+      button.disabled = false;
+    }
+  });
+});
 
 (function pollActiveJobs() {
   const active = Array.from(document.querySelectorAll('[data-job-status="active"]'));
