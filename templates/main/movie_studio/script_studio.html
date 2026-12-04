@@ -242,6 +242,19 @@
                 </div>
               {% else %}
                 <div class="small text-danger">{{ meta.error or meta.stage or 'Render failed.' }}</div>
+                {% if is_admin and not meta.retry_child_id and not meta.retry_in_progress %}
+                  <button type="button"
+                          class="btn btn-sm btn-outline-warning mt-2 js-retry-script-job"
+                          data-job-id="{{ row.id }}"
+                          data-csrf="{{ csrf_token() }}">
+                    <i class="fa-solid fa-rotate-right me-1"></i> Retry with current planner
+                  </button>
+                  <div class="small mt-2 js-retry-feedback" role="status" aria-live="polite" style="color:#CBD5E1;"></div>
+                {% elif is_admin and meta.retry_in_progress %}
+                  <div class="small text-info mt-2">A retry is being prepared…</div>
+                {% elif is_admin and meta.retry_child_id %}
+                  <div class="small text-info mt-2">Retry job #{{ meta.retry_child_id }} has already been created.</div>
+                {% endif %}
               {% endif %}
             </div>
           {% else %}
@@ -358,6 +371,43 @@ async function previewParsedScript() {
   input.addEventListener('paste', () => setTimeout(schedulePreview, 0));
   const languageSelect = document.getElementById("languageMode");
   if (languageSelect) languageSelect.addEventListener("change", schedulePreview);
+})();
+
+(function bindSafeScriptStudioRetry() {
+  document.addEventListener('click', async (event) => {
+    const button = event.target.closest('.js-retry-script-job');
+    if (!button || button.disabled) return;
+    const jobId = button.dataset.jobId;
+    if (!jobId || !window.confirm('Create a new video job from this failed job’s original lesson prompt? The failed record will remain unchanged.')) return;
+
+    const card = button.closest('[data-job-id]');
+    const feedback = card?.querySelector('.js-retry-feedback');
+    button.disabled = true;
+    button.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i> Preparing retry…';
+    if (feedback) feedback.textContent = 'Creating a separate queued job. No paid generation is pre-approved.';
+
+    try {
+      const response = await fetch(`/movie-studio/script-studio/admin/jobs/${encodeURIComponent(jobId)}/retry`, {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'X-CSRFToken': button.dataset.csrf || ''
+        },
+        credentials: 'same-origin'
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) {
+        throw new Error(data.error || 'Afrigen could not create the retry job.');
+      }
+      if (feedback) feedback.textContent = `Retry job #${data.job_id} queued. Refreshing your job list…`;
+      button.innerHTML = '<i class="fa-solid fa-check me-1"></i> Retry queued';
+      window.location.reload();
+    } catch (error) {
+      if (feedback) feedback.textContent = error.message || 'Retry failed. Please try again.';
+      button.disabled = false;
+      button.innerHTML = '<i class="fa-solid fa-rotate-right me-1"></i> Retry with current planner';
+    }
+  });
 })();
 
 (function pollActiveJobs() {
