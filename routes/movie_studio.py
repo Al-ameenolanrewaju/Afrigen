@@ -16,7 +16,7 @@ from flask_login import login_required, current_user
 from extensions import csrf, limiter
 from models import (
     db, MovieProject, MovieCharacter, MovieScene, MovieShot,
-    StoryboardFrame, MovieAudioTrack, MovieTimeline, MovieRenderJob, UserContent
+    StoryboardFrame, MovieAudioTrack, MovieTimeline, MovieRenderJob, UserContent, User
 )
 from services.entitlements import can_access_movie_studio, get_user_entitlements
 from routes.main import admin_required
@@ -494,6 +494,98 @@ def script_studio_render():
         flash(info.get("error", "Could not start script render."), "danger")
     return redirect(url_for("movie_studio.script_studio"))
 
+
+
+@movie_studio_bp.route('/script-studio/admin/jobs/<int:job_id>/retry', methods=['POST'])
+@admin_required
+def retry_script_studio_job(job_id):
+    """Rebuild a failed Script Studio job from its original prompt as a new record."""
+    from services.instructional_video import start_instructional_production_job
+
+    row = (UserContent.query.filter_by(
+        id=job_id, source="script_studio"
+    ).with_for_update().first())
+    if not row:
+        return jsonify({"ok": False, "error": "Script Studio job not found."}), 404
+    if row.status != "failed":
+        return jsonify({"ok": False, "error": "Only failed Script Studio jobs can be retried."}), 409
+    if not (row.body or "").strip():
+        return jsonify({"ok": False, "error": "The original lesson prompt is missing; this job cannot be retried safely."}), 409
+
+    try:
+        parent_meta = json.loads(row.content_metadata or "{}")
+    except (TypeError, ValueError):
+        parent_meta = {}
+    if parent_meta.get("retry_child_id"):
+        return jsonify({
+            "ok": False,
+            "error": "A retry has already been created for this job.",
+            "retry_job_id": parent_meta["retry_child_id"],
+        }), 409
+    if parent_meta.get("retry_in_progress"):
+        return jsonify({"ok": False, "error": "A retry is already being prepared for this job."}), 409
+
+    language_mode = parent_meta.get("language_mode", "both")
+    if language_mode not in {"both", "en", "pcm"}:
+        language_mode = "both"
+    visual_mode = parent_meta.get("visual_mode", "storyboard")
+    if visual_mode not in {"storyboard", "ai_video"}:
+        visual_mode = "storyboard"
+    voice_id = parent_meta.get("voice_id", "en-NG-AbeoNeural")
+    if voice_id not in {"en-NG-AbeoNeural", "en-NG-EzinneNeural"}:
+        voice_id = "en-NG-AbeoNeural"
+    owner = db.session.get(User, row.user_id)
+    if not owner:
+        return jsonify({"ok": False, "error": "The original job owner could not be found."}), 409
+
+    # Persist a retry lease before creating the child record to prevent duplicate
+    # clicks/admin requests from creating multiple videos.
+    parent_meta["retry_in_progress"] = True
+    row.content_metadata = json.dumps(parent_meta)
+    db.session.commit()
+
+    try:
+        ok, result = start_instructional_production_job(
+            app_obj=current_app._get_current_object(),
+            user_id=row.user_id,
+            raw_script=row.body,
+            language_mode=language_mode,
+            visual_mode=visual_mode,
+            voice_id=voice_id,
+            user=owner,
+            sync=False,
+        )
+        if not ok or not result.get("job_id"):
+            raise ValueError(result.get("error") or "Afrigen could not create the retry job.")
+
+        # The retry is a fresh record with a newly parsed plan. No old scene assets,
+        # paid approvals, provider request IDs, or output URLs are copied across.
+        parent = db.session.get(UserContent, job_id)
+        meta = json.loads(parent.content_metadata or "{}")
+        meta.pop("retry_in_progress", None)
+        meta["retry_child_id"] = int(result["job_id"])
+        parent.content_metadata = json.dumps(meta)
+        db.session.commit()
+        return jsonify({
+            "ok": True,
+            "original_job_id": job_id,
+            "job_id": int(result["job_id"]),
+            "status": "queued",
+            "message": "A fresh retry job was queued using the original prompt and current scene planner.",
+        }), 202
+    except Exception as exc:
+        db.session.rollback()
+        parent = db.session.get(UserContent, job_id)
+        if parent:
+            try:
+                meta = json.loads(parent.content_metadata or "{}")
+            except (TypeError, ValueError):
+                meta = {}
+            meta.pop("retry_in_progress", None)
+            parent.content_metadata = json.dumps(meta)
+            db.session.commit()
+        logger.exception("Script Studio retry failed for original job %s", job_id)
+        return jsonify({"ok": False, "error": str(exc)}), 422
 
 
 @movie_studio_bp.route('/script-studio/admin/jobs/<int:job_id>/approve-scene', methods=['POST'])
