@@ -617,7 +617,7 @@ def test_definitive_preaccept_failure_refunds_once():
 
 def test_practical_scene_clip_is_trimmed_to_two_seconds():
     import imageio_ffmpeg
-    from services.instructional_video import trim_practical_scene_clip
+    from services.instructional_video import trim_practical_scene_clip, probe_media_duration
 
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
     with tempfile.TemporaryDirectory() as tmp:
