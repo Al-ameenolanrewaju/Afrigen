@@ -133,6 +133,9 @@ def validate_paid_scene_approval(
         approved_user = int(approval.get("user_id"))
         requested_duration = int(duration_seconds)
         estimated_cost = float(estimated_cost_usd)
+        expected_job = int(job_id)
+        expected_user = int(user_id)
+        expected_scene = int(scene_number)
         current_time = float(now if now is not None else time.time())
     except (TypeError, ValueError, OverflowError):
         return False
@@ -142,9 +145,9 @@ def validate_paid_scene_approval(
         and approval.get("approval_id")
         and approval.get("approved_by")
         and approval.get("consumed") is False
-        and approved_job == int(job_id)
-        and approved_user == int(user_id)
-        and approved_scene == int(scene_number)
+        and approved_job == expected_job
+        and approved_user == expected_user
+        and approved_scene == expected_scene
         and approval.get("provider_model") == str(provider_model)
         and approved_duration == 5
         and requested_duration == 5
