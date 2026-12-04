@@ -1330,8 +1330,22 @@ def _recover_approved_practical_scene_asset(
     model = approval.get("provider_model")
     if state == "completed":
         saved = (metadata.get("scene_assets") or {}).get(str(int(scene_number))) or {}
-        if saved.get("kind") == "video" and str(saved.get("url") or "").startswith("https://"):
-            return {"ok": True, "asset": saved, "already_saved": True}
+        saved_url = str(saved.get("url") or "")
+        if saved.get("kind") == "video" and saved_url.startswith("https://"):
+            # The production worker consumes a local path, even when the clip
+            # was persisted by an earlier recovery attempt. Restore it rather
+            # than returning a URL-only result or submitting another request.
+            restored_path = os.path.join(
+                temp_dir, f"recovered_practical_scene_{int(scene_number)}_2s.mp4"
+            )
+            _download_scene_asset(saved_url, restored_path)
+            return {
+                "ok": True,
+                "path": restored_path,
+                "asset": saved,
+                "already_saved": True,
+                "recovered": True,
+            }
     if state not in {"accepted", "unknown"} or not request_id or not model:
         return {"ok": False, "pending": True, "error": "No accepted request is available to reconcile."}
 
