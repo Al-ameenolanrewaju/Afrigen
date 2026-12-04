@@ -39,7 +39,7 @@ def test_planner_identifies_practical_actions_and_mechanism_visuals():
 
 
 def test_uploaded_footage_has_highest_priority():
-    import time\n    plan = build_visual_intelligence_plan(_lesson())["scenes"][1]
+    plan = build_visual_intelligence_plan(_lesson())["scenes"][1]
     result = resolve_scene_visual(
         plan,
         uploaded_assets={2: {"url": "https://assets.example.test/clip.mp4"}},
@@ -141,6 +141,7 @@ def test_pixabay_stock_rejects_unmatched_action_tags(monkeypatch):
     assert result and result[0]["suitable"] is False
 
 def test_paid_fallback_requires_job_scene_model_and_cost_bound_approval():
+    import time
     plan = build_visual_intelligence_plan(_lesson())["scenes"][1]
     calls = []
 
