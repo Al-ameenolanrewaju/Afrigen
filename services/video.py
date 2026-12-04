@@ -81,9 +81,7 @@ def generate_video(
                 print(f"FAL video status: request_id={request_id} state={state}")
                 if "COMPLETED" in state:
                     result = fal_client.result(model, request_id)
-                    video_url = None
-                    if isinstance(result, dict) and isinstance(result.get("video"), dict):
-                        video_url = result["video"].get("url")
+                    video_url = _extract_fal_video_url(result)
                     if video_url:
                         print(f"Video generated successfully on attempt {attempt}; request_id={request_id}")
                         return {"success": True, "video_url": video_url}
