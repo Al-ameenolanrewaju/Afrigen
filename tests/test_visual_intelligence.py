@@ -3,6 +3,7 @@ from services.visual_intelligence import (
     build_visual_intelligence_plan,
     resolve_scene_visual,
     pixabay_stock_video_search,
+    validate_paid_scene_approval,
 )
 
 
@@ -139,23 +140,71 @@ def test_pixabay_stock_rejects_unmatched_action_tags(monkeypatch):
     result = pixabay_stock_video_search("barber clipper blade", plan, cache={}, now=1000)
     assert result and result[0]["suitable"] is False
 
-def test_fal_fallback_is_two_seconds_and_requires_explicit_credit_approval():
+def test_paid_fallback_requires_job_scene_model_and_cost_bound_approval():
     plan = build_visual_intelligence_plan(_lesson())["scenes"][1]
     calls = []
+
     def generate(prompt, duration):
         calls.append((prompt, duration))
-        return {"success": True, "url": "https://generated.example.test/action.mp4"}
+        return {"success": True, "video_url": "https://generated.example.test/action.mp4"}
 
-    denied = resolve_scene_visual(plan, fal_generate=generate, allow_paid_generation=True, credits_approved=False)
+    approval = {
+        "status": "approved",
+        "approval_id": "approval-123",
+        "approved_by": 7,
+        "consumed": False,
+        "job_id": 42,
+        "user_id": 9,
+        "scene_number": 2,
+        "provider_model": "fal-ai/kling-video/v1/standard/text-to-video",
+        "duration_seconds": 5,
+        "max_provider_cost_usd": 0.30,
+        "expires_at": 2000,
+    }
+    kwargs = {
+        "allow_paid_generation": True,
+        "credits_approved": True,
+        "paid_approval": approval,
+        "job_id": 42,
+        "user_id": 9,
+        "provider_model": approval["provider_model"],
+        "estimated_cost_usd": 0.225,
+        "fal_generate": generate,
+    }
+
+    denied = resolve_scene_visual(plan, **{**kwargs, "paid_approval": None})
     assert denied["status"] == "missing"
     assert calls == []
 
-    approved = resolve_scene_visual(plan, fal_generate=generate, allow_paid_generation=True, credits_approved=True)
+    approved = resolve_scene_visual(plan, **kwargs)
     assert approved["source"] == "generated_fallback"
+    assert approved["provider_duration_seconds"] == 5
     assert approved["duration_seconds"] == 2
-    assert calls[0][1] == 2
+    assert approved["trim_to_seconds"] == 2
+    assert calls[0][1] == 5
     assert "loosen" in calls[0][0].lower()
     assert "hands" in calls[0][0].lower()
+
+    assert not validate_paid_scene_approval(
+        approval, job_id=43, user_id=9, scene_number=2,
+        provider_model=approval["provider_model"], duration_seconds=5,
+        estimated_cost_usd=0.225, now=1000,
+    )
+    assert not validate_paid_scene_approval(
+        approval, job_id=42, user_id=9, scene_number=2,
+        provider_model=approval["provider_model"], duration_seconds=5,
+        estimated_cost_usd=0.31, now=1000,
+    )
+    assert not validate_paid_scene_approval(
+        {**approval, "consumed": True}, job_id=42, user_id=9, scene_number=2,
+        provider_model=approval["provider_model"], duration_seconds=5,
+        estimated_cost_usd=0.225, now=1000,
+    )
+    assert not validate_paid_scene_approval(
+        {**approval, "expires_at": 999}, job_id=42, user_id=9, scene_number=2,
+        provider_model=approval["provider_model"], duration_seconds=5,
+        estimated_cost_usd=0.225, now=1000,
+    )
 
 
 def test_missing_visual_is_reported_not_replaced_with_unrelated_filler():
