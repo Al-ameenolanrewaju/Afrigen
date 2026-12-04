@@ -1368,11 +1368,18 @@ def _generate_approved_practical_scene_asset(
                 approvals = meta.get("paid_scene_approvals") or {}
                 approval = approvals.get(str(int(scene_number))) or {}
                 if approval.get("billing_status") == "charged":
-                    approval["provider_status"] = "unknown"
+                    # Preserve a confirmed provider acceptance. Only mark unknown
+                    # when the provider accepted but our callback could not persist it.
+                    if approval.get("provider_status") not in {"accepted", "completed"}:
+                        approval["provider_status"] = "unknown"
                     approval["provider_error"] = str((result or {}).get("error") or "ambiguous_provider_result")[:240]
-                    approval["provider_request_id"] = (result or {}).get("request_id") or approval.get("provider_request_id")
+                    approval["provider_request_id"] = (
+                        (result or {}).get("request_id") or approval.get("provider_request_id")
+                    )
+                    approval["recovery_required"] = True
                     approvals[str(int(scene_number))] = approval
                     meta["paid_scene_approvals"] = approvals
+                    meta["recovery_required"] = True
                     row.content_metadata = json.dumps(meta)
                     row.updated_at = datetime.now(timezone.utc)
                     db.session.commit()
