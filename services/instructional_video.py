@@ -788,10 +788,6 @@ def produce_instructional_videos(
         visual_assets: Dict[int, Tuple[str, bool]] = {}
         for idx, sc in enumerate(scenes, start=1):
             s_num = int(sc.get("scene_number") or idx)
-            if s_num in overrides:
-                visual_assets[s_num] = overrides[s_num]
-                continue
-
             saved = saved_assets.get(str(s_num)) or {}
             scene_plan = plan_by_scene.get(s_num, {})
             scene_requires_motion = bool(scene_plan.get("requires_motion"))
@@ -1268,6 +1264,7 @@ def start_instructional_production_job(
             "stage": "Starting synchronous test render..." if sync else "Queued for 1080p production...",
             "language_mode": language_mode, "visual_mode": visual_mode,
             "voice_id": voice_id, "scenes_count": len(parsed["scenes"]), "outputs": {},
+            "visual_plan": __import__("services.visual_intelligence", fromlist=["build_visual_intelligence_plan"]).build_visual_intelligence_plan(parsed),
         }),
     )
     db.session.add(record)
