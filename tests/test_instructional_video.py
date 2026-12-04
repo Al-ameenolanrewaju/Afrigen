@@ -734,3 +734,125 @@ def test_accepted_scene_recovery_downloads_and_persists_completed_result():
         db.session.delete(job)
         db.session.delete(user)
         db.session.commit()
+
+
+
+def _make_admin_recovery_test_job(user, approval=None, scene_requires_motion=True):
+    import json
+    metadata = {
+        "visual_plan": {
+            "scenes": [{"scene_number": 1, "requires_motion": scene_requires_motion}]
+        },
+        "paid_scene_approvals": {"1": approval or {}},
+    }
+    job = UserContent(
+        user_id=user.id, content_type="video", source="script_studio",
+        status="failed", body="admin recovery route test",
+        content_metadata=json.dumps(metadata),
+    )
+    db.session.add(job)
+    db.session.commit()
+    return job
+
+
+def test_admin_recovery_endpoint_rejects_non_admin():
+    user = User(
+        username="regular-recovery-user", email="regular-recovery@example.test",
+        password="x", plan="director",
+    )
+    with app.app_context():
+        db.session.add(user)
+        db.session.commit()
+        user_id = user.id
+        job = _make_admin_recovery_test_job(user)
+        job_id = job.id
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(user_id)
+        sess["_fresh"] = True
+    response = client.post(
+        f"/movie-studio/script-studio/admin/jobs/{job_id}/scenes/1/recover",
+        json={},
+    )
+    assert response.status_code == 403
+
+
+def test_admin_recovery_endpoint_requires_charged_accepted_approval():
+    user = User(
+        username="admin-recovery-unapproved", email="oadedamola07@gmail.com",
+        password="x", plan="director",
+    )
+    with app.app_context():
+        db.session.add(user)
+        db.session.commit()
+        user_id = user.id
+        job = _make_admin_recovery_test_job(user, {
+            "billing_status": "reserved",
+            "provider_status": "accepted",
+            "provider_request_id": "request-not-charged",
+            "provider_model": "model-id",
+        })
+        job_id = job.id
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(user_id)
+        sess["_fresh"] = True
+    response = client.post(
+        f"/movie-studio/script-studio/admin/jobs/{job_id}/scenes/1/recover",
+        json={},
+    )
+    assert response.status_code == 409
+    assert "charged" in response.get_json()["error"].lower()
+
+
+def test_admin_recovery_endpoint_reconciles_existing_request_only():
+    import json
+    from unittest.mock import patch
+
+    user = User(
+        username="admin-recovery-approved", email="oadedamola07@gmail.com",
+        password="x", plan="director",
+    )
+    approval = {
+        "billing_status": "charged",
+        "provider_status": "accepted",
+        "provider_request_id": "request-existing-789",
+        "provider_model": "model-existing",
+    }
+    with app.app_context():
+        db.session.add(user)
+        db.session.commit()
+        user_id = user.id
+        job = _make_admin_recovery_test_job(user, approval)
+        job_id = job.id
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(user_id)
+        sess["_fresh"] = True
+
+    with patch(
+        "services.instructional_video._recover_approved_practical_scene_asset",
+        return_value={
+            "ok": True,
+            "recovered": True,
+            "path": "/tmp/recovered.mp4",
+            "asset": {
+                "url": "https://storage.example.test/recovered.mp4",
+                "kind": "video",
+                "source": "approved_generated_fallback",
+            },
+        },
+    ) as recover:
+        response = client.post(
+            f"/movie-studio/script-studio/admin/jobs/{job_id}/scenes/1/recover",
+            json={},
+        )
+
+    assert response.status_code == 200
+    assert response.get_json()["status"] == "recovered"
+    recover.assert_called_once()
+    args, kwargs = recover.call_args
+    assert args[:2] == (job_id, 1)
