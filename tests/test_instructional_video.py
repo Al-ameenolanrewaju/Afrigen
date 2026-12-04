@@ -1101,7 +1101,7 @@ def test_script_studio_retry_requires_fresh_approval_for_each_missing_motion_sce
     with app.app_context():
         assert UserContent.query.filter_by(source="script_studio").count() == before_count
         db.session.delete(db.session.get(UserContent, parent_id))
-        db.session.delete(db.session.get(User, admin.id))
+        db.session.delete(db.session.get(User, admin_id))
         db.session.commit()
 
 
@@ -1185,7 +1185,7 @@ def test_script_studio_retry_rebinds_only_valid_unused_approvals_to_child_job():
         assert set(transferred) == {str(item["scene_number"]) for item in motion_scenes}
         for scene_key, approval in transferred.items():
             assert approval["job_id"] == child_id
-            assert approval["user_id"] == admin.id
+            assert approval["user_id"] == admin_id
             assert approval["consumed"] is False
             assert approval["billing_status"] == "not_reserved"
             assert approval["approval_id"] != f"parent-approval-{scene_key}"
