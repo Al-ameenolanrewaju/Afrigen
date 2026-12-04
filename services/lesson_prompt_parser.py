@@ -5,11 +5,11 @@ import re
 SYSTEM_PROMPT = """You are Afrigen's instructional video lesson planner.
 Convert the user's plain-language lesson brief into a complete production plan.
 Return ONLY valid JSON with keys: course, lesson, master_prompt, sop, opening_vo,
-conclusion_vo, scenes. scenes must contain 4-10 objects with keys:
+conclusion_vo, scenes. scenes must contain 3-5 concise objects with keys:
 scene_number (integer starting at 1), timing (string), title, visual_direction,
 callout, vo_en, vo_pcm, planned_duration (number).
 Write useful, accurate English narration in vo_en. vo_pcm may be an empty string.
-Every scene needs a concrete visual_direction. Use practical demonstrations for
+Keep the entire JSON response compact and below 850 output tokens. Use 3-5 scenes, short titles, one-sentence visual directions, one-sentence narration, and brief callouts. Avoid verbose prose. Every scene needs a concrete visual_direction. Use practical demonstrations for
 physical procedures, close-up moving footage for mechanisms, and labelled diagrams
 for anatomy/components. Never invent measurements, safety specifications, or facts
 not supplied by the user; describe uncertain details generally. Keep each scene
@@ -34,7 +34,7 @@ def generate_lesson_plan(prompt, user=None):
             {"role": "user", "content": (prompt or "").strip()},
         ],
         user=user,
-        max_tokens=6000,
+        max_tokens=900,
         temperature=0.35,
     )
     data = _extract_json(response)

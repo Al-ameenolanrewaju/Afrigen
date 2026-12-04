@@ -27,6 +27,7 @@ def test_plain_lesson_prompt_is_converted_to_scene_schema():
     assert parsed["scenes"][2]["visual_direction"].startswith("Hands attach")
     assert parsed["source_format"] == "plain_prompt"
     assert generate.call_args.kwargs["task_type"] == "Audio Script"
+    assert generate.call_args.kwargs["max_tokens"] == 900
 
 
 def test_structured_script_does_not_call_ai_planner():
