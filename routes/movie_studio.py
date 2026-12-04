@@ -488,8 +488,10 @@ def approve_script_studio_paid_scene(job_id):
     """Create a short-lived, tightly scoped approval; this route never generates."""
     from services.video import KLING_T2V_MODEL, estimate_fal_video_cost
 
-    row = db.session.get(UserContent, job_id)
-    if not row or row.source != "script_studio":
+    row = (UserContent.query.filter_by(
+        id=job_id, source="script_studio"
+    ).with_for_update().first())
+    if not row:
         return jsonify({"ok": False, "error": "Script Studio job not found."}), 404
 
     payload = request.get_json(silent=True) or {}
@@ -528,7 +530,16 @@ def approve_script_studio_paid_scene(job_id):
 
     approvals = metadata.setdefault("paid_scene_approvals", {})
     existing = approvals.get(str(scene_number))
-    if isinstance(existing, dict) and existing.get("status") == "approved" and not existing.get("consumed") and float(existing.get("expires_at") or 0) > time.time():
+    try:
+        existing_is_active = (
+            isinstance(existing, dict)
+            and existing.get("status") == "approved"
+            and existing.get("consumed") is False
+            and float(existing.get("expires_at") or 0) > time.time()
+        )
+    except (TypeError, ValueError, OverflowError):
+        existing_is_active = False
+    if existing_is_active:
         return jsonify({"ok": False, "error": "An active approval already exists for this scene."}), 409
 
     approval = {
