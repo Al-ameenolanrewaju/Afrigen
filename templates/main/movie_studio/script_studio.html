@@ -89,7 +89,7 @@
       <span class="ss-badge-spec">1920×1080 · 30fps · H.264 · AAC 48kHz</span>
     </div>
     <h1 class="page-title">Course &amp; Script-to-<span>Video</span> Studio</h1>
-    <p>Turn a structured lesson script into a complete video. Afrigen generates scenes from your visual directions, adds callouts and voiceovers, then masters your final video.</p>
+    <p>Paste a lesson prompt. Afrigen turns it into a complete teaching plan, selects visuals, creates narration and masters the finished video.</p>
     <div class="mt-3"><a href="{{ url_for('movie_studio.index') }}" class="btn btn-sm btn-outline-light">← Studio dashboard</a></div>
   </section>
   <div class="ss-steps">
@@ -103,18 +103,16 @@
     <!-- Left: Paste Script & Controls -->
     <div class="col-lg-7">
       <div class="ss-card">
-        <h5 class="text-warning fw-bold mb-3"><i class="fa-solid fa-file-lines me-2"></i>1. Paste Production Script</h5>
+        <h5 class="text-warning fw-bold mb-3"><i class="fa-solid fa-file-lines me-2"></i>1. Describe Your Lesson</h5>
         <form method="POST" action="{{ url_for('movie_studio.script_studio_render') }}" id="scriptRenderForm">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
           <div class="mb-3">
             <div class="d-flex justify-content-between align-items-center mb-2">
               <label for="scriptTextarea" class="form-label text-light small fw-semibold mb-0">
-                Structured Script (Scenes, Callouts, EN &amp; PCM Voiceovers)
+                Lesson prompt
               </label>
-              <button type="button" class="btn btn-sm btn-outline-info" onclick="previewParsedScript()">
-                <i class="fa-solid fa-wand-magic-sparkles me-1"></i> Parse &amp; Preview Scenes
-              </button>
+              <span id="visualPlanStatus" class="small text-info" aria-live="polite">Afrigen automatically builds the scenes from your prompt.</span>
             </div>
             <textarea
               id="scriptTextarea"
@@ -122,33 +120,37 @@
               rows="16"
               class="form-control ss-input font-monospace"
               style="font-size: 13px;"
-              placeholder="Paste your Course/Lesson script here (with SCENE 1, Visual Direction, On-Screen Callout, [Voiceover - English (EN)], [Voiceover - Nigerian Pidgin (PCM)])..."
+              placeholder="Describe the course, lesson, learning objectives and practical skills to teach. Afrigen will create the scenes, narration and visual directions automatically..."
               required
             ></textarea>
           </div>
 
-          <div class="row g-3 mb-4">
-            <div class="col-md-4">
-              <label class="form-label text-light small fw-semibold">Language Output</label>
-              <select name="language_mode" class="form-select ss-input">
-                <option value="both" selected>Both (EN + Pidgin MP4s)</option>
-                <option value="en">English (EN) Only</option>
-                <option value="pcm">Nigerian Pidgin (PCM) Only</option>
-              </select>
-            </div>
-            <div class="col-md-4">
-              <label class="form-label text-light small fw-semibold">Visual Engine</label>
-              <select name="visual_mode" class="form-select ss-input">
-                <option value="storyboard" selected>16:9 Macro Stills + Motion (Fast)</option>
-                <option value="ai_video">16:9 AI Video Clips (Cinema)</option>
-              </select>
-            </div>
-            <div class="col-md-4">
-              <label class="form-label text-light small fw-semibold">Neural Voice</label>
-              <select name="voice_id" class="form-select ss-input">
-                <option value="en-NG-AbeoNeural" selected>Abeo (Nigerian Male)</option>
-                <option value="en-NG-EzinneNeural">Ezinne (Nigerian Female)</option>
-              </select>
+          <div class="ss-scene-pill mb-3">
+            <h6 class="text-warning fw-bold mb-3"><i class="fa-solid fa-sliders me-2"></i>Your production settings</h6>
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label for="languageMode" class="form-label text-light small fw-semibold">Narration language</label>
+                <select id="languageMode" name="language_mode" class="form-select ss-input">
+                  <option value="both" selected>English + Nigerian Pidgin</option>
+                  <option value="en">English only</option>
+                  <option value="pidgin">Nigerian Pidgin only</option>
+                </select>
+              </div>
+              <div class="col-md-6">
+                <label for="voiceId" class="form-label text-light small fw-semibold">Narrator voice</label>
+                <select id="voiceId" name="voice_id" class="form-select ss-input">
+                  <option value="en-NG-AbeoNeural" selected>Male voice</option>
+                  <option value="en-NG-EzinneNeural">Female voice</option>
+                </select>
+              </div>
+              <div class="col-12">
+                <label for="visualMode" class="form-label text-light small fw-semibold">Visual production mode</label>
+                <select id="visualMode" name="visual_mode" class="form-select ss-input">
+                  <option value="storyboard" selected>Intelligent scene planning (recommended)</option>
+                  <option value="ai_video">AI-generated video scenes</option>
+                </select>
+                <div class="form-text text-light opacity-75">Afrigen still prioritizes your footage and suitable licensed footage for practical demonstrations.</div>
+              </div>
             </div>
           </div>
 
@@ -204,10 +206,15 @@
           {% for item in jobs %}
             {% set row = item.record %}
             {% set meta = item.meta %}
-            <div class="ss-scene-pill" data-job-id="{{ row.id }}" data-job-status="{{ 'active' if row.status in ['queued', 'processing'] else row.status }}">
+            <div class="ss-scene-pill" id="job-card-{{ row.id }}" data-job-id="{{ row.id }}" data-job-status="{{ 'active' if row.status in ['queued', 'processing'] else row.status }}">
               <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
                 <div>
-                  <div class="text-white fw-bold" style="font-size: 14px;">{{ row.title }}</div>
+                  <div class="text-white fw-bold" style="font-size: 14px;">
+                    #{{ row.id }} · {{ row.title }}
+                    {% if meta.retry_parent_id %}
+                      <a href="#job-card-{{ meta.retry_parent_id }}" class="badge bg-secondary text-decoration-none ms-1">Retry of #{{ meta.retry_parent_id }}</a>
+                    {% endif %}
+                  </div>
                   <div class="small" style="color: #94A3B8;">{{ row.summary or 'Instructional Lesson' }}</div>
                 </div>
                 <span class="badge {% if row.status == 'ready' %}bg-success{% elif row.status == 'failed' %}bg-danger{% else %}bg-warning text-dark{% endif %}">
@@ -239,24 +246,115 @@
                   {% endfor %}
                 </div>
               {% else %}
-                <div class="small text-danger">{{ meta.error or meta.stage or 'Render failed.' }}</div>
-                {% if meta.recovery_required %}
-                  <div class="alert alert-dark border border-danger small mt-2 mb-2">
-                    <strong>Practical-footage recovery pending</strong>
-                    <div>Job #{{ row.id }}{% if meta.retry_of_job_id %} is the retry for Job #{{ meta.retry_of_job_id }}{% endif %}. Recovered scenes remain locked until an accepted provider result is verified and saved.</div>
-                  </div>
-                  <div class="d-flex flex-wrap gap-2 mb-2 js-practical-approvals" data-job-id="{{ row.id }}">
-                    {% for scene_no in range(1, (meta.scenes_count|default(0, true) + 1)) %}
-                      {% set approval = (meta.practical_approvals or {}).get(scene_no|string) %}
-                      <label class="btn btn-sm {% if approval and not approval.consumed %}btn-warning{% else %}btn-outline-warning{% endif %}">
-                        <input class="form-check-input me-1 js-practical-scene" type="checkbox" value="{{ scene_no }}" {% if approval and not approval.consumed %}checked{% endif %}>
-                        Scene {{ scene_no }}
-                      </label>
+                <div class="small text-danger mb-2">{{ meta.error or meta.stage or 'Render failed.' }}</div>
+                {% if meta.retry_error %}
+                  <div class="alert alert-warning small mt-2 mb-2" role="status">{{ meta.retry_error }} You can retry this action safely.</div>
+                {% endif %}
+                {% set plan_scenes = (meta.visual_plan.scenes if meta.visual_plan else []) or [] %}
+                {% set motion_ns = namespace(blocking=0, has_motion=false) %}
+                {% if plan_scenes %}
+                  <div class="d-flex flex-column gap-2 mt-2 mb-2 js-practical-scene-list">
+                    {% for scene in plan_scenes %}
+                      {% if scene.requires_motion %}
+                        {% set motion_ns.has_motion = true %}
+                        {% set scene_key = scene.scene_number|string %}
+                        {% set scene_asset = (meta.scene_assets or {}).get(scene_key, {}) %}
+                        {% set approval = (meta.paid_scene_approvals or {}).get(scene_key, {}) %}
+                        {% set provider_request = (meta.provider_requests or {}).get(scene_key, {}) %}
+                        {% set is_saved = (scene_asset.get('kind') == 'video' and scene_asset.get('url')) %}
+                        {% set has_recoverable_request = (approval.get('provider_request_id') or provider_request.get('request_id')) %}
+                        {% set is_pending_recovery = (not is_saved and has_recoverable_request and approval.get('billing_status') == 'charged' and approval.get('provider_status') in ['accepted', 'unknown'] and provider_request.get('status') != 'completed') %}
+                        {% set is_result_ready = (not is_saved and has_recoverable_request and approval.get('billing_status') == 'charged' and (approval.get('provider_status') == 'completed' or provider_request.get('status') == 'completed')) %}
+                        {% set is_provider_failed = (not is_saved and ((approval.get('billing_status') == 'charged' and approval.get('provider_status') in ['failed_after_acceptance', 'expired']) or provider_request.get('status') in ['failed', 'expired'])) %}
+                        {% set is_submission_uncertain = (not is_saved and approval.get('billing_status') == 'charged' and approval.get('provider_status') in ['not_submitted', 'submitting', 'unknown'] and not has_recoverable_request) %}
+                        {% set is_orphaned_request = (not is_saved and has_recoverable_request and approval.get('billing_status') != 'charged' and provider_request.get('status') in ['accepted', 'pending', 'unknown', 'completed', 'failed', 'expired']) %}
+                        {% set is_approved_active = (not is_saved and approval.get('status') == 'approved' and not approval.get('consumed') and approval.get('billing_status', 'not_reserved') == 'not_reserved' and (approval.get('expires_at') or 0) > (now_ts or 0)) %}
+                        {% set is_approved_expired = (not is_saved and approval.get('status') == 'approved' and not approval.get('consumed') and approval.get('billing_status', 'not_reserved') == 'not_reserved' and (approval.get('expires_at') or 0) <= (now_ts or 0)) %}
+                        {% set scene_ready = is_saved or is_approved_active %}
+                        {% if not scene_ready %}
+                          {% set motion_ns.blocking = motion_ns.blocking + 1 %}
+                        {% endif %}
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-2 rounded js-practical-scene-row"
+                             style="background:#09101C;border:1px solid #243148;"
+                             data-scene-number="{{ scene.scene_number }}"
+                             data-scene-ready="{{ 'true' if scene_ready else 'false' }}">
+                          <div class="d-flex flex-wrap align-items-center gap-2">
+                            <strong class="small text-white">Scene {{ scene.scene_number }}</strong>
+                            {% if is_saved %}
+                              <span class="badge bg-success js-scene-state-badge">Completed · Footage saved</span>
+                            {% elif is_pending_recovery %}
+                              <span class="badge bg-info text-dark js-scene-state-badge">Pending recovery</span>
+                            {% elif is_result_ready %}
+                              <span class="badge bg-primary js-scene-state-badge">Completed · footage needs saving</span>
+                            {% elif is_submission_uncertain %}
+                              <span class="badge bg-warning text-dark js-scene-state-badge">Submission status needs review</span>
+                            {% elif is_orphaned_request %}
+                              <span class="badge bg-warning text-dark js-scene-state-badge">Existing request needs review</span>
+                            {% elif is_provider_failed %}
+                              <span class="badge bg-danger js-scene-state-badge">{{ 'Expired' if approval.get('provider_status') == 'expired' else 'Generation failed' }}</span>
+                            {% elif is_approved_active %}
+                              <span class="badge bg-success js-scene-state-badge">Approved (ready for retry)</span>
+                            {% elif is_approved_expired %}
+                              <span class="badge bg-secondary js-scene-state-badge">Approval expired</span>
+                            {% else %}
+                              <span class="badge bg-warning text-dark js-scene-state-badge">Needs moving footage</span>
+                            {% endif %}
+                          </div>
+                          {% if is_admin and not meta.retry_child_id and not meta.retry_in_progress %}
+                            <div class="d-flex flex-wrap gap-2 js-scene-actions">
+                              {% if is_pending_recovery or is_result_ready %}
+                                <button type="button"
+                                        class="btn btn-sm btn-info fw-semibold js-recover-practical-scene"
+                                        data-job-id="{{ row.id }}"
+                                        data-scene-number="{{ scene.scene_number }}"
+                                        data-csrf="{{ csrf_token() }}">
+                                  <i class="fa-solid fa-cloud-arrow-down me-1"></i> {{ 'Save completed scene ' if is_result_ready else 'Recover scene ' }}{{ scene.scene_number }} footage
+                                </button>
+                              {% elif not scene_ready and not is_provider_failed and not is_submission_uncertain and not is_orphaned_request %}
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-info js-approve-practical-scene"
+                                        data-job-id="{{ row.id }}"
+                                        data-scene-number="{{ scene.scene_number }}"
+                                        data-csrf="{{ csrf_token() }}">
+                                  <i class="fa-solid fa-shield-check me-1"></i> Approve scene {{ scene.scene_number }} (max $0.30)
+                                </button>
+                              {% endif %}
+                            </div>
+                          {% elif is_admin %}
+                            <div class="alert alert-warning small mt-2 mb-2">
+                              Scene plan is unavailable. Refresh the job before retrying; no scenes can be approved safely yet.
+                            </div>
+                          {% endif %}
+                        </div>
+                      {% endif %}
                     {% endfor %}
                   </div>
-                  <button type="button" class="btn btn-sm btn-warning fw-bold js-retry-practical" data-job-id="{{ row.id }}">
-                    Retry with current planner
+                {% endif %}
+
+                {% if meta.retry_child_id %}
+                  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-2 rounded mt-2"
+                       style="background:#0B1626;border:1px solid #2A4365;">
+                    <span class="small text-info">Retry job #{{ meta.retry_child_id }} exists for this video.</span>
+                    <a href="#job-card-{{ meta.retry_child_id }}" class="btn btn-sm btn-outline-info">
+                      Open retry job #{{ meta.retry_child_id }}
+                    </a>
+                  </div>
+                {% elif is_admin and meta.retry_in_progress %}
+                  <div class="small text-info mt-2">A retry is being prepared…</div>
+                {% elif is_admin %}
+                  <div class="small mt-2" style="color:#94A3B8;">Approve each missing practical scene or recover any pending request first. Approvals authorize one 5-second fallback request, expire after 30 minutes, and never charge before reservation.</div>
+                  <button type="button"
+                          class="btn btn-sm btn-outline-warning mt-2 js-retry-script-job"
+                          data-job-id="{{ row.id }}"
+                          data-is-resume="{{ 'true' if meta.retry_parent_id else 'false' }}"
+                          data-csrf="{{ csrf_token() }}"
+                          {% if motion_ns.blocking > 0 or not plan_scenes %}disabled{% endif %}>
+                    <i class="fa-solid fa-rotate-right me-1"></i> {{ 'Resume retry job' if meta.retry_parent_id else 'Retry with current planner' }}
                   </button>
+                  <div class="small mt-2 js-retry-feedback" role="status" aria-live="polite" style="color:#CBD5E1;">
+                    {% if not plan_scenes %}A scene plan is required before retrying.
+                    {% elif motion_ns.blocking > 0 %}Complete scene recovery or approve all missing practical scenes above before retrying.{% endif %}
+                  </div>
                 {% endif %}
               {% endif %}
             </div>
@@ -281,22 +379,61 @@ async function previewParsedScript() {
     const resp = await fetch("{{ url_for('movie_studio.script_studio_parse') }}", {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ script })
+      body: JSON.stringify({ script, language_mode: document.getElementById('languageMode')?.value || 'both' })
     });
-    const data = await resp.json();
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || `Scene preview failed (${resp.status}).`);
     if (!data.ok || !data.parsed || !data.parsed.scenes.length) {
-      container.innerHTML = '<div class="alert alert-warning small mb-0">No SCENE blocks found. Format headers as <code>SCENE 1 — Title</code>.</div>';
+      const message = data.error || 'Afrigen could not prepare the scene preview. Please try again.';
+      container.innerHTML = '<div class="alert alert-warning small mb-0">' + String(message).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])) + '</div>';
       return;
     }
 
-    const p = data.parsed;
-    let html = `
-      <div class="mb-3 p-2 rounded" style="background:#0B101B;border:1px solid #222F43;">
-        <div class="small text-warning fw-bold">${p.lesson || 'Parsed Lesson'}</div>
-        <div class="small text-secondary">${p.course || ''} &bull; ${p.scenes.length} scene(s)</div>
-      </div>`;
     const esc = value => String(value || '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    const p = data.parsed;
+    const plan = data.visual_plan || {};
+    const plannedScenes = Array.isArray(plan.scenes) ? plan.scenes : [];
+    let html = `
+      <div class="mb-3 p-3 rounded" style="background:#0B101B;border:1px solid #34445E;">
+        <div class="small text-warning fw-bold">VISUAL INTELLIGENCE · ${esc(plan.lesson || p.lesson || 'Parsed Lesson')}</div>
+        <div class="small text-secondary">${esc(plan.course || p.course || '')} &bull; ${p.scenes.length} scene(s)</div>
+        <div class="small mt-2" style="color:#CBD5E1;">Afrigen automatically plans the visuals from your lesson. No extra scene instructions are required.</div>
+      </div>`;
+    if (plannedScenes.length) {
+      html += `<div class="small text-uppercase fw-bold mb-2" style="color:#F5C65D;letter-spacing:.06em;">Automatic scene plan</div>`;
+      plannedScenes.forEach((v, index) => {
+        const sourceOrder = Array.isArray(v.source_priority) ? v.source_priority.map(x => ({
+          uploaded: 'Your footage', approved_stock: 'Licensed stock footage', generated_fallback: 'Generated action clip'
+        }[x] || x)).join(' → ') : 'Real footage first';
+        const actions = Array.isArray(v.required_actions) && v.required_actions.length
+          ? v.required_actions.map(esc).join(', ')
+          : 'No explicit physical action detected';
+        const visualLabel = ({
+          practical_demonstration: 'Practical demonstration',
+          mechanism_animation: 'Mechanism animation',
+          labelled_diagram: 'Labelled visual',
+          real_world_footage: 'Real-world footage'
+        }[v.visual_type] || 'Lesson visual');
+        html += `
+          <div class="ss-scene-pill mb-2">
+            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+              <strong class="text-white small">SCENE ${esc(v.scene_number || index + 1)} · ${esc(v.title)}</strong>
+              <span class="badge ${v.requires_motion ? 'bg-warning text-dark' : 'bg-secondary'}">${visualLabel}</span>
+            </div>
+            <div class="small mb-2" style="color:#CBD5E1;">${esc(v.visual_brief || 'Visual to be selected from lesson context.')}</div>
+            <div class="small mb-1" style="color:#F5C65D;"><strong>Actions to show:</strong> ${actions}</div>
+            <div class="small" style="color:#94A3B8;"><strong>Visual source order:</strong> ${esc(sourceOrder)}</div>
+            ${v.requires_motion ? '<div class="small mt-1 text-info">Motion is required. Missing action footage will be flagged rather than replaced with unrelated filler.</div>' : ''}
+          </div>`;
+      });
+    }
+    const narrationMode = document.getElementById("languageMode")?.value || "both";
     p.scenes.forEach(s => {
+      const narrationMarkup = narrationMode === "en"
+        ? `<div class="small" style="color:#94A3B8;"><strong>English voiceover:</strong> ${s.vo_en ? esc(s.vo_en) : "Not supplied"}</div>`
+        : narrationMode === "pidgin"
+          ? `<div class="small" style="color:#94A3B8;"><strong>Pidgin voiceover:</strong> ${s.vo_pcm ? esc(s.vo_pcm) : "Not supplied"}</div>`
+          : `<div class="small mb-1" style="color:#94A3B8;"><strong>English voiceover:</strong> ${s.vo_en ? esc(s.vo_en) : "Not supplied"}</div><div class="small" style="color:#94A3B8;"><strong>Pidgin voiceover:</strong> ${s.vo_pcm ? esc(s.vo_pcm) : "Not supplied"}</div>`;
       html += `
         <div class="ss-media-preview mb-3">
           <div class="p-3">
@@ -306,47 +443,199 @@ async function previewParsedScript() {
             </div>
             <div class="small mb-2" style="color:#CBD5E1;"><strong>Visual direction</strong><br>${esc(s.visual_direction || 'No visual direction supplied.')}</div>
             <div class="small mb-2" style="color:#CBD5E1;"><strong>On-screen callout</strong><br>${esc(s.callout || 'None')}</div>
-            <div class="small mb-1" style="color:#94A3B8;"><strong>English voiceover:</strong> ${s.vo_en ? esc(s.vo_en) : 'Not supplied'}</div>
-            <div class="small" style="color:#94A3B8;"><strong>Pidgin voiceover:</strong> ${s.vo_pcm ? esc(s.vo_pcm) : 'Not supplied'}</div>
+            ${narrationMarkup}
           </div>
         </div>`;
     });
     container.innerHTML = html;
   } catch (err) {
-    container.innerHTML = '<div class="alert alert-danger small mb-0">Failed to parse script.</div>';
+    const message = err.message || 'Failed to prepare the scene preview.';
+    container.innerHTML = '<div class="alert alert-danger small mb-0">' +
+      String(message).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])) +
+      '</div>';
+    const status = document.getElementById('visualPlanStatus');
+    if (status) status.textContent = 'Preview unavailable. Check the script format.';
   }
 }
 
-document.querySelectorAll('.js-retry-practical').forEach(button => {
-  button.addEventListener('click', async () => {
+(function bindAutomaticScriptPreview() {
+  const input = document.getElementById('scriptTextarea');
+  const status = document.getElementById('visualPlanStatus');
+  if (!input) return;
+  let previewTimer = null;
+  const schedulePreview = () => {
+    if (previewTimer) clearTimeout(previewTimer);
+    if (!input.value.trim()) {
+      if (status) status.textContent = 'Scene preview appears automatically after you paste your script.';
+      return;
+    }
+    if (status) status.textContent = 'Analysing your lesson and planning scene visuals…';
+    previewTimer = setTimeout(() => previewParsedScript(), 650);
+  };
+  input.addEventListener('input', schedulePreview);
+  input.addEventListener('paste', () => setTimeout(schedulePreview, 0));
+  const languageSelect = document.getElementById("languageMode");
+  if (languageSelect) languageSelect.addEventListener("change", schedulePreview);
+})();
+
+function refreshRetryButtonState(card) {
+  if (!card) return;
+  const retryButton = card.querySelector('.js-retry-script-job');
+  if (!retryButton) return;
+  const pendingRows = card.querySelectorAll('.js-practical-scene-row[data-scene-ready="false"]');
+  retryButton.disabled = pendingRows.length > 0;
+}
+
+(function bindPracticalSceneApproval() {
+  document.addEventListener('click', async (event) => {
+    const button = event.target.closest('.js-approve-practical-scene');
+    if (!button || button.disabled) return;
     const jobId = button.dataset.jobId;
-    const container = document.querySelector(`.js-practical-approvals[data-job-id="${jobId}"]`);
-    const scenes = container
-      ? Array.from(container.querySelectorAll('.js-practical-scene:checked')).map(input => input.value)
-      : [];
+    const sceneNumber = Number(button.dataset.sceneNumber);
+    if (!jobId || !Number.isInteger(sceneNumber) || sceneNumber < 1) return;
+    const card = button.closest('[data-job-id]');
+    const sceneRow = button.closest('.js-practical-scene-row');
+    const feedback = card?.querySelector('.js-retry-feedback');
+    if (!window.confirm(
+      `Approve one practical-footage fallback for scene ${sceneNumber}? This permits a single 5-second generation request with a maximum cost of $0.30. Afrigen credits are reserved only when generation starts.`
+    )) return;
+
     button.disabled = true;
+    button.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i> Recording approval…';
     try {
-      if (scenes.length) {
-        await fetch(`/movie-studio/script-studio/jobs/${jobId}/approve-practical`, {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({scene_numbers: scenes})
-        }).then(response => response.json());
+      const response = await fetch(`/movie-studio/script-studio/admin/jobs/${encodeURIComponent(jobId)}/approve-scene`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': button.dataset.csrf || ''
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          scene_number: sceneNumber,
+          max_provider_cost_usd: 0.30,
+          expires_in_minutes: 30
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.error || `Scene approval failed (${response.status}).`);
+      if (sceneRow) {
+        sceneRow.dataset.sceneReady = 'true';
+        const badge = sceneRow.querySelector('.js-scene-state-badge');
+        if (badge) {
+          badge.className = 'badge bg-success js-scene-state-badge';
+          badge.textContent = 'Approved (ready for retry)';
+        }
       }
-      const response = await fetch(`/movie-studio/script-studio/jobs/${jobId}/retry`, {method: 'POST'});
-      const data = await response.json();
-      if (data.ok) {
-        window.location.reload();
-      } else {
-        alert(data.error || 'The retry could not be started safely.');
-        button.disabled = false;
-      }
-    } catch (_) {
-      alert('The retry request failed. No replacement video was submitted.');
+      button.innerHTML = '<i class="fa-solid fa-check me-1"></i> Scene approved';
+      refreshRetryButtonState(card);
+      if (feedback) feedback.textContent = `Scene ${sceneNumber} approved. Approve or recover any remaining practical scenes, then retry the job.`;
+    } catch (error) {
       button.disabled = false;
+      button.innerHTML = `<i class="fa-solid fa-shield-check me-1"></i> Approve scene ${sceneNumber} (max $0.30)`;
+      if (feedback) feedback.textContent = error.message || 'Scene approval failed.';
     }
   });
-});
+})();
+
+(function bindPracticalSceneRecovery() {
+  document.addEventListener('click', async (event) => {
+    const button = event.target.closest('.js-recover-practical-scene');
+    if (!button || button.disabled) return;
+    const jobId = button.dataset.jobId;
+    const sceneNumber = Number(button.dataset.sceneNumber);
+    if (!jobId || !Number.isInteger(sceneNumber) || sceneNumber < 1) return;
+    const card = button.closest('[data-job-id]');
+    const sceneRow = button.closest('.js-practical-scene-row');
+    const feedback = card?.querySelector('.js-retry-feedback');
+
+    button.disabled = true;
+    button.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i> Checking existing footage…';
+    try {
+      const response = await fetch(`/movie-studio/script-studio/admin/jobs/${encodeURIComponent(jobId)}/scenes/${encodeURIComponent(sceneNumber)}/recover`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': button.dataset.csrf || ''
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify({})
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 202 || data.status === 'pending') {
+        button.disabled = false;
+        button.innerHTML = `<i class="fa-solid fa-cloud-arrow-down me-1"></i> Recover scene ${sceneNumber} footage`;
+        if (feedback) feedback.textContent = data.message || `Scene ${sceneNumber} is still rendering. Check again shortly; no duplicate request was sent.`;
+        return;
+      }
+      if (!response.ok || !data.ok) {
+        throw new Error(data.error || `Recovery failed (${response.status}).`);
+      }
+      if (sceneRow) {
+        sceneRow.dataset.sceneReady = 'true';
+        const badge = sceneRow.querySelector('.js-scene-state-badge');
+        if (badge) {
+          badge.className = 'badge bg-success js-scene-state-badge';
+          badge.textContent = 'Completed · Footage saved';
+        }
+      }
+      button.innerHTML = '<i class="fa-solid fa-check me-1"></i> Footage recovered';
+      refreshRetryButtonState(card);
+      if (feedback) feedback.textContent = data.message || `Scene ${sceneNumber} footage recovered without a duplicate generation.`;
+    } catch (error) {
+      button.disabled = false;
+      button.innerHTML = `<i class="fa-solid fa-cloud-arrow-down me-1"></i> Recover scene ${sceneNumber} footage`;
+      if (feedback) feedback.textContent = error.message || 'Could not recover scene footage.';
+    }
+  });
+})();
+
+(function bindSafeScriptStudioRetry() {
+  document.addEventListener('click', async (event) => {
+    const button = event.target.closest('.js-retry-script-job');
+    if (!button || button.disabled) return;
+    const jobId = button.dataset.jobId;
+    const card = button.closest('[data-job-id]');
+    const feedback = card?.querySelector('.js-retry-feedback');
+    if (card && card.querySelectorAll('.js-practical-scene-row[data-scene-ready="false"]').length > 0) {
+      if (feedback) feedback.textContent = 'Approve or recover every missing practical scene above before retrying.';
+      refreshRetryButtonState(card);
+      return;
+    }
+    const isResume = button.dataset.isResume === 'true';
+    const confirmText = isResume
+      ? 'Resume this retry job using the approved and recovered scenes?'
+      : 'Create a retry job from this failed job’s lesson plan? The failed record will remain unchanged.';
+    if (!jobId || !window.confirm(confirmText)) return;
+
+    button.disabled = true;
+    button.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i> Preparing retry…';
+    if (feedback) feedback.textContent = 'Queueing production job with verified and approved scenes…';
+
+    try {
+      const response = await fetch(`/movie-studio/script-studio/admin/jobs/${encodeURIComponent(jobId)}/retry`, {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'X-CSRFToken': button.dataset.csrf || ''
+        },
+        credentials: 'same-origin'
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) {
+        throw new Error(data.error || `Afrigen could not start the retry job (${response.status}).`);
+      }
+      if (feedback) feedback.textContent = `Retry job #${data.job_id} queued. Refreshing your job list…`;
+      button.innerHTML = '<i class="fa-solid fa-check me-1"></i> Retry queued';
+      window.location.reload();
+    } catch (error) {
+      if (feedback) feedback.textContent = error.message || 'Retry failed. Please try again.';
+      button.disabled = false;
+      button.innerHTML = isResume
+        ? '<i class="fa-solid fa-rotate-right me-1"></i> Resume retry job'
+        : '<i class="fa-solid fa-rotate-right me-1"></i> Retry with current planner';
+    }
+  });
+})();
 
 (function pollActiveJobs() {
   const active = Array.from(document.querySelectorAll('[data-job-status="active"]'));
@@ -357,7 +646,8 @@ document.querySelectorAll('.js-retry-practical').forEach(button => {
       const id = el.getAttribute('data-job-id');
       try {
         const res = await fetch(`/movie-studio/script-studio/jobs/${id}`);
-        const d = await res.json();
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.error || `Job status unavailable (${res.status}).`);
         if (d.ok) {
           const bar = el.querySelector('.js-job-progress');
           const stage = el.querySelector('.js-job-stage');
@@ -370,7 +660,10 @@ document.querySelectorAll('.js-retry-practical').forEach(button => {
           if (track) track.setAttribute('aria-valuenow', String(value));
           if (d.status !== 'processing' && d.status !== 'queued') anyChanged = true;
         }
-      } catch (_) {}
+      } catch (error) {
+        const stage = el.querySelector('.js-job-stage');
+        if (stage) stage.textContent = error.message || 'Job status is temporarily unavailable.';
+      }
     }
     if (anyChanged) window.location.reload();
     else pollActiveJobs();

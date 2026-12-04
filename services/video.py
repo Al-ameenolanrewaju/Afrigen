@@ -1,4 +1,6 @@
+import re
 import os
+import logging
 import math
 import time
 import subprocess
@@ -15,56 +17,72 @@ from services.ai_products import (
 
 os.environ["FAL_KEY"] = os.environ.get("FAL_KEY", "")
 
+logger = logging.getLogger(__name__)
+
 MAX_RETRIES = 3
 RETRY_DELAY = 5  # seconds between retries
+
+def _extract_fal_video_url(result, _depth=0, _seen=None):
+    """Read a video URL from dict- or SDK-object-shaped Fal result payloads."""
+    if result is None or _depth > 6:
+        return None
+    if _seen is None:
+        _seen = set()
+    obj_id = id(result)
+    if obj_id in _seen:
+        return None
+    _seen.add(obj_id)
+
+    def _read(obj, key):
+        if isinstance(obj, dict):
+            return obj.get(key)
+        return getattr(obj, key, None)
+
+    direct_url = _read(result, "url")
+    if isinstance(direct_url, str) and direct_url.startswith("https://"):
+        return direct_url
+
+    for key in ("video", "data", "output", "result"):
+        nested = _read(result, key)
+        if nested is not None:
+            found = _extract_fal_video_url(nested, _depth=_depth + 1, _seen=_seen)
+            if found:
+                return found
+    return None
+
+
+def _parse_fal_status(status):
+    """Normalize fal_client.status() payloads (SDK Status dataclasses, dicts, strings).
+
+    Returns (normalized_state, error_detail) where normalized_state is one of:
+    'COMPLETED', 'FAILED', 'EXPIRED', or 'PENDING'.
+    """
+    if status is None:
+        return "PENDING", None
+
+    error_detail = status.get("error") if isinstance(status, dict) else getattr(status, "error", None)
+    if error_detail:
+        return "FAILED", str(error_detail)
+
+    raw_state = status.get("status") if isinstance(status, dict) else getattr(status, "status", None)
+    if raw_state is None:
+        raw_state = status if isinstance(status, str) else type(status).__name__
+    state_upper = str(raw_state).upper()
+
+    if "EXPIRED" in state_upper:
+        return "EXPIRED", None
+    if "FAILED" in state_upper or "ERROR" in state_upper or "CANCEL" in state_upper:
+        return "FAILED", None
+    if "COMPLETED" in state_upper:
+        return "COMPLETED", None
+    return "PENDING", None
+
 
 # Bold TTF bundled in the repo so drawtext always has a font, regardless of host.
 FONT_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "static", "fonts", "DejaVuSans-Bold.ttf",
 )
-
-
-def _extract_fal_video_url(result):
-    """Extract a video URL from dict or SDK-object Fal responses."""
-    if result is None:
-        return None
-
-    def read(obj, key):
-        if isinstance(obj, dict):
-            return obj.get(key)
-        return getattr(obj, key, None)
-
-    candidates = [result]
-    if isinstance(result, dict):
-        candidates.extend(result.get(key) for key in ("video", "data", "output", "result"))
-    else:
-        candidates.extend(
-            getattr(result, key, None)
-            for key in ("video", "data", "output", "result")
-        )
-
-    for candidate in candidates:
-        if candidate is None:
-            continue
-        url = read(candidate, "url")
-        if isinstance(url, str) and url.startswith("https://"):
-            return url
-        if isinstance(candidate, dict):
-            for nested_key in ("video", "data", "output", "result"):
-                nested = candidate.get(nested_key)
-                if nested is not None:
-                    nested_url = _extract_fal_video_url(nested)
-                    if nested_url:
-                        return nested_url
-        else:
-            for nested_key in ("video", "data", "output", "result"):
-                nested = getattr(candidate, nested_key, None)
-                if nested is not None:
-                    nested_url = _extract_fal_video_url(nested)
-                    if nested_url:
-                        return nested_url
-    return None
 
 
 def generate_video(
@@ -75,6 +93,7 @@ def generate_video(
     duration="5",
     allow_fal=False,
     max_attempts=None,
+    on_submitted=None,
 ):
     if not allow_fal:
         return {"success": False, "error": "Video generation is a Pro feature."}
@@ -83,6 +102,7 @@ def generate_video(
     attempts = max(1, int(max_attempts if max_attempts is not None else MAX_RETRIES))
 
     for attempt in range(1, attempts + 1):
+        request_id = None
         try:
             print(f"Video attempt {attempt}/{attempts} - model: {model}")
 
@@ -90,26 +110,44 @@ def generate_video(
             # tight internal polling loop that can hammer the queue API and hold
             # Script Studio's only scheduler slot for the entire provider render.
             handler = fal_client.submit(model, arguments=arguments)
-            request_id = getattr(handler, "request_id", None)
+            request_id = handler.get("request_id") if isinstance(handler, dict) else getattr(handler, "request_id", None)
             if not request_id:
                 raise RuntimeError("Fal accepted the request but returned no request ID.")
             print(f"FAL video request accepted: model={model} request_id={request_id}")
+            if on_submitted and request_id:
+                # Persist the provider request ID before polling. If this callback
+                # fails, return an ambiguous accepted state; never submit again.
+                try:
+                    on_submitted(model, request_id)
+                except Exception:
+                    logger.exception("Could not persist accepted video request ID")
+                    return {
+                        "success": False,
+                        "accepted": True,
+                        "ambiguous": True,
+                        "request_id": request_id,
+                        "model": model,
+                        "error": "Provider accepted the request but its tracking record could not be confirmed.",
+                    }
 
             deadline = time.monotonic() + 900
             poll_interval = 10
             while time.monotonic() < deadline:
-                status = fal_client.status(model, request_id, logs=False)
-                state = str(getattr(status, "status", status)).upper()
+                # fal_client==1.0.0 status() uses `with_logs` (default False), not `logs`.
+                # Calling with positional (model, request_id) works across SDK versions and mocks.
+                status = fal_client.status(model, request_id)
+                state, status_error = _parse_fal_status(status)
                 print(f"FAL video status: request_id={request_id} state={state}")
-                if "COMPLETED" in state:
+                if state == "COMPLETED":
                     result = fal_client.result(model, request_id)
                     video_url = _extract_fal_video_url(result)
                     if video_url:
                         print(f"Video generated successfully on attempt {attempt}; request_id={request_id}")
                         return {"success": True, "video_url": video_url, "request_id": request_id}
                     raise RuntimeError("Fal completed the video request without returning a video URL.")
-                if "FAILED" in state:
-                    raise RuntimeError(f"Fal video request failed (request_id={request_id}).")
+                if state in ("FAILED", "EXPIRED"):
+                    detail = f" ({status_error})" if status_error else ""
+                    raise RuntimeError(f"Fal video request {state.lower()} (request_id={request_id}){detail}.")
                 time.sleep(poll_interval)
 
             # A timeout is ambiguous: do not submit a duplicate billable job.
@@ -120,10 +158,20 @@ def generate_video(
             # retry an ambiguous accepted request: that could create a second
             # billable video for the same scene.
             print(f"Video request timed out without resubmission: {redact_secrets(str(e))}")
-            return {"success": False, "error": redact_secrets(str(e)), "request_id": request_id if "request_id" in locals() else None}
+            return {
+                "success": False,
+                "error": redact_secrets(str(e)),
+                "request_id": request_id,
+                "timed_out": True,
+            }
         except Exception as e:
             error_str = str(e)
             last_error = error_str
+            # Only explicit client/auth/billing/validation rejection codes prove
+            # the provider refused the request before accepting billable work.
+            definitive_rejection = bool(re.search(
+                r"(?:HTTP\s*)?(?:400|401|402|403|422)\b", error_str, re.IGNORECASE
+            ))
             print(
                 f"Video attempt {attempt}/{attempts} failed: "
                 f"{redact_secrets(error_str)}; request_id={request_id if 'request_id' in locals() else 'not-issued'}"
@@ -139,6 +187,7 @@ def generate_video(
                     "success": False,
                     "error": redact_secrets(error_str),
                     "request_id": request_id if "request_id" in locals() else None,
+                    "definitive_rejection": definitive_rejection and not ("request_id" in locals() and request_id),
                 }
 
             print(f"Retrying in {RETRY_DELAY} seconds...")

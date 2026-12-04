@@ -25,7 +25,13 @@ def _get_test_client():
                 credits=100
             )
             db.session.add(user)
-            db.session.commit()
+        # Each test starts from a deterministic paid-plan fixture. The shared
+        # test database persists committed changes between tests, so reset the
+        # user here rather than inheriting a previous free-plan test's state.
+        user.plan = "director"
+        user.credits = 100
+        user.free_video_allowance = 0
+        db.session.commit()
         with client.session_transaction() as sess:
             sess["_user_id"] = str(user.id)
             sess["_fresh"] = True
@@ -158,11 +164,17 @@ def test_free_user_photo_credits_do_not_unlock_video_button():
     res = client.get("/create")
     assert res.status_code == 200
     soup = BeautifulSoup(res.data.decode("utf-8"), "html.parser")
+    # A direct video-mode request is safely downgraded to photo mode for
+    # Free users; the shared submit button remains available for photo creation.
+    video_tab = soup.find("button", id="tab_video")
+    image_tab = soup.find("button", id="tab_image")
     button = soup.find("button", id="btnSubmitGeneration")
     warning = soup.find("div", id="videoAccessWarning")
-    assert button is not None and button.has_attr("hidden")
-    assert warning is not None
-    assert "Video generation unavailable" in warning.get_text()
+    assert video_tab is None
+    assert image_tab is not None and "active" in image_tab.get("class", [])
+    assert button is not None and not button.has_attr("hidden")
+    assert "Generate Photo" in button.get_text()
+    assert warning is not None and "display:none" in warning.get("style", "")
 
 
 def test_create_studio_fetch_uses_get_attribute_action_not_shadowed_input():

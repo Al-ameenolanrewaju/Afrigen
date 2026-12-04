@@ -601,23 +601,43 @@
 
     <!-- Mode Selector Bar (Synced with URL parameter ?mode=...) -->
     <nav class="mode-selector-nav" aria-label="Creation Mode Navigation">
+        {% if can_generate_video %}
         <button type="button" class="mode-tab-btn {{ 'active' if (initial_mode or 'video') == 'video' else '' }}" id="tab_video" onclick="switchMode('video')">
             <i class="fa-solid fa-video"></i>
             <span>AI Video</span>
         </button>
+        {% endif %}
         <button type="button" class="mode-tab-btn {{ 'active' if (initial_mode or 'video') == 'image' else '' }}" id="tab_image" onclick="switchMode('image')">
             <i class="fa-solid fa-image"></i>
             <span>AI Photo</span>
         </button>
+        {% if can_generate_image_to_video %}
         <button type="button" class="mode-tab-btn {{ 'active' if (initial_mode or 'video') == 'animate' else '' }}" id="tab_animate" onclick="switchMode('animate')">
             <i class="fa-solid fa-wand-magic-sparkles"></i>
             <span>Image to Video</span>
         </button>
+        {% endif %}
         <button type="button" class="mode-tab-btn {{ 'active' if (initial_mode or 'video') == 'voice' else '' }}" id="tab_voice" onclick="switchMode('voice')">
             <i class="fa-solid fa-microphone-lines"></i>
             <span>AI Voiceover</span>
         </button>
     </nav>
+
+    {% if current_user.plan in ['free', 'spark'] %}
+    <section class="studio-card mb-4" aria-label="Explore premium video creation">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <div class="flex-grow-1">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <span class="badge bg-warning text-dark">EXPLORE MORE</span>
+                    <span class="small text-warning fw-bold">AFRIGEN VIDEO CREATION</span>
+                </div>
+                <h2 class="h5 text-white mb-2">Go beyond still images</h2>
+                <p class="small text-secondary mb-0">Create cinematic videos from text prompts, or turn your own photos into moving scenes with Image-to-Video. Video creation is available across paid plans; Image-to-Video is included with Studio and Director.</p>
+            </div>
+            <a href="{{ url_for('main.upgrade') }}" class="btn btn-warning fw-semibold"><i class="fa-solid fa-lock me-1"></i> Explore video plans</a>
+        </div>
+    </section>
+    {% endif %}
 
     <!-- Main Workspace Grid -->
     <div class="studio-workspace-grid">
@@ -730,6 +750,17 @@
                 <div class="studio-card-header">
                     <h2 class="studio-card-title"><i class="fa-solid fa-sliders text-warning"></i> Photo Settings</h2>
                 </div>
+
+                {% if current_user.plan in ['free', 'spark'] %}
+                <div class="rounded-3 p-3 mb-4" style="background: linear-gradient(135deg, rgba(214,173,101,.13), rgba(15,23,42,.82)); border: 1px solid rgba(214,173,101,.42);">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                        <div class="fw-bold text-white"><i class="fa-solid fa-wand-magic-sparkles text-warning me-2"></i>Afrigen Premium Image Studio</div>
+                        <span class="badge bg-warning text-dark">PAID PLANS</span>
+                    </div>
+                    <p class="small text-secondary mb-3">Unlock Afrigen's premium image-generation engine for enhanced creative production. Your current Spark plan uses the standard image engine and includes 2 free images every day.</p>
+                    <a href="{{ url_for('main.upgrade') }}" class="btn btn-sm btn-warning fw-semibold"><i class="fa-solid fa-lock me-1"></i> Explore paid plans</a>
+                </div>
+                {% endif %}
 
                 <div class="settings-section-title">Photography Style</div>
                 <div class="style-chips-grid">
