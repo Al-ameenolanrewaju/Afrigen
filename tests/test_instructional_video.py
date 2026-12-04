@@ -856,3 +856,62 @@ def test_admin_recovery_endpoint_reconciles_existing_request_only():
     recover.assert_called_once()
     args, kwargs = recover.call_args
     assert args[:2] == (job_id, 1)
+
+
+
+def test_completed_recovered_scene_restores_local_path_without_provider_call():
+    import json
+    from unittest.mock import patch
+    from services.video import KLING_T2V_MODEL
+    import services.instructional_video as instructional
+
+    with app.app_context():
+        user = User(
+            username="recovery-already-saved",
+            email="recovery-already-saved@example.test",
+            password="x", plan="director", credits=1000,
+        )
+        db.session.add(user)
+        db.session.commit()
+        saved_asset = {
+            "url": "https://storage.example.test/already-recovered.mp4",
+            "kind": "video",
+            "source": "approved_generated_fallback",
+        }
+        approval = {
+            "billing_status": "charged",
+            "provider_status": "completed",
+            "provider_request_id": "request-already-completed",
+            "provider_model": KLING_T2V_MODEL,
+        }
+        job = UserContent(
+            user_id=user.id, content_type="video", source="script_studio",
+            status="failed", body="already recovered",
+            content_metadata=json.dumps({
+                "paid_scene_approvals": {"1": approval},
+                "scene_assets": {"1": saved_asset},
+            }),
+        )
+        db.session.add(job)
+        db.session.commit()
+
+        with tempfile.TemporaryDirectory() as tmp, \\
+             patch.object(
+                 instructional, "_download_scene_asset",
+                 return_value=os.path.join(tmp, "restored.mp4"),
+             ) as download, \\
+             patch.dict("sys.modules", {"fal_client": None}):
+            result = instructional._recover_approved_practical_scene_asset(
+                job.id, 1, tmp
+            )
+
+        assert result["ok"] is True
+        assert result["already_saved"] is True
+        assert result["path"] == os.path.join(tmp, "recovered_practical_scene_1_2s.mp4")
+        assert result["asset"] == saved_asset
+        download.assert_called_once_with(
+            saved_asset["url"], result["path"]
+        )
+        db.session.delete(job)
+        db.session.delete(user)
+        db.session.commit()
