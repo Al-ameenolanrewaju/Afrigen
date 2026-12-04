@@ -7,6 +7,9 @@ selection policy without network access or paid generation.
 from __future__ import annotations
 
 import re
+import os
+import time
+import requests
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 
@@ -100,6 +103,74 @@ def build_action_clip_prompt(scene_plan: Dict[str, Any]) -> str:
         "Use mechanically plausible equipment, stable framing, natural motion, and a clean training workspace. "
         "One continuous practical action only; no talking head, slideshow, text, labels, logos, or watermark."
     )
+
+
+def pixabay_stock_video_search(
+    query: str,
+    scene_plan: Dict[str, Any],
+    *,
+    cache: Optional[Dict[str, Any]] = None,
+    now: Optional[float] = None,
+) -> List[Dict[str, Any]]:
+    """Search Pixabay videos with a 24-hour job-metadata cache.
+
+    Results are only marked suitable when tags support both the required
+    physical action and the lesson subject. A missing API key is a safe no-op.
+    """
+    api_key = (os.environ.get("PIXABAY_API_KEY") or "").strip()
+    if not api_key:
+        return []
+    clean_query = re.sub(r"[^a-zA-Z0-9 ]+", " ", str(query or "")).strip()[:100]
+    if not clean_query:
+        return []
+    cache = cache if isinstance(cache, dict) else {}
+    timestamp = float(now if now is not None else time.time())
+    cached = cache.get(clean_query)
+    if isinstance(cached, dict) and timestamp - float(cached.get("cached_at") or 0) < 86400:
+        return list(cached.get("candidates") or [])
+
+    try:
+        response = requests.get(
+            "https://pixabay.com/api/videos/",
+            params={"key": api_key, "q": clean_query, "safesearch": "true", "per_page": 12},
+            timeout=(10, 25),
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except Exception:
+        return []
+
+    required_actions = [str(x).lower() for x in (scene_plan.get("required_actions") or [])]
+    scene_text = " ".join(str(scene_plan.get(k) or "") for k in ("title", "visual_brief")).lower()
+    subject_terms = {
+        term for term in re.findall(r"[a-z]{4,}", scene_text)
+        if term not in {"showing", "scene", "closeup", "close", "shot", "video", "visual", "lesson", "practical"}
+    }
+    candidates = []
+    for hit in payload.get("hits") or []:
+        tags = str(hit.get("tags") or "").lower()
+        video_variants = hit.get("videos") or {}
+        variant = video_variants.get("large") or video_variants.get("medium") or video_variants.get("small") or {}
+        url = variant.get("url")
+        page_url = hit.get("pageURL")
+        if not url or not page_url or not url.startswith("https://") or not page_url.startswith("https://"):
+            continue
+        action_match = bool(required_actions and any(re.search(rf"\\b{re.escape(action)}\\b", tags) for action in required_actions))
+        subject_match = any(term in tags for term in subject_terms)
+        candidates.append({
+            "url": url,
+            "source_url": page_url,
+            "license": "Pixabay Content License",
+            "author": str(hit.get("user") or ""),
+            "asset_id": str(hit.get("id") or ""),
+            "tags": tags,
+            "width": int(variant.get("width") or 0),
+            "height": int(variant.get("height") or 0),
+            "duration": int(hit.get("duration") or 0),
+            "suitable": bool(action_match and subject_match),
+        })
+    cache[clean_query] = {"cached_at": timestamp, "candidates": candidates}
+    return candidates
 
 
 def _licensed_stock_asset(candidate: Any) -> bool:
