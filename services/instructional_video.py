@@ -631,6 +631,28 @@ def _build_practical_scene_prompt(scene: Dict, master_context: str = "", course:
         f"Additional lesson context: {master_context[:350]}"
     )
 
+def _build_practical_scene_image_prompt(scene: Dict, master_context: str = "", course: str = "", lesson: str = "") -> str:
+    """Create a precise practical-training still for Cloudflare image generation."""
+    title = str(scene.get("title") or "Practical demonstration").strip()
+    direction = str(scene.get("visual_direction") or title).strip()
+    narration = str(scene.get("vo_en") or "").strip()
+    return (
+        f"Photorealistic vocational training photograph for {course or 'the course'} — "
+        f"{lesson or 'the lesson'}, scene: {title}. "
+        f"Show this exact practical step: {direction}. "
+        f"Context from the instructor narration: {narration[:700]}. "
+        "Tight instructional close-up with an adult barber's real hands clearly performing "
+        "the named step on a real professional electric hair clipper. Keep both hands, the "
+        "relevant screws/blade/lever, and the exact contact point visible. The clipper must "
+        "be anatomically and mechanically plausible, with realistic proportions and correctly "
+        "aligned parts. Use a clean barber workstation, neutral uncluttered background, crisp "
+        "macro photography, accurate metal and plastic materials, natural skin texture, "
+        "professional training-video lighting, and a 16:9 landscape composition. Depict one "
+        "clear teachable moment, not a collage or infographic. No text, arrows, labels, subtitles, "
+        "logos, watermarks, extra fingers, distorted hands, or impossible tool geometry. "
+        f"Lesson reference: {master_context[:300]}"
+    )
+
 
 
 def _create_clipper_anatomy_visual(output_path: str) -> str:
@@ -713,11 +735,8 @@ def produce_instructional_videos(
     if not scenes:
         raise ValueError("No valid scenes found in script.")
     requires_motion_demos = _script_requires_motion_demos(parsed_script)
-    if requires_motion_demos and visual_mode != "ai_video":
-        raise ValueError(
-            "This lesson contains hands-on procedures. Select AI Video mode so learners see "
-            "the actions being demonstrated; static storyboard images are not suitable."
-        )
+    # Practical lessons use Cloudflare Workers AI stills with close-up, action-specific
+    # compositions. This path never spends Afrigen video credits or calls FAL.
 
     languages = ["en", "pcm"] if language_mode == "both" else [language_mode if language_mode in ("en", "pcm") else "en"]
     master_prompt = parsed_script.get("master_prompt") or ""
@@ -786,18 +805,20 @@ def produce_instructional_videos(
                         ) from restore_err
 
             vis_prompt = sc.get("visual_direction") or sc.get("title") or master_prompt
-            if visual_mode == "ai_video" and requires_motion_demos:
-                vis_prompt = _build_practical_scene_prompt(
+            if requires_motion_demos:
+                vis_prompt = _build_practical_scene_image_prompt(
                     sc, master_context=master_prompt, course=course, lesson=lesson
                 )
             asset_path, is_video = None, False
-            if visual_mode == "ai_video":
-                # User explicitly approved exactly three FAL scene generations.
-                # Never silently replace a failed paid video with a still image.
-                logger.info("Submitting approved FAL video generation for scene %s", s_num)
+            if visual_mode == "ai_video" and not requires_motion_demos:
+                # Non-practical cinematic jobs retain their existing video path.
+                # Practical barbering lessons never invoke FAL or consume video credits.
+                logger.info("Submitting non-practical AI video generation for scene %s", s_num)
                 asset_path = _generate_16_9_scene_video(vis_prompt, master_prompt, duration="10")
                 is_video = True
             else:
+                logger.info("Generating %s visual with Cloudflare Workers AI for scene %s",
+                            "practical close-up" if requires_motion_demos else "storyboard", s_num)
                 asset_path = _generate_16_9_scene_image(vis_prompt, master_prompt)
                 is_video = False
 
