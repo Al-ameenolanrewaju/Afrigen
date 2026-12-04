@@ -1,0 +1,51 @@
+import json
+from unittest.mock import patch
+
+from services.lesson_prompt_parser import generate_lesson_plan
+from services.instructional_video import parse_production_script
+
+
+def _valid_plan():
+    return {
+        "course": "Barbering",
+        "lesson": "Clipper Anatomy",
+        "opening_vo": "Today we will study clipper anatomy.",
+        "conclusion_vo": "You can now identify the main components.",
+        "scenes": [
+            {"title": "Identify clipper parts", "visual_direction": "Close-up labelled view of clipper parts", "vo_en": "Identify the housing and blade.", "callout": "Main components"},
+            {"title": "Understand the motor", "visual_direction": "Show an animated motor mechanism moving", "vo_en": "The motor drives blade movement.", "callout": "Motor action"},
+            {"title": "Attach a guard", "visual_direction": "Hands attach a guard to the clipper in one continuous shot", "vo_en": "Demonstrate attaching the guard securely.", "callout": "Guard attachment"},
+        ],
+    }
+
+
+def test_plain_lesson_prompt_is_converted_to_scene_schema():
+    with patch("services.provider_manager.provider_manager.generate_text", return_value=json.dumps(_valid_plan())) as generate:
+        parsed = parse_production_script("Teach clipper anatomy, motor operation and guard attachment.")
+    assert len(parsed["scenes"]) == 3
+    assert parsed["scenes"][2]["scene_number"] == 3
+    assert parsed["scenes"][2]["visual_direction"].startswith("Hands attach")
+    assert parsed["source_format"] == "plain_prompt"
+    assert generate.call_args.kwargs["task_type"] == "Audio Script"
+
+
+def test_structured_script_does_not_call_ai_planner():
+    script = """Course: Barbering
+Lesson: Clipper Anatomy
+SCENE 1 — Components
+Visual Direction: Show clipper components.
+[Voiceover - English (EN)]: Identify the parts."""
+    with patch("services.provider_manager.provider_manager.generate_text") as generate:
+        parsed = parse_production_script(script)
+    assert len(parsed["scenes"]) == 1
+    generate.assert_not_called()
+
+
+def test_incomplete_ai_plan_is_rejected():
+    with patch("services.provider_manager.provider_manager.generate_text", return_value='{"scenes": []}'):
+        try:
+            generate_lesson_plan("Teach clipper anatomy.")
+        except ValueError as exc:
+            assert "complete lesson scene plan" in str(exc)
+        else:
+            raise AssertionError("Expected incomplete plan to be rejected")

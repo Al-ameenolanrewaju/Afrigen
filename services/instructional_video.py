@@ -44,7 +44,7 @@ OUTPUT_DIR = os.path.join("static", "uploads", "instructional_videos")
 # 1. Production Script Parser
 # ---------------------------------------------------------------------------
 
-def parse_production_script(raw_text: str) -> Dict:
+def parse_production_script(raw_text: str, user=None) -> Dict:
     """Parse both tagged Script Studio scripts and the client's Narration/Timing brief."""
     text = (raw_text or "").replace("\r\n", "\n").strip()
     if not text:
@@ -68,6 +68,9 @@ def parse_production_script(raw_text: str) -> Dict:
         r"(?im)^SCENE\s+(\d+)\s*(?:\(([^)]*)\))?\s*(?:[—\-–:]\s*(.*))?$"
     )
     matches = list(scene_pattern.finditer(text))
+    if not matches:
+        from services.lesson_prompt_parser import generate_lesson_plan
+        return generate_lesson_plan(text, user=user)
     scenes: List[Dict] = []
     for idx, match in enumerate(matches):
         start = match.end()
@@ -1744,7 +1747,7 @@ def run_pending_instructional_video_jobs() -> bool:
             meta = json.loads(candidate.content_metadata or "{}")
         except (TypeError, ValueError):
             meta = {}
-        parsed = parse_production_script(raw_script)
+        parsed = meta.get("parsed_script") or parse_production_script(raw_script)
         if not parsed.get("scenes"):
             raise ValueError("The saved production script no longer contains valid SCENE blocks.")
         produce_instructional_videos(
@@ -1799,12 +1802,12 @@ def run_pending_instructional_video_jobs() -> bool:
 def start_instructional_production_job(
     app_obj, user_id: int, raw_script: str,
     language_mode: str = "both", visual_mode: str = "storyboard",
-    voice_id: str = "en-NG-AbeoNeural", sync: bool = False,
+    voice_id: str = "en-NG-AbeoNeural", user=None, sync: bool = False,
 ) -> Tuple[bool, Dict]:
     """Persist a Script Studio job; production runs through the recoverable DB queue."""
-    parsed = parse_production_script(raw_script)
+    parsed = parse_production_script(raw_script, user=user)
     if not parsed.get("scenes"):
-        return False, {"error": "Could not detect any SCENE blocks in the script. Ensure scenes start with 'SCENE 1 — ...'."}
+        return False, {"error": "Afrigen could not create a lesson scene plan. Please revise your prompt and try again."}
 
     lesson = parsed.get("lesson") or "Instructional Production"
     course = parsed.get("course") or "Course Lesson"
@@ -1819,6 +1822,7 @@ def start_instructional_production_job(
             "stage": "Starting synchronous test render..." if sync else "Queued for 1080p production...",
             "language_mode": language_mode, "visual_mode": visual_mode,
             "voice_id": voice_id, "scenes_count": len(parsed["scenes"]), "outputs": {},
+            "parsed_script": parsed,
             "visual_plan": __import__("services.visual_intelligence", fromlist=["build_visual_intelligence_plan"]).build_visual_intelligence_plan(parsed),
         }),
     )

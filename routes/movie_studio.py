@@ -431,7 +431,7 @@ def script_studio_parse():
     ok_script, clean_script = validate_clean_text(raw_script, field_name="Script", required=True, max_length=50000)
     if not ok_script:
         return jsonify({"ok": False, "error": clean_script}), 400
-    parsed = parse_production_script(clean_script)
+    parsed = parse_production_script(clean_script, user=current_user)
     from services.visual_intelligence import build_visual_intelligence_plan
     visual_plan = build_visual_intelligence_plan(parsed)
     return jsonify({"ok": True, "parsed": parsed, "visual_plan": visual_plan})
@@ -469,6 +469,7 @@ def script_studio_render():
         language_mode=language_mode,
         visual_mode=visual_mode,
         voice_id=voice_id,
+        user=current_user,
         sync=bool(current_app.config.get("TESTING")),
     )
     if request.headers.get("Accept") == "application/json":
