@@ -21,6 +21,7 @@ from services.instructional_video import (
     persist_practical_scene_provider_submission,
     refund_practical_scene_preaccept_failure,
     trim_practical_scene_clip,
+    _recover_approved_practical_scene_asset,
 )
 
 EDUMINDS_SAMPLE_SCRIPT = """====================================================================
@@ -632,3 +633,104 @@ def test_practical_scene_clip_is_trimmed_to_two_seconds():
         trim_practical_scene_clip(source, output, ffmpeg_exe=ffmpeg)
         duration = probe_media_duration(output, ffmpeg_exe=ffmpeg)
         assert 1.9 <= duration <= 2.1
+
+
+def test_accepted_scene_recovery_waits_without_resubmitting_or_refunding():
+    import json
+    import time
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from services.video import KLING_T2V_MODEL
+
+    with app.app_context():
+        user = User(
+            username="recovery-pending", email="recovery-pending@example.test",
+            password="x", plan="director", credits=1000,
+        )
+        db.session.add(user)
+        db.session.commit()
+        approval = {
+            "approval_id": "recovery-pending-approval",
+            "billing_status": "charged", "credit_cost": 8,
+            "provider_status": "accepted",
+            "provider_request_id": "request-pending-123",
+            "provider_model": KLING_T2V_MODEL,
+            "recovery_required": True,
+        }
+        job = UserContent(
+            user_id=user.id, content_type="video", source="script_studio",
+            status="failed", body="recovery test",
+            content_metadata=json.dumps({"paid_scene_approvals": {"1": approval}}),
+        )
+        db.session.add(job)
+        db.session.commit()
+        fake_fal = SimpleNamespace(
+            status=lambda model, request_id: SimpleNamespace(status="IN_PROGRESS"),
+            submit=lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not submit")),
+            result=lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not fetch incomplete result")),
+        )
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {"fal_client": fake_fal}):
+            result = _recover_approved_practical_scene_asset(job.id, 1, tmp)
+        assert result["ok"] is False
+        assert result["pending"] is True
+        db.session.refresh(user)
+        assert user.credits == 1000
+        stored = json.loads(db.session.get(UserContent, job.id).content_metadata)
+        assert stored["paid_scene_approvals"]["1"]["provider_request_id"] == "request-pending-123"
+        db.session.delete(job)
+        db.session.delete(user)
+        db.session.commit()
+
+
+def test_accepted_scene_recovery_downloads_and_persists_completed_result():
+    import json
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from services.video import KLING_T2V_MODEL
+    import services.instructional_video as instructional
+
+    with app.app_context():
+        user = User(
+            username="recovery-complete", email="recovery-complete@example.test",
+            password="x", plan="director", credits=1000,
+        )
+        db.session.add(user)
+        db.session.commit()
+        approval = {
+            "approval_id": "recovery-complete-approval",
+            "billing_status": "charged", "credit_cost": 8,
+            "provider_status": "accepted",
+            "provider_request_id": "request-complete-456",
+            "provider_model": KLING_T2V_MODEL,
+            "recovery_required": True,
+        }
+        job = UserContent(
+            user_id=user.id, content_type="video", source="script_studio",
+            status="failed", body="recovery test",
+            content_metadata=json.dumps({"paid_scene_approvals": {"1": approval}}),
+        )
+        db.session.add(job)
+        db.session.commit()
+        fake_fal = SimpleNamespace(
+            status=lambda model, request_id: SimpleNamespace(status="COMPLETED"),
+            submit=lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not submit")),
+            result=lambda model, request_id: {"video": {"url": "https://provider.invalid/clip.mp4"}},
+        )
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {"fal_client": fake_fal}), \
+             patch.object(instructional, "_download_scene_asset", return_value=os.path.join(tmp, "raw.mp4")) as download, \
+             patch.object(instructional, "trim_practical_scene_clip") as trim, \
+             patch.object(instructional, "_persist_scene_asset", return_value="https://storage.invalid/scene.mp4"):
+            result = _recover_approved_practical_scene_asset(job.id, 1, tmp)
+        assert result["ok"] is True
+        assert result["recovered"] is True
+        download.assert_called_once()
+        trim.assert_called_once()
+        stored = json.loads(db.session.get(UserContent, job.id).content_metadata)
+        record = stored["paid_scene_approvals"]["1"]
+        assert record["provider_status"] == "completed"
+        assert stored["scene_assets"]["1"]["url"] == "https://storage.invalid/scene.mp4"
+        db.session.delete(job)
+        db.session.delete(user)
+        db.session.commit()
