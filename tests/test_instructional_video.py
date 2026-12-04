@@ -13,6 +13,7 @@ from services.instructional_video import (
     parse_production_script,
     render_broadcast_scene_segment,
     _build_practical_scene_prompt,
+    _build_practical_scene_image_prompt,
     _script_requires_motion_demos,
     produce_instructional_videos,
 )
@@ -108,24 +109,20 @@ def test_practical_script_requires_motion_and_builds_action_prompt():
     assert "not a slideshow" in prompt
 
 
-def test_practical_script_rejects_static_storyboard_mode_before_generation():
+def test_practical_scene_image_prompt_describes_real_hands_on_closeup():
     parsed = parse_production_script(EDUMINDS_SAMPLE_SCRIPT)
-    with patch("services.instructional_video._generate_16_9_scene_image") as image_gen, \
-         patch("services.instructional_video._generate_16_9_scene_video") as video_gen:
-        try:
-            produce_instructional_videos(
-                user_id=1,
-                parsed_script=parsed,
-                language_mode="en",
-                visual_mode="storyboard",
-            )
-        except ValueError as exc:
-            assert "hands-on procedures" in str(exc)
-            assert "AI Video mode" in str(exc)
-        else:
-            raise AssertionError("Practical lessons must not render as static storyboards.")
-        image_gen.assert_not_called()
-        video_gen.assert_not_called()
+    scene = parsed["scenes"][1]
+    prompt = _build_practical_scene_image_prompt(
+        scene,
+        master_context=parsed["master_prompt"],
+        course=parsed["course"],
+        lesson=parsed["lesson"],
+    )
+    assert "Loosen both blade screws" in prompt
+    assert "barber's real hands" in prompt
+    assert "exact contact point visible" in prompt
+    assert "16:9 landscape composition" in prompt
+    assert "no text" in prompt.lower()
 
 
 
