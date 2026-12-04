@@ -428,11 +428,15 @@ def script_studio_parse():
 
     payload = request.get_json(silent=True) or {}
     raw_script = payload.get("script") or request.form.get("script") or ""
+    language_mode = str(payload.get("language_mode") or request.form.get("language_mode") or "both").strip().lower()
+    language_mode = {"pidgin": "pcm", "nigerian_pidgin": "pcm", "english": "en"}.get(language_mode, language_mode)
+    if language_mode not in {"both", "en", "pcm"}:
+        language_mode = "both"
     ok_script, clean_script = validate_clean_text(raw_script, field_name="Script", required=True, max_length=50000)
     if not ok_script:
         return jsonify({"ok": False, "error": clean_script}), 400
     try:
-        parsed = parse_production_script(clean_script, user=current_user)
+        parsed = parse_production_script(clean_script, user=current_user, language_mode=language_mode)
     except ValueError as exc:
         current_app.logger.warning("Script Studio lesson planning failed validation: %s", exc)
         return jsonify({"ok": False, "error": str(exc)}), 422

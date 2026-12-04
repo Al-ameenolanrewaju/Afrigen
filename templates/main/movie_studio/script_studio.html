@@ -265,11 +265,12 @@ async function previewParsedScript() {
     const resp = await fetch("{{ url_for('movie_studio.script_studio_parse') }}", {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ script })
+      body: JSON.stringify({ script, language_mode: document.getElementById('languageMode')?.value || 'both' })
     });
     const data = await resp.json();
     if (!data.ok || !data.parsed || !data.parsed.scenes.length) {
-      container.innerHTML = '<div class="alert alert-warning small mb-0">Afrigen could not build a scene plan from this prompt. Please add the lesson subject and what learners should be able to do.</div>';
+      const message = data.error || 'Afrigen could not prepare the scene preview. Please try again.';
+      container.innerHTML = '<div class="alert alert-warning small mb-0">' + String(message).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])) + '</div>';
       return;
     }
 

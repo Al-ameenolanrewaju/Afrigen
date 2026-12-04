@@ -44,7 +44,7 @@ OUTPUT_DIR = os.path.join("static", "uploads", "instructional_videos")
 # 1. Production Script Parser
 # ---------------------------------------------------------------------------
 
-def parse_production_script(raw_text: str, user=None) -> Dict:
+def parse_production_script(raw_text: str, user=None, language_mode="both") -> Dict:
     """Parse both tagged Script Studio scripts and the client's Narration/Timing brief."""
     text = (raw_text or "").replace("\r\n", "\n").strip()
     if not text:
@@ -70,7 +70,7 @@ def parse_production_script(raw_text: str, user=None) -> Dict:
     matches = list(scene_pattern.finditer(text))
     if not matches:
         from services.lesson_prompt_parser import generate_lesson_plan
-        return generate_lesson_plan(text, user=user)
+        return generate_lesson_plan(text, user=user, language_mode=language_mode)
     scenes: List[Dict] = []
     for idx, match in enumerate(matches):
         start = match.end()
@@ -1811,7 +1811,7 @@ def start_instructional_production_job(
     voice_id: str = "en-NG-AbeoNeural", user=None, sync: bool = False,
 ) -> Tuple[bool, Dict]:
     """Persist a Script Studio job; production runs through the recoverable DB queue."""
-    parsed = parse_production_script(raw_script, user=user)
+    parsed = parse_production_script(raw_script, user=user, language_mode=language_mode)
     if not parsed.get("scenes"):
         return False, {"error": "Afrigen could not create a lesson scene plan. Please revise your prompt and try again."}
 
