@@ -1308,6 +1308,102 @@ def reserve_approved_practical_scene_generation(job_id: int, scene_number: int) 
         return {"ok": False, "error": "Credit reservation failed safely; no provider request was submitted."}
 
 
+def _recover_approved_practical_scene_asset(
+    job_id: int,
+    scene_number: int,
+    temp_dir: str,
+) -> Dict:
+    """Reconcile an already-accepted paid request; this function never submits or refunds."""
+    import fal_client
+
+    row = db.session.get(UserContent, int(job_id))
+    if not row or row.source != "script_studio":
+        return {"ok": False, "error": "Script Studio job not found."}
+    try:
+        metadata = json.loads(row.content_metadata or "{}")
+    except (TypeError, ValueError):
+        metadata = {}
+    approvals = metadata.get("paid_scene_approvals") or {}
+    approval = approvals.get(str(int(scene_number))) or {}
+    state = approval.get("provider_status")
+    request_id = approval.get("provider_request_id")
+    model = approval.get("provider_model")
+    if state == "completed":
+        saved = (metadata.get("scene_assets") or {}).get(str(int(scene_number))) or {}
+        if saved.get("kind") == "video" and str(saved.get("url") or "").startswith("https://"):
+            return {"ok": True, "asset": saved, "already_saved": True}
+    if state not in {"accepted", "unknown"} or not request_id or not model:
+        return {"ok": False, "pending": True, "error": "No accepted request is available to reconcile."}
+
+    # Provider status/result are read-only operations. Never call submit here.
+    status = fal_client.status(model, request_id)
+    provider_state = str(getattr(status, "status", status)).upper()
+    if "COMPLETED" not in provider_state:
+        if "FAILED" in provider_state:
+            row = UserContent.query.filter_by(id=int(job_id), source="script_studio").with_for_update().first()
+            if row:
+                meta = json.loads(row.content_metadata or "{}")
+                items = meta.get("paid_scene_approvals") or {}
+                item = items.get(str(int(scene_number))) or {}
+                item["provider_status"] = "failed_after_acceptance"
+                item["recovery_required"] = True
+                item["provider_error"] = "Provider reports the accepted request failed; billing requires review."
+                items[str(int(scene_number))] = item
+                meta["paid_scene_approvals"] = items
+                meta["recovery_required"] = True
+                row.content_metadata = json.dumps(meta)
+                row.updated_at = datetime.now(timezone.utc)
+                db.session.commit()
+            return {"ok": False, "pending": False, "error": "The accepted provider request failed. Billing was not automatically refunded."}
+        return {"ok": False, "pending": True, "error": "The accepted request is not complete yet."}
+
+    result = fal_client.result(model, request_id)
+    video = result.get("video") if isinstance(result, dict) else None
+    url = video.get("url") if isinstance(video, dict) else None
+    if not url or not str(url).startswith("https://"):
+        raise RuntimeError("Completed provider request returned no valid video URL.")
+
+    raw_path = os.path.join(temp_dir, f"recovered_practical_scene_{int(scene_number)}_raw.mp4")
+    trimmed_path = os.path.join(temp_dir, f"recovered_practical_scene_{int(scene_number)}_2s.mp4")
+    _download_scene_asset(url, raw_path)
+    trim_practical_scene_clip(raw_path, trimmed_path, duration_seconds=2.0)
+    durable_url = _persist_scene_asset(trimmed_path, scene_number, True)
+    if not durable_url:
+        raise RuntimeError("Recovered practical clip could not be saved to durable storage.")
+
+    row = UserContent.query.filter_by(id=int(job_id), source="script_studio").with_for_update().first()
+    if not row:
+        raise RuntimeError("Script Studio job disappeared during recovery.")
+    metadata = json.loads(row.content_metadata or "{}")
+    approvals = metadata.get("paid_scene_approvals") or {}
+    approval = approvals.get(str(int(scene_number))) or {}
+    if approval.get("provider_request_id") != str(request_id):
+        raise RuntimeError("Provider request ID changed during recovery; refusing to attach this clip.")
+    approval["provider_status"] = "completed"
+    approval["completed_at"] = time.time()
+    approval["recovery_required"] = False
+    approvals[str(int(scene_number))] = approval
+    metadata["paid_scene_approvals"] = approvals
+    assets = metadata.get("scene_assets") or {}
+    asset = {
+        "url": durable_url, "kind": "video",
+        "source": "approved_generated_fallback",
+        "approval_id": approval.get("approval_id"),
+        "provider_request_id": str(request_id),
+        "provider_model": str(model), "duration_seconds": 2,
+    }
+    assets[str(int(scene_number))] = asset
+    metadata["scene_assets"] = assets
+    metadata["recovery_required"] = any(
+        isinstance(item, dict) and item.get("recovery_required")
+        for item in approvals.values()
+    )
+    row.content_metadata = json.dumps(metadata)
+    row.updated_at = datetime.now(timezone.utc)
+    db.session.commit()
+    return {"ok": True, "path": trimmed_path, "asset": asset, "recovered": True}
+
+
 def _generate_approved_practical_scene_asset(
     job_id: int,
     scene_number: int,
@@ -1318,6 +1414,12 @@ def _generate_approved_practical_scene_asset(
 ) -> Dict:
     """Generate one explicitly approved practical insert; never resubmit ambiguous requests."""
     from services.video import generate_video, KLING_T2V_MODEL
+
+    recovered = _recover_approved_practical_scene_asset(job_id, scene_number, temp_dir)
+    if recovered.get("ok"):
+        return recovered
+    if recovered.get("pending") and recovered.get("error") != "No accepted request is available to reconcile.":
+        return recovered
 
     reservation = reserve_approved_practical_scene_generation(job_id, scene_number)
     if not reservation.get("ok"):
