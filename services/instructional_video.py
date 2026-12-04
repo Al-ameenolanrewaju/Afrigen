@@ -829,10 +829,60 @@ def produce_instructional_videos(
                 continue
 
             if scene_requires_motion:
+                # Search approved stock only after checking uploaded and previously
+                # saved footage. Cache API responses in this job's metadata for 24h.
+                from services.visual_intelligence import (
+                    pixabay_stock_video_search,
+                    resolve_scene_visual,
+                )
+                job_meta = _read_job_meta()
+                stock_cache = job_meta.get("stock_search_cache") or {}
+                stock_query = " ".join([
+                    str(sc.get("title") or ""),
+                    str(sc.get("visual_direction") or ""),
+                    " ".join(scene_plan.get("required_actions") or []),
+                ])[:100]
+                selected = resolve_scene_visual(
+                    scene_plan,
+                    stock_search=lambda _query, plan: pixabay_stock_video_search(
+                        stock_query, plan, cache=stock_cache
+                    ),
+                )
+                _update_progress(
+                    min(25, 12 + idx),
+                    f"Checking approved practical footage for scene {s_num}...",
+                    stock_search_cache=stock_cache,
+                )
+                if selected.get("status") == "selected" and selected.get("source") == "approved_stock":
+                    stock_asset = selected["asset"]
+                    stock_path = os.path.join(temp_dir, f"stock_scene_{s_num}.mp4")
+                    _download_scene_asset(stock_asset["url"], stock_path)
+                    # Persist the clip and retain its source/license record for audit.
+                    durable_url = _persist_scene_asset(stock_path, s_num, True)
+                    if not durable_url:
+                        raise RuntimeError(f"Could not persist approved stock footage for scene {s_num}.")
+                    visual_assets[s_num] = (stock_path, True)
+                    saved_assets[str(s_num)] = {
+                        "url": durable_url,
+                        "kind": "video",
+                        "source": "approved_stock",
+                        "license": stock_asset.get("license"),
+                        "source_url": stock_asset.get("source_url"),
+                        "author": stock_asset.get("author"),
+                        "asset_id": stock_asset.get("asset_id"),
+                    }
+                    _update_progress(
+                        min(30, 10 + int((idx / max(1, len(scenes))) * 20)),
+                        f"Practical footage secured for scene {s_num}.",
+                        scene_assets=saved_assets,
+                        stock_search_cache=stock_cache,
+                    )
+                    continue
+
                 missing_actions = ", ".join(scene_plan.get("required_actions") or []) or "the required physical procedure"
                 raise RuntimeError(
-                    f"Scene {s_num} is missing real demonstration footage for: {missing_actions}. "
-                    "No still-image substitute or unapproved paid generation was used."
+                    f"Scene {s_num} is missing verified moving footage for: {missing_actions}. "
+                    "No unrelated footage, still-image substitute, or unapproved paid generation was used."
                 )
 
             vis_prompt = sc.get("visual_direction") or sc.get("title") or master_prompt
