@@ -1069,6 +1069,91 @@ def produce_instructional_videos(
         shutil.rmtree(temp_dir, ignore_errors=True)
 
 
+
+def reserve_approved_practical_scene_generation(job_id: int, scene_number: int) -> Dict:
+    """Atomically consume one admin approval and reserve Afrigen video credits.
+
+    This does not call the video provider. The caller may submit only after this
+    transaction commits and must persist the provider request ID before polling.
+    """
+    from models import User
+    from services.credits import charge_video, video_gate
+    from services.video import KLING_T2V_MODEL, estimate_fal_video_cost
+
+    try:
+        row = (UserContent.query.filter_by(
+            id=int(job_id), source="script_studio"
+        ).with_for_update().first())
+        if not row:
+            return {"ok": False, "error": "Script Studio job not found."}
+
+        try:
+            metadata = json.loads(row.content_metadata or "{}")
+        except (TypeError, ValueError):
+            metadata = {}
+        approvals = metadata.get("paid_scene_approvals") or {}
+        approval = approvals.get(str(int(scene_number)))
+        estimated_usd = estimate_fal_video_cost(KLING_T2V_MODEL, "5")
+
+        from services.visual_intelligence import validate_paid_scene_approval
+        if not validate_paid_scene_approval(
+            approval,
+            job_id=row.id,
+            user_id=row.user_id,
+            scene_number=scene_number,
+            provider_model=KLING_T2V_MODEL,
+            duration_seconds=5,
+            estimated_cost_usd=estimated_usd,
+        ):
+            db.session.rollback()
+            return {"ok": False, "error": "No valid, unused approval exists for this job and scene."}
+
+        user = User.query.filter_by(id=row.user_id).with_for_update().first()
+        if not user:
+            db.session.rollback()
+            return {"ok": False, "error": "Job owner no longer exists."}
+
+        allowed, gate_error, credit_cost = video_gate(
+            user, style="cinematic", duration="5"
+        )
+        if not allowed:
+            db.session.rollback()
+            return {"ok": False, "error": gate_error or "Video credit check failed."}
+
+        charge_video(
+            user,
+            credit_cost,
+            reason=f"Approved practical-scene fallback | job {row.id} | scene {int(scene_number)}",
+        )
+        approval["consumed"] = True
+        approval["billing_status"] = "charged"
+        approval["credit_cost"] = int(credit_cost)
+        approval["provider_cost_estimate_usd"] = estimated_usd
+        approval["provider_status"] = "not_submitted"
+        approval["reserved_at"] = time.time()
+        approvals[str(int(scene_number))] = approval
+        metadata["paid_scene_approvals"] = approvals
+        row.content_metadata = json.dumps(metadata)
+        row.updated_at = datetime.now(timezone.utc)
+        db.session.commit()
+        return {
+            "ok": True,
+            "job_id": row.id,
+            "scene_number": int(scene_number),
+            "provider_model": KLING_T2V_MODEL,
+            "duration_seconds": 5,
+            "trim_to_seconds": 2,
+            "credit_cost": int(credit_cost),
+            "estimated_provider_cost_usd": estimated_usd,
+            "approval_id": approval["approval_id"],
+            "provider_submission_authorized": True,
+        }
+    except Exception:
+        db.session.rollback()
+        logger.exception("Could not reserve approved practical scene generation")
+        return {"ok": False, "error": "Credit reservation failed safely; no provider request was submitted."}
+
+
 def _recover_original_job_69_assets() -> bool:
     """Recover only the three already-submitted Kling results for legacy job 69.
 
