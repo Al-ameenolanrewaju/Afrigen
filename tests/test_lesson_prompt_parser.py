@@ -29,6 +29,7 @@ def test_plain_lesson_prompt_is_converted_to_scene_schema():
     assert parsed["source_format"] == "plain_prompt"
     assert generate.call_args.kwargs["task_type"] == "Audio Script"
     assert generate.call_args.kwargs["max_tokens"] == 900
+    assert generate.call_args.kwargs["response_format"] == {"type": "json_object"}
 
 
 def test_structured_script_does_not_call_ai_planner():
@@ -64,3 +65,14 @@ def test_plain_prompt_rejects_missing_pidgin_voiceover():
             assert "English and Nigerian Pidgin" in str(exc)
         else:
             raise AssertionError("Expected missing Pidgin narration to be rejected")
+
+
+
+def test_malformed_json_returns_retryable_planner_error():
+    with patch("services.provider_manager.provider_manager.generate_text", return_value='{"scenes": [ {"title": "broken" }'):
+        try:
+            generate_lesson_plan("Teach clipper anatomy.")
+        except ValueError as exc:
+            assert "incomplete lesson plan" in str(exc)
+        else:
+            raise AssertionError("Expected malformed JSON to be rejected safely")

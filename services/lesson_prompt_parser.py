@@ -31,9 +31,17 @@ def generate_lesson_plan(prompt, user=None):
         ],
         user=user,
         max_tokens=900,
-        temperature=0.35,
+        temperature=0.2,
+        response_format={"type": "json_object"},
     )
-    data = _extract_json(response)
+    try:
+        data = _extract_json(response)
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise ValueError(
+            "Afrigen received an incomplete lesson plan. Please tap Preview again; no video was generated."
+        ) from exc
+    if not isinstance(data, dict):
+        raise ValueError("Afrigen could not read the lesson plan. Please try Preview again.")
     scenes = data.get("scenes")
     if not isinstance(scenes, list) or not 3 <= len(scenes) <= 12:
         raise ValueError("Afrigen could not create a complete lesson scene plan. Please refine the lesson prompt.")

@@ -431,7 +431,14 @@ def script_studio_parse():
     ok_script, clean_script = validate_clean_text(raw_script, field_name="Script", required=True, max_length=50000)
     if not ok_script:
         return jsonify({"ok": False, "error": clean_script}), 400
-    parsed = parse_production_script(clean_script, user=current_user)
+    try:
+        parsed = parse_production_script(clean_script, user=current_user)
+    except ValueError as exc:
+        current_app.logger.warning("Script Studio lesson planning failed validation: %s", exc)
+        return jsonify({"ok": False, "error": str(exc)}), 422
+    except Exception:
+        current_app.logger.exception("Script Studio lesson planning failed")
+        return jsonify({"ok": False, "error": "Afrigen could not prepare the scene preview. Please try again shortly."}), 502
     from services.visual_intelligence import build_visual_intelligence_plan
     visual_plan = build_visual_intelligence_plan(parsed)
     return jsonify({"ok": True, "parsed": parsed, "visual_plan": visual_plan})
