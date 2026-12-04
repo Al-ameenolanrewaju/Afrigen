@@ -6,6 +6,8 @@ import json
 import logging
 import os
 import tempfile
+import time
+import uuid
 
 import requests
 
@@ -477,6 +479,92 @@ def script_studio_render():
     else:
         flash(info.get("error", "Could not start script render."), "danger")
     return redirect(url_for("movie_studio.script_studio"))
+
+
+
+@movie_studio_bp.route('/script-studio/admin/jobs/<int:job_id>/approve-scene', methods=['POST'])
+@admin_required
+def approve_script_studio_paid_scene(job_id):
+    """Create a short-lived, tightly scoped approval; this route never generates."""
+    from services.video import KLING_T2V_MODEL, estimate_fal_video_cost
+
+    row = db.session.get(UserContent, job_id)
+    if not row or row.source != "script_studio":
+        return jsonify({"ok": False, "error": "Script Studio job not found."}), 404
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        scene_number = int(payload.get("scene_number"))
+        max_cost_usd = float(payload.get("max_provider_cost_usd"))
+        ttl_minutes = int(payload.get("expires_in_minutes", 30))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"ok": False, "error": "A valid scene number and spend cap are required."}), 400
+
+    if scene_number < 1 or not 0.225 <= max_cost_usd <= 0.30:
+        return jsonify({"ok": False, "error": "Spend cap must cover the fixed 5-second estimate and cannot exceed $0.30."}), 400
+    if ttl_minutes < 1 or ttl_minutes > 60:
+        return jsonify({"ok": False, "error": "Approval expiry must be between 1 and 60 minutes."}), 400
+
+    try:
+        metadata = json.loads(row.content_metadata or "{}")
+    except (TypeError, ValueError):
+        metadata = {}
+    plan = metadata.get("visual_plan") or {}
+    scene = next(
+        (item for item in (plan.get("scenes") or [])
+         if int(item.get("scene_number") or 0) == scene_number),
+        None,
+    )
+    if not scene or not scene.get("requires_motion"):
+        return jsonify({"ok": False, "error": "That scene is not marked as requiring practical moving footage."}), 409
+
+    saved = (metadata.get("scene_assets") or {}).get(str(scene_number)) or {}
+    if saved.get("url") and saved.get("kind") == "video":
+        return jsonify({"ok": False, "error": "This scene already has saved video footage."}), 409
+
+    estimated_cost = estimate_fal_video_cost(KLING_T2V_MODEL, "5")
+    if max_cost_usd < estimated_cost:
+        return jsonify({"ok": False, "error": "Spend cap is below the current 5-second estimate."}), 400
+
+    approvals = metadata.setdefault("paid_scene_approvals", {})
+    existing = approvals.get(str(scene_number))
+    if isinstance(existing, dict) and existing.get("status") == "approved" and not existing.get("consumed") and float(existing.get("expires_at") or 0) > time.time():
+        return jsonify({"ok": False, "error": "An active approval already exists for this scene."}), 409
+
+    approval = {
+        "status": "approved",
+        "approval_id": uuid.uuid4().hex,
+        "approved_by": int(current_user.id),
+        "job_id": int(row.id),
+        "user_id": int(row.user_id),
+        "scene_number": scene_number,
+        "provider_model": str(KLING_T2V_MODEL),
+        "duration_seconds": 5,
+        "estimated_provider_cost_usd": estimated_cost,
+        "max_provider_cost_usd": max_cost_usd,
+        "expires_at": time.time() + ttl_minutes * 60,
+        "consumed": False,
+        "billing_status": "not_reserved",
+        "created_at": time.time(),
+    }
+    approvals[str(scene_number)] = approval
+    row.content_metadata = json.dumps(metadata)
+    row.updated_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+    db.session.commit()
+
+    return jsonify({
+        "ok": True,
+        "message": "Approval recorded. No generation or credit charge has occurred.",
+        "approval": {
+            "approval_id": approval["approval_id"],
+            "job_id": row.id,
+            "scene_number": scene_number,
+            "duration_seconds": 5,
+            "estimated_provider_cost_usd": estimated_cost,
+            "max_provider_cost_usd": max_cost_usd,
+            "expires_at": approval["expires_at"],
+        },
+    }), 201
 
 
 @movie_studio_bp.route('/script-studio/jobs/<int:job_id>', methods=['GET'])
