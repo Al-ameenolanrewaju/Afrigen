@@ -229,7 +229,12 @@ def _generate_16_9_scene_image(prompt: str, master_context: str = "") -> str:
         image.save(path, format="JPEG", quality=94, optimize=True)
     return path
 
-def _generate_16_9_scene_video(prompt: str, master_context: str = "", duration: str = "10") -> str:
+def _generate_16_9_scene_video(
+    prompt: str,
+    master_context: str = "",
+    duration: str = "10",
+    on_submitted=None,
+) -> str:
     """Generate a 16:9 AI video clip via Kling / Fal video engine."""
     from services.video import generate_video
     full_prompt = (
@@ -243,6 +248,7 @@ def _generate_16_9_scene_video(prompt: str, master_context: str = "", duration: 
         duration="10" if str(duration) in ("10", "15", "20") else "5",
         allow_fal=True,
         max_attempts=1,
+        on_submitted=on_submitted,
     )
     if res and res.get("success") and res.get("video_url"):
         resp = requests.get(res["video_url"], timeout=120)
@@ -1068,6 +1074,82 @@ def produce_instructional_videos(
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
+
+
+
+def persist_practical_scene_provider_submission(
+    job_id: int,
+    scene_number: int,
+    model: str,
+    request_id: str,
+) -> Dict:
+    """Persist provider acceptance before polling; refuse duplicate submissions."""
+    if not request_id or not model:
+        raise ValueError("A provider model and request ID are required.")
+    row = UserContent.query.filter_by(
+        id=int(job_id), source="script_studio"
+    ).with_for_update().first()
+    if not row:
+        raise LookupError("Script Studio job not found.")
+    try:
+        metadata = json.loads(row.content_metadata or "{}")
+    except (TypeError, ValueError):
+        metadata = {}
+    approvals = metadata.get("paid_scene_approvals") or {}
+    approval = approvals.get(str(int(scene_number)))
+    if not isinstance(approval, dict) or approval.get("billing_status") != "charged":
+        raise PermissionError("The scene has no reserved paid approval.")
+    if approval.get("provider_status") in {"accepted", "completed", "unknown"}:
+        if approval.get("provider_request_id") == str(request_id):
+            return {"ok": True, "duplicate_callback": True}
+        raise RuntimeError("A provider request is already recorded for this approval.")
+    if approval.get("provider_status") != "not_submitted":
+        raise RuntimeError("The approval is not in a submit-ready state.")
+
+    approval.update({
+        "provider_status": "accepted",
+        "provider_model": str(model),
+        "provider_request_id": str(request_id),
+        "provider_accepted_at": time.time(),
+    })
+    approvals[str(int(scene_number))] = approval
+    metadata["paid_scene_approvals"] = approvals
+    row.content_metadata = json.dumps(metadata)
+    row.updated_at = datetime.now(timezone.utc)
+    db.session.commit()
+    return {"ok": True, "provider_request_id": str(request_id)}
+
+
+def trim_practical_scene_clip(
+    input_path: str,
+    output_path: str,
+    duration_seconds: float = 2.0,
+    ffmpeg_exe: Optional[str] = None,
+) -> str:
+    """Re-encode the provider's 5-second clip into the approved 2-second insert."""
+    if not os.path.isfile(input_path):
+        raise FileNotFoundError("Generated practical-scene clip is missing.")
+    duration = float(duration_seconds)
+    if duration != 2.0:
+        raise ValueError("Practical-scene fallback is fixed at exactly 2 seconds.")
+    if not ffmpeg_exe:
+        import imageio_ffmpeg
+        ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    command = [
+        ffmpeg_exe, "-y", "-i", input_path,
+        "-t", "2.000", "-an",
+        "-vf", "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,setsar=1",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+        output_path,
+    ]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=180)
+    if result.returncode != 0 or not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
+        raise RuntimeError(f"Practical-scene trim failed: {(result.stderr or '')[-500:]}")
+    actual_duration = probe_media_duration(output_path, ffmpeg_exe=ffmpeg_exe)
+    if actual_duration > 2.1:
+        raise RuntimeError("Practical-scene trim exceeded the 2-second output limit.")
+    return output_path
 
 
 def reserve_approved_practical_scene_generation(job_id: int, scene_number: int) -> Dict:
