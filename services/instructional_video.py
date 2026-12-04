@@ -1098,10 +1098,12 @@ def refund_practical_scene_preaccept_failure(
         metadata = {}
     approvals = metadata.get("paid_scene_approvals") or {}
     approval = approvals.get(str(int(scene_number)))
-    if not isinstance(approval, dict) or approval.get("billing_status") != "charged":
+    if not isinstance(approval, dict):
         return {"ok": False, "error": "No charged approval exists."}
     if approval.get("refund_status") == "refunded":
         return {"ok": True, "already_refunded": True}
+    if approval.get("billing_status") != "charged":
+        return {"ok": False, "error": "No charged approval exists."}
     if approval.get("provider_status") != "not_submitted":
         # Accepted/unknown requests may still incur provider charges.
         return {"ok": False, "error": "Refund blocked: provider acceptance is not definitively ruled out."}
