@@ -1196,5 +1196,5 @@ def test_script_studio_retry_rebinds_only_valid_unused_approvals_to_child_job():
         assert parent_meta["retry_child_id"] == child_id
         db.session.delete(child)
         db.session.delete(parent)
-        db.session.delete(db.session.get(User, admin.id))
+        db.session.delete(db.session.get(User, admin_id))
         db.session.commit()
