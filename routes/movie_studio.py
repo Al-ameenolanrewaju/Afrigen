@@ -578,6 +578,92 @@ def approve_script_studio_paid_scene(job_id):
     }), 201
 
 
+@movie_studio_bp.route('/script-studio/admin/jobs/<int:job_id>/scenes/<int:scene_number>/recover', methods=['POST'])
+@admin_required
+def recover_script_studio_practical_scene(job_id, scene_number):
+    """Recover an already-accepted practical-scene request; never submit or refund."""
+    from services.instructional_video import _recover_approved_practical_scene_asset
+
+    if scene_number < 1:
+        return jsonify({"ok": False, "error": "Scene number must be positive."}), 400
+
+    row = (
+        UserContent.query
+        .filter_by(id=job_id, source="script_studio")
+        .with_for_update()
+        .first()
+    )
+    if not row:
+        return jsonify({"ok": False, "error": "Script Studio job not found."}), 404
+
+    try:
+        metadata = json.loads(row.content_metadata or "{}")
+    except (TypeError, ValueError):
+        metadata = {}
+
+    plan = metadata.get("visual_plan") or {}
+    scene = next(
+        (item for item in (plan.get("scenes") or [])
+         if int(item.get("scene_number") or 0) == scene_number),
+        None,
+    )
+    if not scene or not scene.get("requires_motion"):
+        return jsonify({"ok": False, "error": "This scene is not marked as requiring practical moving footage."}), 409
+
+    saved = (metadata.get("scene_assets") or {}).get(str(scene_number)) or {}
+    if saved.get("kind") == "video" and str(saved.get("url") or "").startswith("https://"):
+        return jsonify({"ok": True, "status": "recovered", "already_saved": True, "asset": saved}), 200
+
+    approval = (metadata.get("paid_scene_approvals") or {}).get(str(scene_number)) or {}
+    if approval.get("billing_status") != "charged":
+        return jsonify({"ok": False, "error": "No charged admin-approved generation exists for this scene."}), 409
+    if approval.get("provider_status") not in {"accepted", "unknown"}:
+        return jsonify({"ok": False, "error": "Only accepted or ambiguous provider requests can be reconciled here."}), 409
+    if not approval.get("provider_request_id") or not approval.get("provider_model"):
+        return jsonify({"ok": False, "error": "The accepted request is missing its durable provider reference."}), 409
+
+    temp_dir = tempfile.mkdtemp(prefix=f"afrigen_admin_recovery_{job_id}_{scene_number}_")
+    try:
+        result = _recover_approved_practical_scene_asset(job_id, scene_number, temp_dir)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception(
+            "Admin practical-scene recovery failed for job %s scene %s",
+            job_id, scene_number,
+        )
+        return jsonify({
+            "ok": False,
+            "status": "recovery_required",
+            "error": "Recovery stopped safely. No new generation was submitted and no refund was issued.",
+        }), 502
+    finally:
+        import shutil
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+    if result.get("ok"):
+        return jsonify({
+            "ok": True,
+            "status": "recovered",
+            "scene_number": scene_number,
+            "asset": result.get("asset"),
+            "already_saved": bool(result.get("already_saved")),
+            "message": "Existing footage was recovered and saved. No new generation or credit charge occurred.",
+        }), 200
+    if result.get("pending"):
+        return jsonify({
+            "ok": True,
+            "status": "pending",
+            "scene_number": scene_number,
+            "message": "The original request is still processing. Retry recovery later; no new generation or refund occurred.",
+        }), 202
+    return jsonify({
+        "ok": False,
+        "status": "recovery_required",
+        "scene_number": scene_number,
+        "error": result.get("error") or "The existing request could not be recovered.",
+    }), 409
+
+
 @movie_studio_bp.route('/script-studio/jobs/<int:job_id>', methods=['GET'])
 @login_required
 def script_studio_job_status(job_id):
