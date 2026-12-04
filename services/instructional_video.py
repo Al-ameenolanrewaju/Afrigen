@@ -1314,8 +1314,6 @@ def _recover_approved_practical_scene_asset(
     temp_dir: str,
 ) -> Dict:
     """Reconcile an already-accepted paid request; this function never submits or refunds."""
-    import fal_client
-
     row = db.session.get(UserContent, int(job_id))
     if not row or row.source != "script_studio":
         return {"ok": False, "error": "Script Studio job not found."}
@@ -1348,6 +1346,10 @@ def _recover_approved_practical_scene_asset(
             }
     if state not in {"accepted", "unknown"} or not request_id or not model:
         return {"ok": False, "pending": True, "error": "No accepted request is available to reconcile."}
+
+    # Import the provider client only when reconciliation is actually needed.
+    # A completed, already-persisted asset must be restorable without provider access.
+    import fal_client
 
     # Provider status/result are read-only operations. Never call submit here.
     status = fal_client.status(model, request_id)
