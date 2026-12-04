@@ -1034,3 +1034,21 @@ def test_production_worker_uses_recovered_practical_clip_in_final_master(monkeyp
         db.session.delete(job)
         db.session.delete(user)
         db.session.commit()
+
+
+def test_camera_rotation_does_not_trigger_practical_motion_gate():
+    scene = {
+        "title": "Clipper Anatomy",
+        "visual_direction": "Close-up rotating shot of a hair clipper with labelled callouts.",
+        "vo_en": "Identify the body, motor housing, blade assembly and power switch.",
+    }
+    assert _scene_requires_motion_demo(scene) is False
+
+
+def test_physical_rotation_still_triggers_practical_motion_gate():
+    scene = {
+        "title": "Blade adjustment",
+        "visual_direction": "Rotate the blade assembly by hand to align it.",
+        "vo_en": "Demonstrate the adjustment.",
+    }
+    assert _scene_requires_motion_demo(scene) is True
