@@ -105,6 +105,55 @@ def build_action_clip_prompt(scene_plan: Dict[str, Any]) -> str:
     )
 
 
+
+def validate_paid_scene_approval(
+    approval: Any,
+    *,
+    job_id: int,
+    user_id: int,
+    scene_number: int,
+    provider_model: str,
+    duration_seconds: int,
+    estimated_cost_usd: float,
+    now: Optional[float] = None,
+) -> bool:
+    """Fail-closed validation for a server-loaded, one-scene paid approval.
+
+    The caller must load this record from trusted job metadata under an
+    administrator-only workflow. User-supplied request fields are not approval.
+    """
+    if not isinstance(approval, dict):
+        return False
+    try:
+        expires_at = float(approval.get("expires_at") or 0)
+        max_cost = float(approval.get("max_provider_cost_usd"))
+        approved_duration = int(approval.get("duration_seconds"))
+        approved_scene = int(approval.get("scene_number"))
+        approved_job = int(approval.get("job_id"))
+        approved_user = int(approval.get("user_id"))
+        requested_duration = int(duration_seconds)
+        estimated_cost = float(estimated_cost_usd)
+        current_time = float(now if now is not None else time.time())
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+    return bool(
+        approval.get("status") == "approved"
+        and approval.get("approval_id")
+        and approval.get("approved_by")
+        and approval.get("consumed") is False
+        and approved_job == int(job_id)
+        and approved_user == int(user_id)
+        and approved_scene == int(scene_number)
+        and approval.get("provider_model") == str(provider_model)
+        and approved_duration == 5
+        and requested_duration == 5
+        and estimated_cost >= 0
+        and max_cost >= estimated_cost
+        and expires_at > current_time
+    )
+
+
 def pixabay_stock_video_search(
     query: str,
     scene_plan: Dict[str, Any],
@@ -190,6 +239,11 @@ def resolve_scene_visual(
     fal_generate: Optional[Callable[[str, int], Dict[str, Any]]] = None,
     allow_paid_generation: bool = False,
     credits_approved: bool = False,
+    paid_approval: Optional[Dict[str, Any]] = None,
+    job_id: Optional[int] = None,
+    user_id: Optional[int] = None,
+    provider_model: Optional[str] = None,
+    estimated_cost_usd: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Select uploaded > licensed stock > opt-in FAL; never substitute filler."""
     number = int(scene_plan.get("scene_number") or 0)
@@ -207,17 +261,29 @@ def resolve_scene_visual(
             # A stock outage must not cause unrelated footage to be used.
             pass
 
-    if allow_paid_generation and credits_approved and fal_generate:
-        duration = int(scene_plan.get("fallback_duration_seconds") or 2)
-        duration = max(2, min(duration, 2))
+    approval_valid = validate_paid_scene_approval(
+        paid_approval,
+        job_id=job_id,
+        user_id=user_id,
+        scene_number=number,
+        provider_model=provider_model or "",
+        duration_seconds=5,
+        estimated_cost_usd=estimated_cost_usd if estimated_cost_usd is not None else -1,
+    )
+    if allow_paid_generation and credits_approved and approval_valid and fal_generate:
+        # Current provider minimum is 5 seconds. The editor trims this to the
+        # requested 2-second insert after download; approval covers all 5 seconds.
+        provider_duration = 5
         try:
-            result = fal_generate(build_action_clip_prompt(scene_plan), duration)
-            if isinstance(result, dict) and result.get("success") and result.get("url"):
+            result = fal_generate(build_action_clip_prompt(scene_plan), provider_duration)
+            if isinstance(result, dict) and result.get("success") and (result.get("url") or result.get("video_url")):
                 return {
                     "status": "selected",
                     "source": "generated_fallback",
                     "asset": result,
-                    "duration_seconds": duration,
+                    "provider_duration_seconds": provider_duration,
+                    "duration_seconds": 2,
+                    "trim_to_seconds": 2,
                     "scene_number": number,
                 }
         except Exception:
