@@ -1042,7 +1042,7 @@ def test_camera_rotation_does_not_trigger_practical_motion_gate():
         "visual_direction": "Close-up rotating shot of a hair clipper with labelled callouts.",
         "vo_en": "Identify the body, motor housing, blade assembly and power switch.",
     }
-    assert _script_requires_motion_demos([scene]) is False
+    assert _script_requires_motion_demos({"scenes": [scene]}) is False
 
 
 def test_physical_rotation_still_triggers_practical_motion_gate():
@@ -1051,4 +1051,4 @@ def test_physical_rotation_still_triggers_practical_motion_gate():
         "visual_direction": "Rotate the blade assembly by hand to align it.",
         "vo_en": "Demonstrate the adjustment.",
     }
-    assert _script_requires_motion_demos([scene]) is True
+    assert _script_requires_motion_demos({"scenes": [scene]}) is True
