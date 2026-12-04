@@ -125,9 +125,34 @@
             ></textarea>
           </div>
 
-          <input type="hidden" name="language_mode" value="both">
-          <input type="hidden" name="visual_mode" value="storyboard">
-          <input type="hidden" name="voice_id" value="en-NG-AbeoNeural">
+          <div class="ss-scene-pill mb-3">
+            <h6 class="text-warning fw-bold mb-3"><i class="fa-solid fa-sliders me-2"></i>Your production settings</h6>
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label for="languageMode" class="form-label text-light small fw-semibold">Narration language</label>
+                <select id="languageMode" name="language_mode" class="form-select ss-input">
+                  <option value="both" selected>English + Nigerian Pidgin</option>
+                  <option value="en">English only</option>
+                  <option value="pidgin">Nigerian Pidgin only</option>
+                </select>
+              </div>
+              <div class="col-md-6">
+                <label for="voiceId" class="form-label text-light small fw-semibold">Narrator voice</label>
+                <select id="voiceId" name="voice_id" class="form-select ss-input">
+                  <option value="en-NG-AbeoNeural" selected>Male voice</option>
+                  <option value="en-NG-EzinneNeural">Female voice</option>
+                </select>
+              </div>
+              <div class="col-12">
+                <label for="visualMode" class="form-label text-light small fw-semibold">Visual production mode</label>
+                <select id="visualMode" name="visual_mode" class="form-select ss-input">
+                  <option value="storyboard" selected>Intelligent scene planning (recommended)</option>
+                  <option value="ai_video">AI-generated video scenes</option>
+                </select>
+                <div class="form-text text-light opacity-75">Afrigen still prioritizes your footage and suitable licensed footage for practical demonstrations.</div>
+              </div>
+            </div>
+          </div>
 
           <button type="submit" class="btn ss-generate w-100 py-3 fw-bold">
             <i class="fa-solid fa-film me-2"></i> Render 1080p Broadcast Master(s)
