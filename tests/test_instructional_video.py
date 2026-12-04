@@ -1083,11 +1083,12 @@ def test_script_studio_retry_requires_fresh_approval_for_each_missing_motion_sce
         db.session.add(parent)
         db.session.commit()
         parent_id = parent.id
+        admin_id = admin.id
         before_count = UserContent.query.filter_by(source="script_studio").count()
 
     client = app.test_client()
     with client.session_transaction() as session:
-        session["_user_id"] = str(admin.id)
+        session["_user_id"] = str(admin_id)
         session["_fresh"] = True
     with patch("routes.main.is_admin_user", return_value=True):
         response = client.post(f"/movie-studio/script-studio/admin/jobs/{parent_id}/retry")
@@ -1159,6 +1160,7 @@ def test_script_studio_retry_rebinds_only_valid_unused_approvals_to_child_job():
         db.session.add(parent)
         db.session.commit()
         parent_id = parent.id
+        admin_id = admin.id
         parent_meta = json.loads(parent.content_metadata)
         for approval in parent_meta["paid_scene_approvals"].values():
             approval["job_id"] = parent_id
@@ -1167,7 +1169,7 @@ def test_script_studio_retry_rebinds_only_valid_unused_approvals_to_child_job():
 
     client = app.test_client()
     with client.session_transaction() as session:
-        session["_user_id"] = str(admin.id)
+        session["_user_id"] = str(admin_id)
         session["_fresh"] = True
     with patch("routes.main.is_admin_user", return_value=True):
         response = client.post(f"/movie-studio/script-studio/admin/jobs/{parent_id}/retry")
