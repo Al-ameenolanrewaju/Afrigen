@@ -767,7 +767,10 @@ def produce_instructional_videos(
     # Practical actions require actual moving footage. Static AI images are not
     # accepted as demonstrations; missing action footage is reported explicitly.
 
-    languages = ["en", "pcm"] if language_mode == "both" else [language_mode if language_mode in ("en", "pcm") else "en"]
+    language_mode = {"pidgin": "pcm", "nigerian_pidgin": "pcm", "english": "en"}.get(str(language_mode or "").strip().lower(), str(language_mode or "").strip().lower())
+    if language_mode not in {"both", "en", "pcm"}:
+        language_mode = "both"
+    languages = ["en", "pcm"] if language_mode == "both" else [language_mode]
     master_prompt = parsed_script.get("master_prompt") or ""
     course = parsed_script.get("course") or ""
     lesson = parsed_script.get("lesson") or "Afrigen Instructional Lesson"
@@ -979,11 +982,14 @@ def produce_instructional_videos(
             for idx, sc in enumerate(scenes, start=1):
                 s_num = int(sc.get("scene_number") or idx)
                 vis_path, is_vid = visual_assets[s_num]
-                vo_text = sc.get("vo_en") if lang == "en" else (sc.get("vo_pcm") or sc.get("vo_en"))
+                vo_text = sc.get("vo_en") if lang == "en" else sc.get("vo_pcm")
 
                 audio_path = None
-                if lang == "en" and not (vo_text and vo_text.strip()):
-                    raise ValueError(f"Scene {s_num} has no English narration; refusing to publish a silent master.")
+                narration_label = "English" if lang == "en" else "Nigerian Pidgin"
+                if not (vo_text and str(vo_text).strip()):
+                    raise ValueError(
+                        f"Scene {s_num} has no {narration_label} narration; refusing to substitute another language or publish an incomplete master."
+                    )
                 # Do not hold a still scene open until its nominal timetable
                 # slot ends after the explanation has finished. Match each
                 # scene to its actual narration length, with only a short
