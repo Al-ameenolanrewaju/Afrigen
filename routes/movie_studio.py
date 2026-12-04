@@ -19,7 +19,7 @@ from models import (
     StoryboardFrame, MovieAudioTrack, MovieTimeline, MovieRenderJob, UserContent, User
 )
 from services.entitlements import can_access_movie_studio, get_user_entitlements
-from routes.main import admin_required
+from routes.main import admin_required, is_admin_user
 from utils.validation import validate_clean_text
 from services.movie_studio import (
     generate_screenplay_treatment, generate_character_portrait_asset,
@@ -415,7 +415,7 @@ def script_studio():
             meta = {}
         jobs.append({"record": row, "meta": meta})
 
-    return render_template('main/movie_studio/script_studio.html', jobs=jobs)
+    return render_template('main/movie_studio/script_studio.html', jobs=jobs, is_admin=is_admin_user(current_user))
 
 
 @movie_studio_bp.route('/script-studio/parse', methods=['POST'])
