@@ -189,6 +189,7 @@ def validate_paid_scene_approval(
         approval.get("status") == "approved"
         and approval.get("approval_id") and approval.get("approved_by")
         and approval.get("consumed") is False
+        and approval.get("billing_status", "not_reserved") == "not_reserved"
         and approved_job == expected_job and approved_user == expected_user
         and approved_scene == expected_scene
         and approval.get("provider_model") == str(provider_model)

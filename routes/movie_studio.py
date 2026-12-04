@@ -5,6 +5,7 @@ Full AI filmmaking workspace restricted strictly to Director Tier (Tier 3) and A
 import json
 import logging
 import os
+import re
 import tempfile
 import time
 import uuid
@@ -29,6 +30,18 @@ from services.movie_studio import (
 
 movie_studio_bp = Blueprint('movie_studio', __name__, url_prefix='/movie-studio')
 logger = logging.getLogger(__name__)
+
+
+def _script_studio_public_status(value):
+    """Keep infrastructure/provider details out of customer-facing job cards."""
+    message = str(value or "")
+    if re.search(
+        r"\b(fal(?:[_ -]?client)?|kling|pixabay|cloudflare|supabase|openai|hugging\s*face|elevenlabs)\b",
+        message,
+        re.IGNORECASE,
+    ):
+        return "Scene footage needs attention. Use the recovery action or contact support."
+    return message
 
 
 def _movie_media_response(url, asset_type, asset_id):
@@ -407,15 +420,56 @@ def script_studio():
         .limit(15)
         .all()
     )
-    jobs = []
+    seen_ids = {row.id for row in raw_jobs}
+    referenced_ids = set()
+    parsed_metas = {}
     for row in raw_jobs:
         try:
             meta = json.loads(row.content_metadata or "{}")
         except (TypeError, ValueError):
             meta = {}
+        parsed_metas[row.id] = meta
+        for ref_key in ("retry_child_id", "retry_parent_id"):
+            ref_val = meta.get(ref_key)
+            if ref_val:
+                try:
+                    ref_id = int(ref_val)
+                    if ref_id not in seen_ids:
+                        referenced_ids.add(ref_id)
+                except (TypeError, ValueError):
+                    pass
+
+    if referenced_ids:
+        extra_rows = (
+            UserContent.query.filter(
+                UserContent.id.in_(referenced_ids),
+                UserContent.user_id == current_user.id,
+                UserContent.source == "script_studio",
+            )
+            .all()
+        )
+        for extra in extra_rows:
+            raw_jobs.append(extra)
+            try:
+                parsed_metas[extra.id] = json.loads(extra.content_metadata or "{}")
+            except (TypeError, ValueError):
+                parsed_metas[extra.id] = {}
+        raw_jobs.sort(key=lambda r: (r.created_at or __import__("datetime").datetime.min, r.id), reverse=True)
+
+    jobs = []
+    for row in raw_jobs:
+        meta = dict(parsed_metas.get(row.id, {}))
+        meta["stage"] = _script_studio_public_status(meta.get("stage"))
+        meta["error"] = _script_studio_public_status(meta.get("error"))
+        meta["retry_error"] = _script_studio_public_status(meta.get("retry_error"))
         jobs.append({"record": row, "meta": meta})
 
-    return render_template('main/movie_studio/script_studio.html', jobs=jobs, is_admin=is_admin_user(current_user))
+    return render_template(
+        'main/movie_studio/script_studio.html',
+        jobs=jobs,
+        is_admin=is_admin_user(current_user),
+        now_ts=time.time(),
+    )
 
 
 @movie_studio_bp.route('/script-studio/parse', methods=['POST'])
@@ -499,173 +553,16 @@ def script_studio_render():
 @movie_studio_bp.route('/script-studio/admin/jobs/<int:job_id>/retry', methods=['POST'])
 @admin_required
 def retry_script_studio_job(job_id):
-    """Rebuild a failed Script Studio job from its original prompt as a new record."""
-    from services.instructional_video import start_instructional_production_job
+    """Create, deduplicate, or resume a Script Studio retry job safely."""
+    from services.instructional_video import get_or_create_practical_retry_job
 
-    row = (UserContent.query.filter_by(
-        id=job_id, source="script_studio"
-    ).with_for_update().first())
-    if not row:
-        return jsonify({"ok": False, "error": "Script Studio job not found."}), 404
-    if row.status != "failed":
-        return jsonify({"ok": False, "error": "Only failed Script Studio jobs can be retried."}), 409
-    if not (row.body or "").strip():
-        return jsonify({"ok": False, "error": "The original lesson prompt is missing; this job cannot be retried safely."}), 409
-
-    try:
-        parent_meta = json.loads(row.content_metadata or "{}")
-    except (TypeError, ValueError):
-        parent_meta = {}
-    if parent_meta.get("retry_child_id"):
-        return jsonify({
-            "ok": False,
-            "error": "A retry has already been created for this job.",
-            "retry_job_id": parent_meta["retry_child_id"],
-        }), 409
-    if parent_meta.get("retry_in_progress"):
-        return jsonify({"ok": False, "error": "A retry is already being prepared for this job."}), 409
-
-    language_mode = parent_meta.get("language_mode", "both")
-    if language_mode not in {"both", "en", "pcm"}:
-        language_mode = "both"
-    visual_mode = parent_meta.get("visual_mode", "storyboard")
-    if visual_mode not in {"storyboard", "ai_video"}:
-        visual_mode = "storyboard"
-    voice_id = parent_meta.get("voice_id", "en-NG-AbeoNeural")
-    if voice_id not in {"en-NG-AbeoNeural", "en-NG-EzinneNeural"}:
-        voice_id = "en-NG-AbeoNeural"
-    owner = db.session.get(User, row.user_id)
-    if not owner:
-        return jsonify({"ok": False, "error": "The original job owner could not be found."}), 409
-
-    # A retry is a new job, so only safe, durable assets and still-unused,
-    # unexpired approvals may be carried forward. Paid approvals are rebound to
-    # the child job before it is committed to the queue; consumed/provider
-    # request state is never copied.
-    from services.instructional_video import parse_production_script, _saved_asset_satisfies_scene
-    from services.visual_intelligence import build_visual_intelligence_plan, validate_paid_scene_approval
-    from services.video import KLING_T2V_MODEL, estimate_fal_video_cost
-
-    parsed_retry = parse_production_script(row.body, user=owner, language_mode=language_mode)
-    retry_plan = build_visual_intelligence_plan(parsed_retry)
-    retry_scenes = retry_plan.get("scenes") or []
-    parent_assets = parent_meta.get("scene_assets") or {}
-    parent_approvals = parent_meta.get("paid_scene_approvals") or {}
-    retry_assets = {}
-    transferable_approvals = {}
-    missing_approval_scenes = []
-
-    for scene_plan in retry_scenes:
-        scene_number = int(scene_plan.get("scene_number") or 0)
-        scene_key = str(scene_number)
-        asset = parent_assets.get(scene_key) or {}
-        if _saved_asset_satisfies_scene(scene_plan, asset):
-            retry_assets[scene_key] = dict(asset)
-            continue
-        if not scene_plan.get("requires_motion"):
-            continue
-
-        approval = parent_approvals.get(scene_key)
-        estimated_cost = estimate_fal_video_cost(KLING_T2V_MODEL, "5")
-        if validate_paid_scene_approval(
-            approval,
-            job_id=row.id,
-            user_id=row.user_id,
-            scene_number=scene_number,
-            provider_model=KLING_T2V_MODEL,
-            duration_seconds=5,
-            estimated_cost_usd=estimated_cost,
-        ) and approval.get("billing_status") == "not_reserved":
-            transferable_approvals[scene_key] = dict(approval)
-        else:
-            missing_approval_scenes.append(scene_number)
-
-    if missing_approval_scenes:
-        scene_labels = ", ".join(str(number) for number in missing_approval_scenes)
-        return jsonify({
-            "ok": False,
-            "error": (
-                f"Approve the practical footage for scene(s) {scene_labels} before retrying. "
-                "No retry job was created and no credits were charged."
-            ),
-            "missing_approval_scenes": missing_approval_scenes,
-            "requires_admin_approval": True,
-        }), 409
-
-    def _retry_metadata_for_child(child_job_id):
-        child_approvals = {}
-        for scene_key, source_approval in transferable_approvals.items():
-            cloned = dict(source_approval)
-            cloned.update({
-                "approval_id": uuid.uuid4().hex,
-                "job_id": int(child_job_id),
-                "user_id": int(row.user_id),
-                "consumed": False,
-                "billing_status": "not_reserved",
-            })
-            for transient_key in (
-                "credit_cost", "provider_cost_estimate_usd", "provider_status",
-                "provider_request_id", "provider_error", "provider_accepted_at",
-                "reserved_at", "completed_at", "refund_status", "refunded_at",
-                "recovery_required",
-            ):
-                cloned.pop(transient_key, None)
-            child_approvals[scene_key] = cloned
-        return {
-            "scene_assets": retry_assets,
-            "paid_scene_approvals": child_approvals,
-            "retry_parent_id": int(row.id),
-        }
-
-    # Persist a retry lease before creating the child record to prevent duplicate
-    # clicks/admin requests from creating multiple videos.
-    parent_meta["retry_in_progress"] = True
-    row.content_metadata = json.dumps(parent_meta)
-    db.session.commit()
-
-    try:
-        ok, result = start_instructional_production_job(
-            app_obj=current_app._get_current_object(),
-            user_id=row.user_id,
-            raw_script=row.body,
-            language_mode=language_mode,
-            visual_mode=visual_mode,
-            voice_id=voice_id,
-            user=owner,
-            sync=False,
-            initial_metadata=_retry_metadata_for_child,
-        )
-        if not ok or not result.get("job_id"):
-            raise ValueError(result.get("error") or "Afrigen could not create the retry job.")
-
-        # The retry is a fresh record with a newly parsed plan. No old scene assets,
-        # paid approvals, provider request IDs, or output URLs are copied across.
-        parent = db.session.get(UserContent, job_id)
-        meta = json.loads(parent.content_metadata or "{}")
-        meta.pop("retry_in_progress", None)
-        meta["retry_child_id"] = int(result["job_id"])
-        parent.content_metadata = json.dumps(meta)
-        db.session.commit()
-        return jsonify({
-            "ok": True,
-            "original_job_id": job_id,
-            "job_id": int(result["job_id"]),
-            "status": "queued",
-            "message": "A fresh retry job was queued using the original prompt and current scene planner.",
-        }), 202
-    except Exception as exc:
-        db.session.rollback()
-        parent = db.session.get(UserContent, job_id)
-        if parent:
-            try:
-                meta = json.loads(parent.content_metadata or "{}")
-            except (TypeError, ValueError):
-                meta = {}
-            meta.pop("retry_in_progress", None)
-            parent.content_metadata = json.dumps(meta)
-            db.session.commit()
-        logger.exception("Script Studio retry failed for original job %s", job_id)
-        return jsonify({"ok": False, "error": str(exc)}), 422
+    status_code, payload = get_or_create_practical_retry_job(
+        app_obj=current_app._get_current_object(),
+        original_job_id=job_id,
+    )
+    if payload.get("error"):
+        payload["error"] = _script_studio_public_status(payload["error"])
+    return jsonify(payload), status_code
 
 
 @movie_studio_bp.route('/script-studio/admin/jobs/<int:job_id>/approve-scene', methods=['POST'])
@@ -710,17 +607,45 @@ def approve_script_studio_paid_scene(job_id):
     if saved.get("url") and saved.get("kind") == "video":
         return jsonify({"ok": False, "error": "This scene already has saved video footage."}), 409
 
+    existing_request = (metadata.get("provider_requests") or {}).get(str(scene_number)) or {}
+    if existing_request.get("request_id") and existing_request.get("status") in {
+        "accepted", "pending", "unknown", "completed", "failed", "expired"
+    }:
+        return jsonify({
+            "ok": False,
+            "error": (
+                f"Scene {scene_number} already has an existing generation record. "
+                "Recover its result or request manual review before authorizing another request."
+            ),
+        }), 409
+
     estimated_cost = estimate_fal_video_cost(KLING_T2V_MODEL, "5")
     if max_cost_usd < estimated_cost:
         return jsonify({"ok": False, "error": "Spend cap is below the current 5-second estimate."}), 400
 
     approvals = metadata.setdefault("paid_scene_approvals", {})
     existing = approvals.get(str(scene_number))
+    if isinstance(existing, dict) and existing.get("billing_status") == "charged":
+        if existing.get("provider_status") in {"accepted", "unknown"}:
+            message = (
+                f"Scene {scene_number} already has an accepted request awaiting recovery. "
+                "Recover the existing footage instead of creating a new approval."
+            )
+        else:
+            message = (
+                f"Scene {scene_number} already has a charged generation reservation. "
+                "Resolve its existing status before authorizing another request."
+            )
+        return jsonify({
+            "ok": False,
+            "error": message,
+        }), 409
     try:
         existing_is_active = (
             isinstance(existing, dict)
             and existing.get("status") == "approved"
             and existing.get("consumed") is False
+            and existing.get("billing_status", "not_reserved") == "not_reserved"
             and float(existing.get("expires_at") or 0) > time.time()
         )
     except (TypeError, ValueError, OverflowError):
@@ -732,6 +657,7 @@ def approve_script_studio_paid_scene(job_id):
         "status": "approved",
         "approval_id": uuid.uuid4().hex,
         "approved_by": int(current_user.id),
+        "original_job_id": int(metadata.get("retry_parent_id") or row.id),
         "job_id": int(row.id),
         "user_id": int(row.user_id),
         "scene_number": scene_number,
@@ -744,6 +670,9 @@ def approve_script_studio_paid_scene(job_id):
         "billing_status": "not_reserved",
         "created_at": time.time(),
     }
+    if isinstance(existing, dict):
+        approval_history = metadata.setdefault("paid_scene_approval_history", {})
+        approval_history.setdefault(str(scene_number), []).append(dict(existing))
     approvals[str(scene_number)] = approval
     row.content_metadata = json.dumps(metadata)
     row.updated_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
@@ -801,11 +730,14 @@ def recover_script_studio_practical_scene(job_id, scene_number):
         return jsonify({"ok": True, "status": "recovered", "already_saved": True, "asset": saved}), 200
 
     approval = (metadata.get("paid_scene_approvals") or {}).get(str(scene_number)) or {}
+    req_entry = (metadata.get("provider_requests") or {}).get(str(scene_number)) or {}
     if approval.get("billing_status") != "charged":
         return jsonify({"ok": False, "error": "No charged admin-approved generation exists for this scene."}), 409
-    if approval.get("provider_status") not in {"accepted", "unknown"}:
+    if approval.get("provider_status") not in {"accepted", "unknown", "completed"}:
         return jsonify({"ok": False, "error": "Only accepted or ambiguous provider requests can be reconciled here."}), 409
-    if not approval.get("provider_request_id") or not approval.get("provider_model"):
+    request_id = approval.get("provider_request_id") or req_entry.get("request_id")
+    model = approval.get("provider_model") or req_entry.get("model")
+    if not request_id or not model:
         return jsonify({"ok": False, "error": "The accepted request is missing its durable provider reference."}), 409
 
     temp_dir = tempfile.mkdtemp(prefix=f"afrigen_admin_recovery_{job_id}_{scene_number}_")
@@ -827,12 +759,15 @@ def recover_script_studio_practical_scene(job_id, scene_number):
         shutil.rmtree(temp_dir, ignore_errors=True)
 
     if result.get("ok"):
+        refreshed = db.session.get(UserContent, job_id)
+        refreshed_meta = json.loads((refreshed.content_metadata if refreshed else None) or "{}")
         return jsonify({
             "ok": True,
             "status": "recovered",
             "scene_number": scene_number,
             "asset": result.get("asset"),
             "already_saved": bool(result.get("already_saved")),
+            "recovery_required": bool(refreshed_meta.get("recovery_required")),
             "message": "Existing footage was recovered and saved. No new generation or credit charge occurred.",
         }), 200
     if result.get("pending"):
@@ -842,12 +777,14 @@ def recover_script_studio_practical_scene(job_id, scene_number):
             "scene_number": scene_number,
             "message": "The original request is still processing. Retry recovery later; no new generation or refund occurred.",
         }), 202
+    status_code = 502 if result.get("provider_state") == "COMPLETED" else 409
     return jsonify({
         "ok": False,
         "status": "recovery_required",
+        "provider_state": result.get("provider_state"),
         "scene_number": scene_number,
         "error": result.get("error") or "The existing request could not be recovered.",
-    }), 409
+    }), status_code
 
 
 @movie_studio_bp.route('/script-studio/jobs/<int:job_id>', methods=['GET'])
@@ -866,10 +803,24 @@ def script_studio_job_status(job_id):
         "status": row.status,
         "title": row.title,
         "progress": meta.get("progress", 0),
-        "stage": meta.get("stage", ""),
+        "stage": _script_studio_public_status(meta.get("stage", "")),
         "outputs": meta.get("outputs", {}),
         "spec": meta.get("spec", ""),
-        "error": meta.get("error"),
+        "error": _script_studio_public_status(meta.get("error")),
+        "recovery_required": bool(meta.get("recovery_required")),
+        "safe_to_retry": bool(meta.get("safe_to_retry")),
+        "retry_parent_id": meta.get("retry_parent_id"),
+        "retry_child_id": meta.get("retry_child_id"),
+        "scene_assets": {
+            str(k): {"kind": v.get("kind"), "scene_number": v.get("scene_number")}
+            for k, v in (meta.get("scene_assets") or {}).items()
+            if isinstance(v, dict)
+        },
+        "provider_requests": {
+            str(k): {"status": v.get("status"), "scene_number": v.get("scene_number")}
+            for k, v in (meta.get("provider_requests") or {}).items()
+            if isinstance(v, dict)
+        },
     })
 
 
@@ -921,7 +872,7 @@ def recover_script_studio_69():
                 recovered.append(scene_number)
                 continue
 
-            status = fal_client.status(model, request_id, logs=False)
+            status = fal_client.status(model, request_id)
             state = str(getattr(status, "status", status)).upper()
             if "COMPLETED" not in state:
                 return jsonify({
@@ -931,8 +882,8 @@ def recover_script_studio_69():
                 }), 409
 
             result = fal_client.result(model, request_id)
-            video = result.get("video") if isinstance(result, dict) else None
-            video_url = video.get("url") if isinstance(video, dict) else None
+            from services.video import _extract_fal_video_url
+            video_url = _extract_fal_video_url(result)
             if not video_url or not str(video_url).startswith("https://"):
                 return jsonify({
                     "success": False,

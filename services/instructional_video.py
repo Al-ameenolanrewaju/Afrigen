@@ -232,11 +232,77 @@ def _generate_16_9_scene_image(prompt: str, master_context: str = "") -> str:
         image.save(path, format="JPEG", quality=94, optimize=True)
     return path
 
+def persist_scene_provider_request(
+    job_id: int,
+    scene_number: int,
+    model: str,
+    request_id: str,
+    provider: str = "fal",
+    status: str = "accepted",
+) -> Dict:
+    """Persist an accepted provider request ID immediately before polling."""
+    if not request_id or not model:
+        raise ValueError("A provider model and request ID are required.")
+    row = UserContent.query.filter_by(
+        id=int(job_id), source="script_studio"
+    ).with_for_update().first()
+    if not row:
+        raise LookupError("Script Studio job not found.")
+    persisted_job_id = int(row.id)
+    try:
+        metadata = json.loads(row.content_metadata or "{}")
+    except (TypeError, ValueError):
+        metadata = {}
+    requests_map = metadata.setdefault("provider_requests", {})
+    scene_key = str(int(scene_number))
+    existing = requests_map.get(scene_key) or {}
+    same_request = existing.get("request_id") == str(request_id)
+    if same_request:
+        if existing.get("status") == status:
+            return {"ok": True, "duplicate_callback": True, "request_id": str(request_id)}
+        existing["status"] = str(status)
+        requests_map[scene_key] = existing
+    if (
+        existing.get("request_id")
+        and not same_request
+        and existing.get("status") in {"accepted", "pending", "completed"}
+    ):
+        raise RuntimeError("A different accepted provider request is already associated with this scene.")
+    original_job_id = int(metadata.get("retry_parent_id") or metadata.get("retry_of_job_id") or row.id)
+    retry_job_id = int(row.id) if original_job_id != int(row.id) else None
+    requests_map[scene_key] = {
+        "job_id": int(row.id),
+        "original_job_id": original_job_id,
+        "retry_job_id": retry_job_id,
+        "scene_number": int(scene_number),
+        "model": str(model),
+        "provider": str(provider),
+        "request_id": str(request_id),
+        "submitted_at": existing.get("submitted_at") or time.time(),
+        "status": str(status),
+    }
+    try:
+        row.content_metadata = json.dumps(metadata)
+        row.updated_at = datetime.now(timezone.utc)
+        db.session.commit()
+        return {"ok": True, "request_id": str(request_id)}
+    except Exception:
+        db.session.rollback()
+        logger.exception(
+            "Could not persist accepted provider request for Script Studio job %s scene %s",
+            persisted_job_id,
+            scene_number,
+        )
+        raise
+
+
 def _generate_16_9_scene_video(
     prompt: str,
     master_context: str = "",
     duration: str = "10",
     on_submitted=None,
+    job_content_id: Optional[int] = None,
+    scene_number: Optional[int] = None,
 ) -> str:
     """Generate a 16:9 AI video clip via Kling / Fal video engine."""
     from services.video import generate_video
@@ -244,6 +310,13 @@ def _generate_16_9_scene_video(
         f"{prompt}. {master_context[:160]}. "
         "16:9 widescreen 1080p crisp studio lighting, smooth camera stability, no text."
     ).strip()
+
+    submitted_cb = on_submitted
+    if submitted_cb is None and job_content_id and scene_number is not None:
+        def _persist_non_practical(model: str, request_id: str) -> None:
+            persist_scene_provider_request(int(job_content_id), int(scene_number), model, request_id)
+        submitted_cb = _persist_non_practical
+
     res = generate_video(
         prompt=full_prompt,
         style="realistic",
@@ -251,7 +324,7 @@ def _generate_16_9_scene_video(
         duration="10" if str(duration) in ("10", "15", "20") else "5",
         allow_fal=True,
         max_attempts=1,
-        on_submitted=on_submitted,
+        on_submitted=submitted_cb,
     )
     if res and res.get("success") and res.get("video_url"):
         resp = requests.get(res["video_url"], timeout=120)
@@ -261,6 +334,21 @@ def _generate_16_9_scene_video(
         with open(path, "wb") as f:
             f.write(resp.content)
         return path
+    if res and res.get("accepted") and res.get("request_id") and job_content_id and scene_number is not None:
+        try:
+            persist_scene_provider_request(
+                int(job_content_id),
+                int(scene_number),
+                str(res.get("model") or "fal-ai/kling-video/v1/standard/text-to-video"),
+                str(res["request_id"]),
+                status="unknown",
+            )
+        except Exception:
+            logger.exception(
+                "Could not re-persist accepted Script Studio request for job %s scene %s",
+                job_content_id,
+                scene_number,
+            )
     detail = (res or {}).get("error") or "Unknown FAL video generation error."
     logger.error(
         "FAL scene generation failed: request_id=%s detail=%s",
@@ -736,10 +824,37 @@ def _create_clipper_anatomy_visual(output_path: str) -> str:
     return output_path
 
 
-def _saved_asset_satisfies_scene(scene_plan: Dict, asset: Dict) -> bool:
-    """Accept only durable assets whose media type and license record are adequate."""
+def _saved_asset_satisfies_scene(
+    scene_plan: Dict,
+    asset: Dict,
+    expected_job_id: Optional[int] = None,
+) -> bool:
+    """Accept only durable assets whose media type, ownership, and license record match."""
     if not isinstance(asset, dict) or not str(asset.get("url") or "").startswith("https://"):
         return False
+    expected_scene = scene_plan.get("scene_number")
+    if expected_scene is not None and asset.get("scene_number") is not None:
+        try:
+            if int(asset.get("scene_number")) != int(expected_scene):
+                return False
+        except (TypeError, ValueError):
+            return False
+    if expected_job_id is not None and asset.get("job_id") is not None:
+        try:
+            if int(asset.get("job_id")) != int(expected_job_id):
+                return False
+        except (TypeError, ValueError):
+            return False
+    if asset.get("source") == "approved_generated_fallback":
+        try:
+            if (
+                expected_job_id is None
+                or int(asset.get("job_id")) != int(expected_job_id)
+                or int(asset.get("scene_number")) != int(expected_scene)
+            ):
+                return False
+        except (TypeError, ValueError):
+            return False
     if asset.get("source") == "approved_stock":
         if not asset.get("license") or not str(asset.get("source_url") or "").startswith("https://"):
             return False
@@ -827,7 +942,9 @@ def produce_instructional_videos(
             scene_requires_motion = bool(scene_plan.get("requires_motion"))
             # A practical demonstration is valid only when its saved source is
             # moving footage. Legacy storyboard stills are deliberately ignored.
-            usable_saved_asset = _saved_asset_satisfies_scene(scene_plan, saved)
+            usable_saved_asset = _saved_asset_satisfies_scene(
+                scene_plan, saved, expected_job_id=job_content_id
+            )
             force_regenerate = bool(_read_job_meta().get("force_regenerate_scene_assets"))
             if not force_regenerate and usable_saved_asset:
                 suffix = ".mp4" if saved["kind"] == "video" else ".jpg"
@@ -894,6 +1011,8 @@ def produce_instructional_videos(
                         "source_url": stock_asset.get("source_url"),
                         "author": stock_asset.get("author"),
                         "asset_id": stock_asset.get("asset_id"),
+                        "job_id": int(job_content_id) if job_content_id else None,
+                        "scene_number": int(s_num),
                     }
                     _update_progress(
                         min(30, 10 + int((idx / max(1, len(scenes))) * 20)),
@@ -933,7 +1052,13 @@ def produce_instructional_videos(
                 # Non-practical cinematic jobs retain their existing video path.
                 # Practical barbering lessons never invoke FAL or consume video credits.
                 logger.info("Submitting non-practical AI video generation for scene %s", s_num)
-                asset_path = _generate_16_9_scene_video(vis_prompt, master_prompt, duration="10")
+                asset_path = _generate_16_9_scene_video(
+                    vis_prompt,
+                    master_prompt,
+                    duration="10",
+                    job_content_id=job_content_id,
+                    scene_number=s_num,
+                )
                 is_video = True
             else:
                 logger.info("Generating %s visual with Cloudflare Workers AI for scene %s",
@@ -944,16 +1069,28 @@ def produce_instructional_videos(
             visual_assets[s_num] = (asset_path, is_video)
             asset_url = _persist_scene_asset(asset_path, s_num, is_video)
             if asset_url and job_content_id:
-                saved_assets[str(s_num)] = {"url": asset_url, "kind": "video" if is_video else "image"}
+                saved_assets[str(s_num)] = {
+                    "url": asset_url,
+                    "kind": "video" if is_video else "image",
+                    "job_id": int(job_content_id),
+                    "scene_number": int(s_num),
+                }
                 _update_progress(
                     min(30, 10 + int((idx / max(1, len(scenes))) * 20)),
                     f"Scene {s_num} visual saved; continuing production...",
                     scene_assets=saved_assets,
                 )
 
-        # Keep the static anatomy board only for non-practical storyboard lessons.
-        # Practical AI-video lessons must retain the generated demonstration footage.
-        if 1 in visual_assets and visual_mode != "ai_video" and not plan_by_scene.get(1, {}).get("requires_motion"):
+        # Keep the static anatomy board only for non-practical storyboard lessons
+        # when scene 1 does not already hold recovered or saved video footage.
+        if (
+            1 in visual_assets
+            and visual_mode != "ai_video"
+            and not plan_by_scene.get(1, {}).get("requires_motion")
+            and not visual_assets[1][1]
+            and 1 not in overrides
+            and not (saved_assets.get("1") or {}).get("url")
+        ):
             clipper_board = os.path.join(temp_dir, "clipper_anatomy_board.png")
             _create_clipper_anatomy_visual(clipper_board)
             visual_assets[1] = (clipper_board, False)
@@ -1100,7 +1237,36 @@ def produce_instructional_videos(
                 row = db.session.get(UserContent, job_content_id)
                 if row:
                     meta = json.loads(row.content_metadata or "{}")
-                    meta.update({"progress": 0, "stage": f"Failed: {exc}", "error": str(exc)})
+                    approvals = meta.get("paid_scene_approvals") or {}
+                    assets = meta.get("scene_assets") or {}
+                    scene_count = int(meta.get("scenes_count") or len(scenes) or 0)
+                    complete_saved_video_set = (
+                        scene_count > 0
+                        and len(assets) >= scene_count
+                        and all(
+                            _saved_asset_satisfies_scene(
+                                plan_by_scene.get(n, {}),
+                                assets.get(str(n)) or {},
+                                expected_job_id=job_content_id,
+                            )
+                            for n in range(1, scene_count + 1)
+                        )
+                    )
+                    has_pending_recovery = any(
+                        isinstance(item, dict)
+                        and (
+                            item.get("recovery_required")
+                            or item.get("provider_status") in {"accepted", "unknown", "failed_after_acceptance", "expired"}
+                        )
+                        for item in approvals.values()
+                    )
+                    meta.update({
+                        "progress": 0,
+                        "stage": f"Failed: {exc}",
+                        "error": str(exc),
+                        "recovery_required": bool(has_pending_recovery or requires_motion_demos),
+                        "safe_to_retry": complete_saved_video_set and not has_pending_recovery,
+                    })
                     row.status = "failed"
                     row.content_metadata = json.dumps(meta)
                     db.session.commit()
@@ -1140,7 +1306,7 @@ def refund_practical_scene_preaccept_failure(
         return {"ok": True, "already_refunded": True}
     if approval.get("billing_status") != "charged":
         return {"ok": False, "error": "No charged approval exists."}
-    if approval.get("provider_status") != "not_submitted":
+    if approval.get("provider_status") not in {"not_submitted", "submitting"}:
         # Accepted/unknown requests may still incur provider charges.
         return {"ok": False, "error": "Refund blocked: provider acceptance is not definitively ruled out."}
     if approval.get("refund_status") not in (None, "not_refunded"):
@@ -1157,6 +1323,8 @@ def refund_practical_scene_preaccept_failure(
     )
     approval["billing_status"] = "refunded"
     approval["refund_status"] = "refunded"
+    approval["status"] = "refunded"
+    approval["consumed"] = False
     approval["refund_failure_code"] = str(failure_code)[:80]
     approval["refunded_at"] = time.time()
     approvals[str(int(scene_number))] = approval
@@ -1181,33 +1349,70 @@ def persist_practical_scene_provider_submission(
     ).with_for_update().first()
     if not row:
         raise LookupError("Script Studio job not found.")
+    persisted_job_id = int(row.id)
     try:
         metadata = json.loads(row.content_metadata or "{}")
     except (TypeError, ValueError):
         metadata = {}
+    scene_key = str(int(scene_number))
     approvals = metadata.get("paid_scene_approvals") or {}
-    approval = approvals.get(str(int(scene_number)))
+    approval = approvals.get(scene_key)
     if not isinstance(approval, dict) or approval.get("billing_status") != "charged":
         raise PermissionError("The scene has no reserved paid approval.")
+    if approval.get("user_id") is not None and int(approval["user_id"]) != int(row.user_id):
+        raise PermissionError("Approval ownership does not match job owner.")
+    if approval.get("job_id") is not None and int(approval["job_id"]) != int(row.id):
+        raise PermissionError("Approval does not belong to this job.")
     if approval.get("provider_status") in {"accepted", "completed", "unknown"}:
         if approval.get("provider_request_id") == str(request_id):
             return {"ok": True, "duplicate_callback": True}
         raise RuntimeError("A provider request is already recorded for this approval.")
-    if approval.get("provider_status") != "not_submitted":
+    if approval.get("provider_status") not in {"not_submitted", "submitting"}:
         raise RuntimeError("The approval is not in a submit-ready state.")
 
+    now_ts = time.time()
+    original_job_id = int(metadata.get("retry_parent_id") or metadata.get("retry_of_job_id") or row.id)
+    retry_job_id = int(row.id) if original_job_id != int(row.id) else None
     approval.update({
+        "job_id": int(row.id),
+        "original_job_id": original_job_id,
+        "retry_job_id": retry_job_id,
+        "user_id": int(row.user_id),
+        "scene_number": int(scene_number),
+        "provider": "fal",
         "provider_status": "accepted",
         "provider_model": str(model),
         "provider_request_id": str(request_id),
-        "provider_accepted_at": time.time(),
+        "provider_accepted_at": now_ts,
+        "recovery_required": True,
     })
-    approvals[str(int(scene_number))] = approval
+    approvals[scene_key] = approval
     metadata["paid_scene_approvals"] = approvals
-    row.content_metadata = json.dumps(metadata)
-    row.updated_at = datetime.now(timezone.utc)
-    db.session.commit()
-    return {"ok": True, "provider_request_id": str(request_id)}
+    requests_map = metadata.setdefault("provider_requests", {})
+    requests_map[scene_key] = {
+        "job_id": int(row.id),
+        "original_job_id": original_job_id,
+        "retry_job_id": retry_job_id,
+        "scene_number": int(scene_number),
+        "model": str(model),
+        "provider": "fal",
+        "request_id": str(request_id),
+        "submitted_at": now_ts,
+        "status": "accepted",
+    }
+    try:
+        row.content_metadata = json.dumps(metadata)
+        row.updated_at = datetime.now(timezone.utc)
+        db.session.commit()
+        return {"ok": True, "provider_request_id": str(request_id)}
+    except Exception:
+        db.session.rollback()
+        logger.exception(
+            "Could not persist accepted practical request for Script Studio job %s scene %s",
+            persisted_job_id,
+            scene_number,
+        )
+        raise
 
 
 def trim_practical_scene_clip(
@@ -1297,11 +1502,12 @@ def reserve_approved_practical_scene_generation(job_id: int, scene_number: int) 
             credit_cost,
             reason=f"Approved practical-scene fallback | job {row.id} | scene {int(scene_number)}",
         )
-        approval["consumed"] = True
+        approval["consumed"] = False
+        approval["reservation_status"] = "reserved"
         approval["billing_status"] = "charged"
         approval["credit_cost"] = int(credit_cost)
         approval["provider_cost_estimate_usd"] = estimated_usd
-        approval["provider_status"] = "not_submitted"
+        approval["provider_status"] = "submitting"
         approval["reserved_at"] = time.time()
         approvals[str(int(scene_number))] = approval
         metadata["paid_scene_approvals"] = approvals
@@ -1330,24 +1536,64 @@ def _recover_approved_practical_scene_asset(
     job_id: int,
     scene_number: int,
     temp_dir: str,
+    expected_user_id: Optional[int] = None,
 ) -> Dict:
     """Reconcile an already-accepted paid request; this function never submits or refunds."""
     row = db.session.get(UserContent, int(job_id))
     if not row or row.source != "script_studio":
         return {"ok": False, "error": "Script Studio job not found."}
+    if expected_user_id is not None and int(row.user_id) != int(expected_user_id):
+        return {"ok": False, "error": "Unauthorized job ownership."}
     try:
         metadata = json.loads(row.content_metadata or "{}")
     except (TypeError, ValueError):
         metadata = {}
+    scene_key = str(int(scene_number))
     approvals = metadata.get("paid_scene_approvals") or {}
-    approval = approvals.get(str(int(scene_number))) or {}
-    state = approval.get("provider_status")
-    request_id = approval.get("provider_request_id")
-    model = approval.get("provider_model")
+    approval = approvals.get(scene_key) or {}
+    req_record = (metadata.get("provider_requests") or {}).get(scene_key) or {}
+
+    if approval.get("billing_status") != "charged":
+        return {"ok": False, "error": "No reserved, charged practical-footage approval exists for this scene."}
+    if approval.get("user_id") is not None and int(approval["user_id"]) != int(row.user_id):
+        return {"ok": False, "error": "Approval ownership does not match job owner."}
+    if approval.get("job_id") is not None and int(approval["job_id"]) != int(row.id):
+        return {"ok": False, "error": "Approval does not belong to this job."}
+    original_job_id = int(metadata.get("retry_parent_id") or metadata.get("retry_of_job_id") or row.id)
+    if approval.get("original_job_id") is not None and int(approval["original_job_id"]) != original_job_id:
+        return {"ok": False, "error": "Approval is linked to a different original job."}
+    if approval.get("retry_job_id") is not None and int(approval["retry_job_id"]) != int(row.id):
+        return {"ok": False, "error": "Approval is linked to a different retry job."}
+
+    state = approval.get("provider_status") or req_record.get("status")
+    approval_request_id = approval.get("provider_request_id")
+    recorded_request_id = req_record.get("request_id")
+    if approval_request_id and recorded_request_id and str(approval_request_id) != str(recorded_request_id):
+        return {"ok": False, "error": "Approval and provider request records disagree; refusing recovery."}
+    request_id = approval_request_id or recorded_request_id
+    model = approval.get("provider_model") or req_record.get("model")
+    if req_record.get("job_id") is not None and int(req_record["job_id"]) != int(row.id):
+        return {"ok": False, "error": "Provider request belongs to a different job."}
+    if req_record.get("scene_number") is not None and int(req_record["scene_number"]) != int(scene_number):
+        return {"ok": False, "error": "Provider request belongs to a different scene."}
+    if req_record.get("provider") not in (None, "fal"):
+        return {"ok": False, "error": "Provider request does not match the approved provider."}
+    if req_record.get("original_job_id") is not None and int(req_record["original_job_id"]) != original_job_id:
+        return {"ok": False, "error": "Provider request belongs to a different original job."}
+    if req_record.get("retry_job_id") is not None and int(req_record["retry_job_id"]) != int(row.id):
+        return {"ok": False, "error": "Provider request belongs to a different retry job."}
+
     if state == "completed":
-        saved = (metadata.get("scene_assets") or {}).get(str(int(scene_number))) or {}
+        saved = (metadata.get("scene_assets") or {}).get(scene_key) or {}
         saved_url = str(saved.get("url") or "")
-        if saved.get("kind") == "video" and saved_url.startswith("https://"):
+        if (
+            saved_url.startswith("https://")
+            and _saved_asset_satisfies_scene(
+                {"scene_number": int(scene_number), "requires_motion": True},
+                saved,
+                expected_job_id=row.id,
+            )
+        ):
             # The production worker consumes a local path, even when the clip
             # was persisted by an earlier recovery attempt. Restore it rather
             # than returning a URL-only result or submitting another request.
@@ -1355,50 +1601,175 @@ def _recover_approved_practical_scene_asset(
                 temp_dir, f"recovered_practical_scene_{int(scene_number)}_2s.mp4"
             )
             _download_scene_asset(saved_url, restored_path)
+            if not approval.get("consumed"):
+                approval["consumed"] = True
+                approval["reservation_status"] = "completed"
+                approvals[scene_key] = approval
+                metadata["paid_scene_approvals"] = approvals
+                row.content_metadata = json.dumps(metadata)
+                row.updated_at = datetime.now(timezone.utc)
+                db.session.commit()
             return {
                 "ok": True,
                 "path": restored_path,
                 "asset": saved,
                 "already_saved": True,
                 "recovered": True,
+                "provider_state": "COMPLETED",
+                "request_id": request_id,
             }
-    if state not in {"accepted", "unknown"} or not request_id or not model:
+    if state in {"failed_after_acceptance", "expired"}:
+        return {
+            "ok": False,
+            "pending": False,
+            "provider_state": "EXPIRED" if state == "expired" else "FAILED",
+            "request_id": request_id,
+            "error": approval.get("provider_error") or f"The accepted provider request {state.replace('_', ' ')}.",
+        }
+    if state not in {"accepted", "unknown", "completed"} or not request_id or not model:
         return {"ok": False, "pending": True, "error": "No accepted request is available to reconcile."}
 
     # Import the provider client only when reconciliation is actually needed.
     # A completed, already-persisted asset must be restorable without provider access.
     import fal_client
+    from services.video import _extract_fal_video_url, _parse_fal_status
 
     # Provider status/result are read-only operations. Never call submit here.
     status = fal_client.status(model, request_id)
-    provider_state = str(getattr(status, "status", status)).upper()
-    if "COMPLETED" not in provider_state:
-        if "FAILED" in provider_state:
-            row = UserContent.query.filter_by(id=int(job_id), source="script_studio").with_for_update().first()
-            if row:
-                meta = json.loads(row.content_metadata or "{}")
-                items = meta.get("paid_scene_approvals") or {}
-                item = items.get(str(int(scene_number))) or {}
+    provider_state, status_error = _parse_fal_status(status)
+    if provider_state in {"FAILED", "EXPIRED"}:
+        row = UserContent.query.filter_by(id=int(job_id), source="script_studio").with_for_update().first()
+        if row:
+            meta = json.loads(row.content_metadata or "{}")
+            items = meta.get("paid_scene_approvals") or {}
+            item = items.get(scene_key) or {}
+            if provider_state == "EXPIRED":
+                item["provider_status"] = "expired"
+                item["provider_error"] = status_error or "Provider request expired before retrieval."
+                err_msg = "The accepted provider request expired before its output could be retrieved."
+            else:
                 item["provider_status"] = "failed_after_acceptance"
-                item["recovery_required"] = True
-                item["provider_error"] = "Provider reports the accepted request failed; billing requires review."
-                items[str(int(scene_number))] = item
-                meta["paid_scene_approvals"] = items
+                item["provider_error"] = status_error or "Provider reports the accepted request failed; billing requires review."
+                err_msg = "The accepted provider request failed. Billing was not automatically refunded."
+            item["recovery_required"] = True
+            items[scene_key] = item
+            meta["paid_scene_approvals"] = items
+            req_map = meta.setdefault("provider_requests", {})
+            if scene_key in req_map and isinstance(req_map[scene_key], dict):
+                req_map[scene_key]["status"] = provider_state.lower()
+            meta["recovery_required"] = True
+            meta["safe_to_retry"] = False
+            meta["stage"] = (
+                f"Scene {int(scene_number)} request expired; manual review required."
+                if provider_state == "EXPIRED"
+                else f"Scene {int(scene_number)} generation failed; manual review required."
+            )
+            row.content_metadata = json.dumps(meta)
+            row.updated_at = datetime.now(timezone.utc)
+            db.session.commit()
+        else:
+            err_msg = "The accepted provider request failed."
+        return {
+            "ok": False,
+            "pending": False,
+            "provider_state": provider_state,
+            "request_id": request_id,
+            "error": err_msg,
+        }
+    if provider_state != "COMPLETED":
+        row = UserContent.query.filter_by(id=int(job_id), source="script_studio").with_for_update().first()
+        if row:
+            meta = json.loads(row.content_metadata or "{}")
+            approvals_now = meta.get("paid_scene_approvals") or {}
+            approval_now = approvals_now.get(scene_key) or {}
+            if approval_now.get("provider_request_id") == str(request_id):
+                approval_now["provider_status"] = "accepted"
+                approval_now["recovery_required"] = True
+                approvals_now[scene_key] = approval_now
+                meta["paid_scene_approvals"] = approvals_now
+                req_now = meta.setdefault("provider_requests", {}).get(scene_key)
+                if isinstance(req_now, dict) and req_now.get("request_id") == str(request_id):
+                    req_now["status"] = "pending"
                 meta["recovery_required"] = True
+                meta["safe_to_retry"] = False
+                meta["stage"] = f"Scene {int(scene_number)} footage is still processing; recovery can be retried."
                 row.content_metadata = json.dumps(meta)
                 row.updated_at = datetime.now(timezone.utc)
                 db.session.commit()
-            return {"ok": False, "pending": False, "error": "The accepted provider request failed. Billing was not automatically refunded."}
-        return {"ok": False, "pending": True, "error": "The accepted request is not complete yet."}
+        return {
+            "ok": False,
+            "pending": True,
+            "provider_state": "PENDING",
+            "request_id": request_id,
+            "error": "The accepted request is not complete yet.",
+        }
 
-    result = fal_client.result(model, request_id)
-    from services.video import _extract_fal_video_url
+    def _record_completed_result_issue(stage: str, error: str) -> None:
+        locked = UserContent.query.filter_by(
+            id=int(job_id), source="script_studio"
+        ).with_for_update().first()
+        if not locked:
+            return
+        meta = json.loads(locked.content_metadata or "{}")
+        approvals_now = meta.get("paid_scene_approvals") or {}
+        approval_now = approvals_now.get(scene_key) or {}
+        if approval_now.get("provider_request_id") != str(request_id):
+            return
+        approval_now["provider_status"] = "accepted"
+        approval_now["provider_error"] = error[:240]
+        approval_now["recovery_required"] = True
+        approvals_now[scene_key] = approval_now
+        meta["paid_scene_approvals"] = approvals_now
+        req_now = meta.setdefault("provider_requests", {}).get(scene_key)
+        if isinstance(req_now, dict) and req_now.get("request_id") == str(request_id):
+            req_now["status"] = "completed"
+        meta["recovery_required"] = True
+        meta["safe_to_retry"] = False
+        meta["progress"] = max(int(meta.get("progress") or 0), 10)
+        meta["stage"] = stage
+        locked.content_metadata = json.dumps(meta)
+        locked.updated_at = datetime.now(timezone.utc)
+        db.session.commit()
+
+    try:
+        result = fal_client.result(model, request_id)
+    except Exception as exc:
+        logger.exception(
+            "Fal result retrieval failed for Script Studio job %s scene %s request %s",
+            job_id,
+            scene_number,
+            request_id,
+        )
+        _record_completed_result_issue(
+            f"Scene {int(scene_number)} result is complete but could not be retrieved; retry recovery.",
+            str(exc),
+        )
+        return {
+            "ok": False,
+            "pending": True,
+            "provider_state": "COMPLETED",
+            "request_id": request_id,
+            "error": (
+                "The existing result is complete but temporarily unavailable for retrieval. "
+                "Retry recovery later; no replacement generation was submitted."
+            ),
+        }
     url = _extract_fal_video_url(result)
     if not url:
-        raise RuntimeError(
-            "Provider reports completion but returned no usable video URL; "
-            "the request remains locked for manual recovery."
+        _record_completed_result_issue(
+            f"Scene {int(scene_number)} result needs manual review before recovery can continue.",
+            "Completed result did not contain a usable video URL.",
         )
+        return {
+            "ok": False,
+            "pending": False,
+            "provider_state": "COMPLETED",
+            "request_id": request_id,
+            "error": (
+                "Provider reports completion but returned no usable video URL; "
+                "the request remains locked for manual recovery."
+            ),
+        }
 
     raw_path = os.path.join(temp_dir, f"recovered_practical_scene_{int(scene_number)}_raw.mp4")
     trimmed_path = os.path.join(temp_dir, f"recovered_practical_scene_{int(scene_number)}_2s.mp4")
@@ -1413,32 +1784,57 @@ def _recover_approved_practical_scene_asset(
         raise RuntimeError("Script Studio job disappeared during recovery.")
     metadata = json.loads(row.content_metadata or "{}")
     approvals = metadata.get("paid_scene_approvals") or {}
-    approval = approvals.get(str(int(scene_number))) or {}
-    if approval.get("provider_request_id") != str(request_id):
+    approval = approvals.get(scene_key) or {}
+    persisted_req = (metadata.get("provider_requests") or {}).get(scene_key) or {}
+    expected_req_id = approval.get("provider_request_id") or persisted_req.get("request_id")
+    if expected_req_id != str(request_id):
         raise RuntimeError("Provider request ID changed during recovery; refusing to attach this clip.")
-    approval["provider_status"] = "completed"
-    approval["completed_at"] = time.time()
-    approval["recovery_required"] = False
-    approvals[str(int(scene_number))] = approval
-    metadata["paid_scene_approvals"] = approvals
+    if approval:
+        approval["provider_status"] = "completed"
+        approval["consumed"] = True
+        approval["reservation_status"] = "completed"
+        approval["completed_at"] = time.time()
+        approval["recovery_required"] = False
+        approval.pop("provider_error", None)
+        approvals[scene_key] = approval
+        metadata["paid_scene_approvals"] = approvals
+    req_map = metadata.setdefault("provider_requests", {})
+    if scene_key in req_map and isinstance(req_map[scene_key], dict):
+        req_map[scene_key]["status"] = "completed"
+        req_map[scene_key]["completed_at"] = time.time()
     assets = metadata.get("scene_assets") or {}
     asset = {
-        "url": durable_url, "kind": "video",
+        "url": durable_url,
+        "kind": "video",
         "source": "approved_generated_fallback",
         "approval_id": approval.get("approval_id"),
         "provider_request_id": str(request_id),
-        "provider_model": str(model), "duration_seconds": 2,
+        "provider_model": str(model),
+        "duration_seconds": 2,
+        "job_id": int(row.id),
+        "scene_number": int(scene_number),
     }
-    assets[str(int(scene_number))] = asset
+    assets[scene_key] = asset
     metadata["scene_assets"] = assets
     metadata["recovery_required"] = any(
         isinstance(item, dict) and item.get("recovery_required")
         for item in approvals.values()
     )
+    if not metadata["recovery_required"]:
+        metadata["stage"] = f"Scene {int(scene_number)} footage recovered; ready to resume."
+        metadata["safe_to_retry"] = True
+    metadata["progress"] = max(int(metadata.get("progress") or 0), 30)
     row.content_metadata = json.dumps(metadata)
     row.updated_at = datetime.now(timezone.utc)
     db.session.commit()
-    return {"ok": True, "path": trimmed_path, "asset": asset, "recovered": True}
+    return {
+        "ok": True,
+        "path": trimmed_path,
+        "asset": asset,
+        "recovered": True,
+        "provider_state": "COMPLETED",
+        "request_id": request_id,
+    }
 
 
 def _generate_approved_practical_scene_asset(
@@ -1456,6 +1852,8 @@ def _generate_approved_practical_scene_asset(
     if recovered.get("ok"):
         return recovered
     if recovered.get("pending") and recovered.get("error") != "No accepted request is available to reconcile.":
+        return recovered
+    if recovered.get("provider_state") in {"FAILED", "EXPIRED", "COMPLETED"}:
         return recovered
 
     reservation = reserve_approved_practical_scene_generation(job_id, scene_number)
@@ -1518,6 +1916,22 @@ def _generate_approved_practical_scene_asset(
                     approval["recovery_required"] = True
                     approvals[str(int(scene_number))] = approval
                     meta["paid_scene_approvals"] = approvals
+                    if approval.get("provider_request_id"):
+                        original_job_id = int(
+                            meta.get("retry_parent_id") or meta.get("retry_of_job_id") or row.id
+                        )
+                        req_map = meta.setdefault("provider_requests", {})
+                        req_map[str(int(scene_number))] = {
+                            "job_id": int(row.id),
+                            "original_job_id": original_job_id,
+                            "retry_job_id": int(row.id) if original_job_id != int(row.id) else None,
+                            "scene_number": int(scene_number),
+                            "model": approval.get("provider_model") or KLING_T2V_MODEL,
+                            "provider": "fal",
+                            "request_id": approval.get("provider_request_id"),
+                            "submitted_at": approval.get("provider_accepted_at") or time.time(),
+                            "status": approval["provider_status"],
+                        }
                     meta["recovery_required"] = True
                     row.content_metadata = json.dumps(meta)
                     row.updated_at = datetime.now(timezone.utc)
@@ -1563,9 +1977,20 @@ def _generate_approved_practical_scene_asset(
     if approval.get("provider_status") not in {"accepted", "completed"}:
         raise RuntimeError("Provider acceptance record is not in a recoverable state.")
     approval["provider_status"] = "completed"
+    approval["consumed"] = True
+    approval["reservation_status"] = "completed"
     approval["completed_at"] = time.time()
+    approval["recovery_required"] = False
     approvals[str(int(scene_number))] = approval
     meta["paid_scene_approvals"] = approvals
+    req_map = meta.setdefault("provider_requests", {})
+    if str(int(scene_number)) in req_map and isinstance(req_map[str(int(scene_number))], dict):
+        req_map[str(int(scene_number))]["status"] = "completed"
+        req_map[str(int(scene_number))]["completed_at"] = time.time()
+    meta["recovery_required"] = any(
+        isinstance(item, dict) and item.get("recovery_required")
+        for item in approvals.values()
+    )
     row.content_metadata = json.dumps(meta)
     row.updated_at = datetime.now(timezone.utc)
     db.session.commit()
@@ -1581,6 +2006,8 @@ def _generate_approved_practical_scene_asset(
             "provider_request_id": approval.get("provider_request_id"),
             "provider_model": KLING_T2V_MODEL,
             "duration_seconds": 2,
+            "job_id": int(row.id),
+            "scene_number": int(scene_number),
         },
     }
 
@@ -1822,12 +2249,23 @@ def start_instructional_production_job(
     language_mode: str = "both", visual_mode: str = "storyboard",
     voice_id: str = "en-NG-AbeoNeural", user=None, sync: bool = False,
     initial_metadata=None,
+    parsed_script: Optional[Dict] = None,
+    visual_plan: Optional[Dict] = None,
 ) -> Tuple[bool, Dict]:
     """Persist a Script Studio job; production runs through the recoverable DB queue."""
-    parsed = parse_production_script(raw_script, user=user, language_mode=language_mode)
+    parsed = (
+        parsed_script
+        if isinstance(parsed_script, dict) and parsed_script.get("scenes")
+        else parse_production_script(raw_script, user=user, language_mode=language_mode)
+    )
     if not parsed.get("scenes"):
         return False, {"error": "Afrigen could not create a lesson scene plan. Please revise your prompt and try again."}
 
+    resolved_plan = (
+        visual_plan
+        if isinstance(visual_plan, dict) and visual_plan.get("scenes")
+        else __import__("services.visual_intelligence", fromlist=["build_visual_intelligence_plan"]).build_visual_intelligence_plan(parsed)
+    )
     lesson = parsed.get("lesson") or "Instructional Production"
     course = parsed.get("course") or "Course Lesson"
     job_metadata = {
@@ -1836,7 +2274,7 @@ def start_instructional_production_job(
         "language_mode": language_mode, "visual_mode": visual_mode,
         "voice_id": voice_id, "scenes_count": len(parsed["scenes"]), "outputs": {},
         "parsed_script": parsed,
-        "visual_plan": __import__("services.visual_intelligence", fromlist=["build_visual_intelligence_plan"]).build_visual_intelligence_plan(parsed),
+        "visual_plan": resolved_plan,
     }
     record = UserContent(
         user_id=user_id, content_type="video",
@@ -1867,3 +2305,387 @@ def start_instructional_production_job(
             logger.exception("Synchronous Script Studio render failed for job %s", record_id)
             return False, {"job_id": record_id, "error": str(exc)}
     return True, {"job_id": record_id, "status": "queued", "scenes": len(parsed["scenes"])}
+
+
+def get_or_create_practical_retry_job(
+    app_obj,
+    original_job_id: int,
+    user_id: Optional[int] = None,
+    enforce_owner: bool = False,
+) -> Tuple[int, Dict]:
+    """Create, deduplicate, or resume a practical-footage retry job via the DB queue.
+
+    Returns (http_status_code, payload_dict).
+    """
+    from models import User
+    from services.visual_intelligence import (
+        build_visual_intelligence_plan,
+        validate_paid_scene_approval,
+    )
+    from services.video import KLING_T2V_MODEL, estimate_fal_video_cost
+
+    row = (
+        UserContent.query.filter_by(id=int(original_job_id), source="script_studio")
+        .with_for_update()
+        .first()
+    )
+    if not row:
+        return 404, {"ok": False, "error": "Script Studio job not found."}
+    if enforce_owner and user_id is not None and int(row.user_id) != int(user_id):
+        return 404, {"ok": False, "error": "Script Studio job not found."}
+
+    try:
+        parent_meta = json.loads(row.content_metadata or "{}")
+    except (TypeError, ValueError):
+        parent_meta = {}
+
+    # Deduplicate: if this job already has a retry child, return or resume it
+    # instead of creating a duplicate retry record.
+    existing_child_id = parent_meta.get("retry_child_id")
+    if not existing_child_id:
+        # A child can commit before the parent's pointer if the second write
+        # fails. Recover that enqueue by its immutable parent link.
+        candidates = UserContent.query.filter_by(
+            user_id=row.user_id,
+            source="script_studio",
+        ).all()
+        for candidate in candidates:
+            if int(candidate.id) == int(row.id):
+                continue
+            try:
+                candidate_meta = json.loads(candidate.content_metadata or "{}")
+            except (TypeError, ValueError):
+                candidate_meta = {}
+            try:
+                linked_parent_id = int(candidate_meta.get("retry_parent_id") or 0)
+            except (TypeError, ValueError, OverflowError):
+                linked_parent_id = 0
+            if linked_parent_id == int(row.id):
+                existing_child_id = int(candidate.id)
+                parent_meta["retry_child_id"] = existing_child_id
+                row.content_metadata = json.dumps(parent_meta)
+                db.session.commit()
+                break
+    if existing_child_id:
+        existing_child = (
+            UserContent.query.filter_by(id=int(existing_child_id), source="script_studio")
+            .with_for_update()
+            .first()
+        )
+        if existing_child and int(existing_child.user_id) == int(row.user_id):
+            if existing_child.status in {"queued", "processing", "ready"}:
+                return 200, {
+                    "ok": True,
+                    "created": False,
+                    "resumed": False,
+                    "original_job_id": row.id,
+                    "job_id": existing_child.id,
+                    "status": existing_child.status,
+                    "message": f"Retry job #{existing_child.id} already exists ({existing_child.status}).",
+                }
+            # Child retry exists in failed state: resume it cleanly rather than spawning another child.
+            row = existing_child
+            try:
+                parent_meta = json.loads(row.content_metadata or "{}")
+            except (TypeError, ValueError):
+                parent_meta = {}
+
+    if row.status != "failed":
+        if row.status in {"queued", "processing", "ready"} and parent_meta.get("retry_parent_id"):
+            return 200, {
+                "ok": True,
+                "created": False,
+                "resumed": False,
+                "original_job_id": parent_meta.get("retry_parent_id"),
+                "job_id": row.id,
+                "status": row.status,
+                "message": f"Retry job #{row.id} is already {row.status}.",
+            }
+        return 409, {"ok": False, "error": "Only failed Script Studio jobs can be retried."}
+
+    if not (row.body or "").strip():
+        return 409, {"ok": False, "error": "The original lesson prompt is missing; this job cannot be retried safely."}
+    if parent_meta.get("retry_in_progress"):
+        return 409, {"ok": False, "error": "A retry is already being prepared for this job."}
+
+    owner = db.session.get(User, row.user_id)
+    if not owner:
+        return 409, {"ok": False, "error": "The original job owner could not be found."}
+
+    language_mode = parent_meta.get("language_mode", "both")
+    if language_mode not in {"both", "en", "pcm"}:
+        language_mode = "both"
+    visual_mode = parent_meta.get("visual_mode", "storyboard")
+    if visual_mode not in {"storyboard", "ai_video"}:
+        visual_mode = "storyboard"
+    voice_id = parent_meta.get("voice_id", "en-NG-AbeoNeural")
+    if voice_id not in {"en-NG-AbeoNeural", "en-NG-EzinneNeural"}:
+        voice_id = "en-NG-AbeoNeural"
+
+    # Reuse the stored parsed_script if it has valid scenes so deterministic
+    # scene numbering stays aligned with recorded per-scene approvals.
+    stored_parsed = parent_meta.get("parsed_script")
+    if isinstance(stored_parsed, dict) and stored_parsed.get("scenes"):
+        parsed_retry = stored_parsed
+    else:
+        parsed_retry = parse_production_script(row.body, user=owner, language_mode=language_mode)
+    retry_plan = build_visual_intelligence_plan(parsed_retry)
+    retry_scenes = retry_plan.get("scenes") or []
+
+    parent_assets = parent_meta.get("scene_assets") or {}
+    parent_approvals = parent_meta.get("paid_scene_approvals") or {}
+    parent_requests = parent_meta.get("provider_requests") or {}
+    is_existing_retry = bool(parent_meta.get("retry_parent_id"))
+
+    retry_assets = {}
+    transferable_approvals = {}
+    preserved_charged_approvals = {}
+    preserved_provider_requests = {}
+    missing_approval_scenes = []
+    unrecovered_scenes = []
+    uncertain_submission_scenes = []
+    estimated_cost = estimate_fal_video_cost(KLING_T2V_MODEL, "5")
+
+    for scene_plan in retry_scenes:
+        scene_number = int(scene_plan.get("scene_number") or 0)
+        scene_key = str(scene_number)
+        asset = parent_assets.get(scene_key) or {}
+        if _saved_asset_satisfies_scene(scene_plan, asset, expected_job_id=row.id):
+            retry_assets[scene_key] = dict(asset)
+            if scene_key in parent_requests and isinstance(parent_requests[scene_key], dict):
+                preserved_provider_requests[scene_key] = dict(parent_requests[scene_key])
+            continue
+        if not scene_plan.get("requires_motion"):
+            continue
+
+        approval = parent_approvals.get(scene_key)
+        req_entry = parent_requests.get(scene_key)
+        request_state = str((req_entry or {}).get("status") or "").lower() if isinstance(req_entry, dict) else ""
+        has_accepted_request = (
+            isinstance(approval, dict)
+            and approval.get("billing_status") == "charged"
+            and approval.get("provider_status") in {"accepted", "unknown", "completed"}
+            and bool(approval.get("provider_request_id") or (isinstance(req_entry, dict) and req_entry.get("request_id")))
+            and (approval.get("user_id") is None or int(approval["user_id"]) == int(row.user_id))
+            and (approval.get("job_id") is None or int(approval["job_id"]) == int(row.id))
+        )
+        has_unlinked_provider_request = (
+            isinstance(req_entry, dict)
+            and bool(req_entry.get("request_id"))
+            and request_state in {"accepted", "pending", "unknown", "completed", "failed", "expired"}
+            and not has_accepted_request
+        )
+        if has_unlinked_provider_request:
+            uncertain_submission_scenes.append(scene_number)
+            continue
+        if (
+            isinstance(approval, dict)
+            and approval.get("billing_status") == "charged"
+            and approval.get("provider_status") in {"not_submitted", "submitting", "failed_after_acceptance", "expired"}
+            and not (
+                approval.get("provider_request_id")
+                or (isinstance(req_entry, dict) and req_entry.get("request_id"))
+            )
+        ):
+            uncertain_submission_scenes.append(scene_number)
+            continue
+        if has_accepted_request:
+            if is_existing_retry:
+                unrecovered_scenes.append(scene_number)
+            else:
+                preserved_charged_approvals[scene_key] = dict(approval)
+                req_id = approval.get("provider_request_id") or req_entry.get("request_id")
+                preserved_provider_requests[scene_key] = {
+                    "job_id": int(row.id),
+                    "scene_number": scene_number,
+                    "model": approval.get("provider_model") or (req_entry or {}).get("model") or KLING_T2V_MODEL,
+                    "provider": "fal",
+                    "request_id": req_id,
+                    "submitted_at": approval.get("provider_accepted_at") or (req_entry or {}).get("submitted_at") or time.time(),
+                    "status": approval.get("provider_status") or "accepted",
+                }
+            continue
+
+        if validate_paid_scene_approval(
+            approval,
+            job_id=row.id,
+            user_id=row.user_id,
+            scene_number=scene_number,
+            provider_model=KLING_T2V_MODEL,
+            duration_seconds=5,
+            estimated_cost_usd=estimated_cost,
+        ) and approval.get("billing_status", "not_reserved") == "not_reserved":
+            transferable_approvals[scene_key] = dict(approval)
+        else:
+            missing_approval_scenes.append(scene_number)
+
+    if uncertain_submission_scenes:
+        scene_labels = ", ".join(str(number) for number in uncertain_submission_scenes)
+        return 409, {
+            "ok": False,
+            "error": (
+                f"Scene(s) {scene_labels} have a charged reservation with no confirmed request ID. "
+                "The submission cannot be repeated safely; manual billing and provider review is required."
+            ),
+            "unresolved_scenes": uncertain_submission_scenes,
+            "requires_recovery": True,
+        }
+
+    if unrecovered_scenes:
+        scene_labels = ", ".join(str(number) for number in unrecovered_scenes)
+        return 409, {
+            "ok": False,
+            "error": (
+                f"Scene(s) {scene_labels} already have an accepted request awaiting recovery. "
+                "Recover existing footage before resuming so no duplicate request is submitted."
+            ),
+            "unrecovered_scenes": unrecovered_scenes,
+            "requires_recovery": True,
+        }
+
+    if missing_approval_scenes:
+        scene_labels = ", ".join(str(number) for number in missing_approval_scenes)
+        return 409, {
+            "ok": False,
+            "error": (
+                f"Approve the practical footage for scene(s) {scene_labels} before retrying. "
+                "No retry job was created and no credits were charged."
+            ),
+            "missing_approval_scenes": missing_approval_scenes,
+            "requires_admin_approval": True,
+        }
+
+    # If this record is already a retry job, resume it directly in the DB queue
+    # rather than spawning a grandchild job.
+    if is_existing_retry:
+        parent_meta.update({
+            "progress": 5,
+            "stage": "Retry queued for approved and recovered scenes",
+            "error": None,
+            "recovery_required": False,
+            "safe_to_retry": True,
+            "parsed_script": parsed_retry,
+            "visual_plan": retry_plan,
+        })
+        row.status = "queued"
+        row.content_metadata = json.dumps(parent_meta)
+        row.updated_at = datetime.now(timezone.utc)
+        db.session.commit()
+        return 202, {
+            "ok": True,
+            "created": False,
+            "resumed": True,
+            "original_job_id": int(parent_meta["retry_parent_id"]),
+            "job_id": row.id,
+            "status": "queued",
+            "message": f"Retry job #{row.id} resumed in the production queue.",
+        }
+
+    def _retry_metadata_for_child(child_job_id):
+        child_approvals = {}
+        child_assets = {}
+        child_requests = {}
+        for scene_key, saved_asset in retry_assets.items():
+            copied_asset = dict(saved_asset)
+            copied_asset["copied_from_job_id"] = int(row.id)
+            copied_asset["job_id"] = int(child_job_id)
+            copied_asset["scene_number"] = int(scene_key)
+            child_assets[scene_key] = copied_asset
+        for scene_key, source_approval in transferable_approvals.items():
+            cloned = dict(source_approval)
+            cloned.update({
+                "approval_id": uuid.uuid4().hex,
+                "original_job_id": int(row.id),
+                "retry_job_id": int(child_job_id),
+                "job_id": int(child_job_id),
+                "user_id": int(row.user_id),
+                "consumed": False,
+                "billing_status": "not_reserved",
+            })
+            for transient_key in (
+                "credit_cost", "provider_cost_estimate_usd", "provider_status",
+                "provider_request_id", "provider_error", "provider_accepted_at",
+                "reserved_at", "completed_at", "refund_status", "refunded_at",
+                "recovery_required",
+            ):
+                cloned.pop(transient_key, None)
+            child_approvals[scene_key] = cloned
+        for scene_key, charged_approval in preserved_charged_approvals.items():
+            cloned_charged = dict(charged_approval)
+            cloned_charged.update({
+                "original_job_id": int(row.id),
+                "retry_job_id": int(child_job_id),
+                "job_id": int(child_job_id),
+                "user_id": int(row.user_id),
+            })
+            child_approvals[scene_key] = cloned_charged
+        for scene_key, req_entry in preserved_provider_requests.items():
+            copied_req = dict(req_entry)
+            copied_req.update({
+                "original_job_id": int(row.id),
+                "retry_job_id": int(child_job_id),
+                "job_id": int(child_job_id),
+            })
+            child_requests[scene_key] = copied_req
+        return {
+            "scene_assets": child_assets,
+            "paid_scene_approvals": child_approvals,
+            "paid_scene_approval_history": parent_meta.get("paid_scene_approval_history", {}),
+            "provider_requests": child_requests,
+            "retry_parent_id": int(row.id),
+            "retry_of_job_id": int(row.id),
+            "recovery_required": bool(preserved_charged_approvals),
+        }
+
+    # Persist a retry lease before creating the child record to prevent duplicate
+    # clicks/admin requests from creating multiple videos.
+    parent_meta["retry_in_progress"] = True
+    row.content_metadata = json.dumps(parent_meta)
+    db.session.commit()
+
+    try:
+        ok, result = start_instructional_production_job(
+            app_obj=app_obj,
+            user_id=row.user_id,
+            raw_script=row.body,
+            language_mode=language_mode,
+            visual_mode=visual_mode,
+            voice_id=voice_id,
+            user=owner,
+            sync=False,
+            initial_metadata=_retry_metadata_for_child,
+            parsed_script=parsed_retry,
+            visual_plan=retry_plan,
+        )
+        if not ok or not result.get("job_id"):
+            raise ValueError(result.get("error") or "Afrigen could not create the retry job.")
+
+        parent = db.session.get(UserContent, row.id)
+        meta = json.loads(parent.content_metadata or "{}")
+        meta.pop("retry_in_progress", None)
+        meta["retry_child_id"] = int(result["job_id"])
+        parent.content_metadata = json.dumps(meta)
+        db.session.commit()
+        return 202, {
+            "ok": True,
+            "created": True,
+            "resumed": False,
+            "original_job_id": row.id,
+            "job_id": int(result["job_id"]),
+            "status": "queued",
+            "message": "A fresh retry job was queued using the original prompt and current scene planner.",
+        }
+    except Exception as exc:
+        db.session.rollback()
+        parent = db.session.get(UserContent, row.id)
+        if parent:
+            try:
+                meta = json.loads(parent.content_metadata or "{}")
+            except (TypeError, ValueError):
+                meta = {}
+            meta.pop("retry_in_progress", None)
+            meta["retry_error"] = str(exc)[:240]
+            parent.content_metadata = json.dumps(meta)
+            db.session.commit()
+        logger.exception("Script Studio retry failed for original job %s", row.id)
+        return 422, {"ok": False, "error": str(exc)}
