@@ -15,7 +15,13 @@ from services.instructional_video import (
     _build_practical_scene_prompt,
     _build_practical_scene_image_prompt,
     _script_requires_motion_demos,
+    _saved_asset_satisfies_scene,
     produce_instructional_videos,
+    reserve_approved_practical_scene_generation,
+    persist_practical_scene_provider_submission,
+    refund_practical_scene_preaccept_failure,
+    trim_practical_scene_clip,
+    _recover_approved_practical_scene_asset,
 )
 
 EDUMINDS_SAMPLE_SCRIPT = """====================================================================
@@ -109,6 +115,40 @@ def test_practical_script_requires_motion_and_builds_action_prompt():
     assert "not a slideshow" in prompt
 
 
+def test_worker_reuses_only_saved_motion_footage_for_practical_scenes():
+    practical = {"requires_motion": True}
+    diagram = {"requires_motion": False}
+
+    assert _saved_asset_satisfies_scene(
+        practical, {"url": "https://cdn.example.com/action.mp4", "kind": "video"}
+    )
+    assert not _saved_asset_satisfies_scene(
+        practical, {"url": "https://cdn.example.com/still.jpg", "kind": "image"}
+    )
+    assert _saved_asset_satisfies_scene(
+        diagram, {"url": "https://cdn.example.com/diagram.jpg", "kind": "image"}
+    )
+    assert not _saved_asset_satisfies_scene(
+        diagram, {"url": "/static/temporary.jpg", "kind": "image"}
+    )
+    assert not _saved_asset_satisfies_scene(
+        practical, {
+            "url": "https://cdn.example.com/stock.mp4",
+            "kind": "video",
+            "source": "approved_stock",
+        }
+    )
+    assert _saved_asset_satisfies_scene(
+        practical, {
+            "url": "https://cdn.example.com/stock.mp4",
+            "kind": "video",
+            "source": "approved_stock",
+            "license": "Pixabay Content License",
+            "source_url": "https://pixabay.com/videos/example/",
+        }
+    )
+
+
 def test_practical_scene_image_prompt_describes_real_hands_on_closeup():
     parsed = parse_production_script(EDUMINDS_SAMPLE_SCRIPT)
     scene = parsed["scenes"][1]
@@ -200,6 +240,10 @@ def test_script_studio_endpoints_and_dual_language_render(monkeypatch):
     assert parse_resp.status_code == 200
     parsed = parse_resp.get_json()["parsed"]
     assert len(parsed["scenes"]) == 3
+    visual_plan = parse_resp.get_json()["visual_plan"]
+    assert len(visual_plan["scenes"]) == 3
+    assert visual_plan["requires_practical_visuals"] is True
+    assert visual_plan["scenes"][1]["visual_type"] == "practical_demonstration"
 
     mock_result = {
         "ok": True,
@@ -390,3 +434,603 @@ def test_script_studio_queue_worker_processes_queued_job_without_provider_calls(
             title="Instructional Video Mastered (1080p)",
         ).one()
         assert notification.type == "success"
+
+
+
+def test_paid_scene_reservation_consumes_approval_and_credits_once():
+    import json
+    import time
+    from services.video import KLING_T2V_MODEL, estimate_fal_video_cost
+
+    with app.app_context():
+        user = User(
+            username="approval-owner",
+            email="approval-owner@example.test",
+            password="not-a-real-password",
+            plan="director",
+            credits=1000,
+        )
+        db.session.add(user)
+        db.session.commit()
+
+        estimated = estimate_fal_video_cost(KLING_T2V_MODEL, "5")
+        approval = {
+            "status": "approved",
+            "approval_id": "test-approval-once",
+            "approved_by": 999,
+            "consumed": False,
+            "job_id": 9876,
+            "user_id": user.id,
+            "scene_number": 2,
+            "provider_model": KLING_T2V_MODEL,
+            "duration_seconds": 5,
+            "max_provider_cost_usd": 0.30,
+            "expires_at": time.time() + 600,
+        }
+        job = UserContent(
+            user_id=user.id,
+            content_type="video",
+            source="script_studio",
+            status="failed",
+            body="test job",
+            content_metadata=json.dumps({
+                "paid_scene_approvals": {"2": approval},
+            }),
+        )
+        db.session.add(job)
+        db.session.commit()
+        approval["job_id"] = job.id
+        job.content_metadata = json.dumps({
+            "paid_scene_approvals": {"2": approval},
+        })
+        db.session.commit()
+
+        before = user.credits
+        reserved = reserve_approved_practical_scene_generation(job.id, 2)
+        assert reserved["ok"] is True
+        assert reserved["duration_seconds"] == 5
+        assert reserved["trim_to_seconds"] == 2
+        db.session.refresh(user)
+        assert user.credits < before
+
+        charged_balance = user.credits
+        duplicate = reserve_approved_practical_scene_generation(job.id, 2)
+        assert duplicate["ok"] is False
+        db.session.refresh(user)
+        assert user.credits == charged_balance
+
+        refreshed_job = db.session.get(UserContent, job.id)
+        stored = json.loads(refreshed_job.content_metadata)
+        consumed = stored["paid_scene_approvals"]["2"]
+        assert consumed["consumed"] is True
+        assert consumed["billing_status"] == "charged"
+        assert consumed["provider_status"] == "not_submitted"
+        db.session.delete(refreshed_job)
+        db.session.delete(user)
+        db.session.commit()
+
+
+
+def test_provider_acceptance_is_persisted_and_blocks_refund():
+    import json
+    import time
+    from services.video import KLING_T2V_MODEL, estimate_fal_video_cost
+
+    with app.app_context():
+        user = User(
+            username="accepted-owner", email="accepted-owner@example.test",
+            password="x", plan="director", credits=1000,
+        )
+        db.session.add(user)
+        db.session.commit()
+        approval = {
+            "status": "approved", "approval_id": "accepted-approval",
+            "approved_by": 999, "consumed": False,
+            "job_id": 0, "user_id": user.id, "scene_number": 1,
+            "provider_model": KLING_T2V_MODEL, "duration_seconds": 5,
+            "max_provider_cost_usd": 0.30, "expires_at": time.time() + 600,
+        }
+        job = UserContent(
+            user_id=user.id, content_type="video", source="script_studio",
+            status="processing", body="accepted request",
+            content_metadata=json.dumps({"paid_scene_approvals": {"1": approval}}),
+        )
+        db.session.add(job)
+        db.session.commit()
+        approval.update({
+            "job_id": job.id, "billing_status": "charged", "credit_cost": 8,
+            "provider_status": "not_submitted",
+        })
+        job.content_metadata = json.dumps({"paid_scene_approvals": {"1": approval}})
+        db.session.commit()
+
+        saved = persist_practical_scene_provider_submission(
+            job.id, 1, KLING_T2V_MODEL, "provider-request-abc"
+        )
+        assert saved["ok"] is True
+        duplicate = persist_practical_scene_provider_submission(
+            job.id, 1, KLING_T2V_MODEL, "provider-request-abc"
+        )
+        assert duplicate["duplicate_callback"] is True
+        blocked = refund_practical_scene_preaccept_failure(
+            job.id, 1, "submission_timeout"
+        )
+        assert blocked["ok"] is False
+        assert "acceptance" in blocked["error"].lower()
+
+        stored = json.loads(db.session.get(UserContent, job.id).content_metadata)
+        record = stored["paid_scene_approvals"]["1"]
+        assert record["provider_status"] == "accepted"
+        assert record["provider_request_id"] == "provider-request-abc"
+        db.session.delete(job)
+        db.session.delete(user)
+        db.session.commit()
+
+
+def test_definitive_preaccept_failure_refunds_once():
+    import json
+    import time
+    from services.video import KLING_T2V_MODEL
+
+    with app.app_context():
+        user = User(
+            username="refund-owner", email="refund-owner@example.test",
+            password="x", plan="director", credits=500,
+        )
+        db.session.add(user)
+        db.session.commit()
+        approval = {
+            "status": "approved", "approval_id": "refund-approval",
+            "approved_by": 999, "consumed": True,
+            "job_id": 0, "user_id": user.id, "scene_number": 1,
+            "provider_model": KLING_T2V_MODEL, "duration_seconds": 5,
+            "max_provider_cost_usd": 0.30, "expires_at": time.time() + 600,
+            "billing_status": "charged", "credit_cost": 8,
+            "provider_status": "not_submitted",
+        }
+        job = UserContent(
+            user_id=user.id, content_type="video", source="script_studio",
+            status="processing", body="rejected request",
+            content_metadata=json.dumps({"paid_scene_approvals": {"1": approval}}),
+        )
+        db.session.add(job)
+        db.session.commit()
+        approval["job_id"] = job.id
+        job.content_metadata = json.dumps({"paid_scene_approvals": {"1": approval}})
+        db.session.commit()
+        before = user.credits
+
+        first = refund_practical_scene_preaccept_failure(job.id, 1, "provider_rejected")
+        assert first["ok"] is True
+        db.session.refresh(user)
+        refunded_balance = user.credits
+        assert refunded_balance == before + 8
+
+        second = refund_practical_scene_preaccept_failure(job.id, 1, "provider_rejected")
+        assert second["ok"] is True
+        assert second["already_refunded"] is True
+        db.session.refresh(user)
+        assert user.credits == refunded_balance
+        db.session.delete(job)
+        db.session.delete(user)
+        db.session.commit()
+
+
+def test_practical_scene_clip_is_trimmed_to_two_seconds():
+    import imageio_ffmpeg
+    from services.instructional_video import trim_practical_scene_clip, probe_media_duration
+
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    with tempfile.TemporaryDirectory() as tmp:
+        source = os.path.join(tmp, "source.mp4")
+        output = os.path.join(tmp, "trimmed.mp4")
+        image = os.path.join(tmp, "source.jpg")
+        Image.new("RGB", (640, 360), color=(40, 50, 60)).save(image)
+        subprocess.run([
+            ffmpeg, "-y", "-loop", "1", "-i", image, "-t", "5",
+            "-vf", "fps=30", "-c:v", "libx264", "-pix_fmt", "yuv420p", source,
+        ], capture_output=True, check=True, timeout=60)
+        trim_practical_scene_clip(source, output, ffmpeg_exe=ffmpeg)
+        duration = probe_media_duration(output, ffmpeg_exe=ffmpeg)
+        assert 1.9 <= duration <= 2.1
+
+
+def test_accepted_scene_recovery_waits_without_resubmitting_or_refunding():
+    import json
+    import time
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from services.video import KLING_T2V_MODEL
+
+    with app.app_context():
+        user = User(
+            username="recovery-pending", email="recovery-pending@example.test",
+            password="x", plan="director", credits=1000,
+        )
+        db.session.add(user)
+        db.session.commit()
+        approval = {
+            "approval_id": "recovery-pending-approval",
+            "billing_status": "charged", "credit_cost": 8,
+            "provider_status": "accepted",
+            "provider_request_id": "request-pending-123",
+            "provider_model": KLING_T2V_MODEL,
+            "recovery_required": True,
+        }
+        job = UserContent(
+            user_id=user.id, content_type="video", source="script_studio",
+            status="failed", body="recovery test",
+            content_metadata=json.dumps({"paid_scene_approvals": {"1": approval}}),
+        )
+        db.session.add(job)
+        db.session.commit()
+        fake_fal = SimpleNamespace(
+            status=lambda model, request_id: SimpleNamespace(status="IN_PROGRESS"),
+            submit=lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not submit")),
+            result=lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not fetch incomplete result")),
+        )
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {"fal_client": fake_fal}):
+            result = _recover_approved_practical_scene_asset(job.id, 1, tmp)
+        assert result["ok"] is False
+        assert result["pending"] is True
+        db.session.refresh(user)
+        assert user.credits == 1000
+        stored = json.loads(db.session.get(UserContent, job.id).content_metadata)
+        assert stored["paid_scene_approvals"]["1"]["provider_request_id"] == "request-pending-123"
+        db.session.delete(job)
+        db.session.delete(user)
+        db.session.commit()
+
+
+def test_accepted_scene_recovery_downloads_and_persists_completed_result():
+    import json
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from services.video import KLING_T2V_MODEL
+    import services.instructional_video as instructional
+
+    with app.app_context():
+        user = User(
+            username="recovery-complete", email="recovery-complete@example.test",
+            password="x", plan="director", credits=1000,
+        )
+        db.session.add(user)
+        db.session.commit()
+        approval = {
+            "approval_id": "recovery-complete-approval",
+            "billing_status": "charged", "credit_cost": 8,
+            "provider_status": "accepted",
+            "provider_request_id": "request-complete-456",
+            "provider_model": KLING_T2V_MODEL,
+            "recovery_required": True,
+        }
+        job = UserContent(
+            user_id=user.id, content_type="video", source="script_studio",
+            status="failed", body="recovery test",
+            content_metadata=json.dumps({"paid_scene_approvals": {"1": approval}}),
+        )
+        db.session.add(job)
+        db.session.commit()
+        fake_fal = SimpleNamespace(
+            status=lambda model, request_id: SimpleNamespace(status="COMPLETED"),
+            submit=lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not submit")),
+            result=lambda model, request_id: {"video": {"url": "https://provider.invalid/clip.mp4"}},
+        )
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {"fal_client": fake_fal}), \
+             patch.object(instructional, "_download_scene_asset", return_value=os.path.join(tmp, "raw.mp4")) as download, \
+             patch.object(instructional, "trim_practical_scene_clip") as trim, \
+             patch.object(instructional, "_persist_scene_asset", return_value="https://storage.invalid/scene.mp4"):
+            result = _recover_approved_practical_scene_asset(job.id, 1, tmp)
+        assert result["ok"] is True
+        assert result["recovered"] is True
+        download.assert_called_once()
+        trim.assert_called_once()
+        stored = json.loads(db.session.get(UserContent, job.id).content_metadata)
+        record = stored["paid_scene_approvals"]["1"]
+        assert record["provider_status"] == "completed"
+        assert stored["scene_assets"]["1"]["url"] == "https://storage.invalid/scene.mp4"
+        db.session.delete(job)
+        db.session.delete(user)
+        db.session.commit()
+
+
+
+def _make_admin_recovery_test_job(user, approval=None, scene_requires_motion=True):
+    import json
+    metadata = {
+        "visual_plan": {
+            "scenes": [{"scene_number": 1, "requires_motion": scene_requires_motion}]
+        },
+        "paid_scene_approvals": {"1": approval or {}},
+    }
+    job = UserContent(
+        user_id=user.id, content_type="video", source="script_studio",
+        status="failed", body="admin recovery route test",
+        content_metadata=json.dumps(metadata),
+    )
+    db.session.add(job)
+    db.session.commit()
+    return job
+
+
+def test_admin_recovery_endpoint_rejects_non_admin():
+    user = User(
+        username="regular-recovery-user", email="regular-recovery@example.test",
+        password="x", plan="director",
+    )
+    with app.app_context():
+        db.session.add(user)
+        db.session.commit()
+        user_id = user.id
+        job = _make_admin_recovery_test_job(user)
+        job_id = job.id
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(user_id)
+        sess["_fresh"] = True
+    response = client.post(
+        f"/movie-studio/script-studio/admin/jobs/{job_id}/scenes/1/recover",
+        json={},
+    )
+    assert response.status_code == 403
+
+
+def test_admin_recovery_endpoint_requires_charged_accepted_approval():
+    user = User(
+        username="admin-recovery-unapproved", email="oadedamola07@gmail.com",
+        password="x", plan="director",
+    )
+    with app.app_context():
+        db.session.add(user)
+        db.session.commit()
+        user_id = user.id
+        job = _make_admin_recovery_test_job(user, {
+            "billing_status": "reserved",
+            "provider_status": "accepted",
+            "provider_request_id": "request-not-charged",
+            "provider_model": "model-id",
+        })
+        job_id = job.id
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(user_id)
+        sess["_fresh"] = True
+    response = client.post(
+        f"/movie-studio/script-studio/admin/jobs/{job_id}/scenes/1/recover",
+        json={},
+    )
+    assert response.status_code == 409
+    assert "charged" in response.get_json()["error"].lower()
+
+
+def test_admin_recovery_endpoint_reconciles_existing_request_only():
+    import json
+    from unittest.mock import patch
+
+    user = User(
+        username="admin-recovery-approved", email="oadedamola07@gmail.com",
+        password="x", plan="director",
+    )
+    approval = {
+        "billing_status": "charged",
+        "provider_status": "accepted",
+        "provider_request_id": "request-existing-789",
+        "provider_model": "model-existing",
+    }
+    with app.app_context():
+        db.session.add(user)
+        db.session.commit()
+        user_id = user.id
+        job = _make_admin_recovery_test_job(user, approval)
+        job_id = job.id
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(user_id)
+        sess["_fresh"] = True
+
+    with patch(
+        "services.instructional_video._recover_approved_practical_scene_asset",
+        return_value={
+            "ok": True,
+            "recovered": True,
+            "path": "/tmp/recovered.mp4",
+            "asset": {
+                "url": "https://storage.example.test/recovered.mp4",
+                "kind": "video",
+                "source": "approved_generated_fallback",
+            },
+        },
+    ) as recover:
+        response = client.post(
+            f"/movie-studio/script-studio/admin/jobs/{job_id}/scenes/1/recover",
+            json={},
+        )
+
+    assert response.status_code == 200
+    assert response.get_json()["status"] == "recovered"
+    recover.assert_called_once()
+    args, kwargs = recover.call_args
+    assert args[:2] == (job_id, 1)
+
+
+
+def test_completed_recovered_scene_restores_local_path_without_provider_call():
+    import json
+    from unittest.mock import patch
+    from services.video import KLING_T2V_MODEL
+    import services.instructional_video as instructional
+
+    with app.app_context():
+        user = User(
+            username="recovery-already-saved",
+            email="recovery-already-saved@example.test",
+            password="x", plan="director", credits=1000,
+        )
+        db.session.add(user)
+        db.session.commit()
+        saved_asset = {
+            "url": "https://storage.example.test/already-recovered.mp4",
+            "kind": "video",
+            "source": "approved_generated_fallback",
+        }
+        approval = {
+            "billing_status": "charged",
+            "provider_status": "completed",
+            "provider_request_id": "request-already-completed",
+            "provider_model": KLING_T2V_MODEL,
+        }
+        job = UserContent(
+            user_id=user.id, content_type="video", source="script_studio",
+            status="failed", body="already recovered",
+            content_metadata=json.dumps({
+                "paid_scene_approvals": {"1": approval},
+                "scene_assets": {"1": saved_asset},
+            }),
+        )
+        db.session.add(job)
+        db.session.commit()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(
+                instructional,
+                "_download_scene_asset",
+                return_value=os.path.join(tmp, "restored.mp4"),
+            ) as download:
+                with patch.dict("sys.modules", {"fal_client": None}):
+                    result = instructional._recover_approved_practical_scene_asset(
+                        job.id, 1, tmp
+                    )
+
+        assert result["ok"] is True
+        assert result["already_saved"] is True
+        assert result["path"] == os.path.join(tmp, "recovered_practical_scene_1_2s.mp4")
+        assert result["asset"] == saved_asset
+        download.assert_called_once_with(
+            saved_asset["url"], result["path"]
+        )
+        db.session.delete(job)
+        db.session.delete(user)
+        db.session.commit()
+
+
+
+def test_production_worker_uses_recovered_practical_clip_in_final_master(monkeypatch, tmp_path):
+    """A recovered moving clip must flow through scene rendering without provider submission."""
+    import json
+    import services.instructional_video as instructional
+
+    with app.app_context():
+        user = User(
+            username="recovered-clip-worker",
+            email="recovered-clip-worker@example.test",
+            password="x",
+            plan="director",
+            credits=1000,
+        )
+        db.session.add(user)
+        db.session.commit()
+
+        saved_clip_url = "https://storage.example.test/recovered-scene-1.mp4"
+        job = UserContent(
+            user_id=user.id,
+            content_type="video",
+            source="script_studio",
+            status="processing",
+            body="Recovered practical scene worker test",
+            content_metadata=json.dumps({
+                "scene_assets": {
+                    "1": {
+                        "url": saved_clip_url,
+                        "kind": "video",
+                        "source": "approved_generated_fallback",
+                    }
+                }
+            }),
+        )
+        db.session.add(job)
+        db.session.commit()
+
+        parsed_script = {
+            "course": "Barbing & Modern Grooming",
+            "lesson": "Blade calibration",
+            "master_prompt": "Close-up barber training footage.",
+            "scenes": [{
+                "scene_number": 1,
+                "title": "Blade calibration",
+                "visual_direction": "Loosen both screws, align the moving blade, then tighten alternately.",
+                "callout": "Keep the blades parallel.",
+                "vo_en": "Loosen both screws, align the moving blade, and tighten alternately.",
+                "planned_duration": 8,
+            }],
+        }
+        downloaded = []
+        rendered = []
+        provider_calls = []
+
+        def fake_download(url, destination):
+            downloaded.append((url, destination))
+            with open(destination, "wb") as handle:
+                handle.write(b"recovered-video")
+            return destination
+
+        def fake_tts(text, voice="en-NG-AbeoNeural"):
+            audio = tmp_path / "voice.mp3"
+            audio.write_bytes(b"voice")
+            return str(audio)
+
+        def fake_render(**kwargs):
+            rendered.append(kwargs)
+            with open(kwargs["output_segment_path"], "wb") as handle:
+                handle.write(b"rendered-segment")
+
+        def fake_master(segment_paths, output_mp4, ffmpeg_exe, temp_dir):
+            assert len(segment_paths) == 1
+            with open(output_mp4, "wb") as handle:
+                handle.write(b"master-video")
+
+        monkeypatch.setattr(instructional, "_download_scene_asset", fake_download)
+        monkeypatch.setattr(instructional, "_synthesize_tts_to_mp3", fake_tts)
+        monkeypatch.setattr(instructional, "probe_media_duration", lambda *_args, **_kwargs: 4.0)
+        monkeypatch.setattr(instructional, "render_broadcast_scene_segment", fake_render)
+        monkeypatch.setattr(instructional, "master_broadcast_mp4", fake_master)
+        monkeypatch.setattr(
+            instructional, "_save_output_asset",
+            lambda *_args, **_kwargs: "https://storage.example.test/final-master.mp4",
+        )
+        monkeypatch.setattr(
+            instructional, "_generate_approved_practical_scene_asset",
+            lambda **_kwargs: provider_calls.append("paid-generation") or {
+                "ok": False, "error": "must not generate"
+            },
+        )
+
+        result = instructional.produce_instructional_videos(
+            user_id=user.id,
+            parsed_script=parsed_script,
+            language_mode="en",
+            visual_mode="storyboard",
+            job_content_id=job.id,
+        )
+
+        assert result["ok"] is True
+        assert result["outputs"]["en"] == "https://storage.example.test/final-master.mp4"
+        assert downloaded and downloaded[0][0] == saved_clip_url
+        assert len(rendered) == 1
+        assert rendered[0]["visual_path"] == downloaded[0][1]
+        assert rendered[0]["is_video_visual"] is True
+        assert provider_calls == []
+
+        completed = db.session.get(UserContent, job.id)
+        metadata = json.loads(completed.content_metadata or "{}")
+        assert completed.status == "ready"
+        assert metadata["outputs"]["en"] == "https://storage.example.test/final-master.mp4"
+        assert metadata["scene_assets"]["1"]["url"] == saved_clip_url
+
+        db.session.delete(job)
+        db.session.delete(user)
+        db.session.commit()

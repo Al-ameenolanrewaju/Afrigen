@@ -112,9 +112,7 @@
               <label for="scriptTextarea" class="form-label text-light small fw-semibold mb-0">
                 Structured Script (Scenes, Callouts, EN &amp; PCM Voiceovers)
               </label>
-              <button type="button" class="btn btn-sm btn-outline-info" onclick="previewParsedScript()">
-                <i class="fa-solid fa-wand-magic-sparkles me-1"></i> Parse &amp; Preview Scenes
-              </button>
+              <span id="visualPlanStatus" class="small text-info" aria-live="polite">Scene preview appears automatically after you paste your script.</span>
             </div>
             <textarea
               id="scriptTextarea"
@@ -271,13 +269,44 @@ async function previewParsedScript() {
       return;
     }
 
-    const p = data.parsed;
-    let html = `
-      <div class="mb-3 p-2 rounded" style="background:#0B101B;border:1px solid #222F43;">
-        <div class="small text-warning fw-bold">${p.lesson || 'Parsed Lesson'}</div>
-        <div class="small text-secondary">${p.course || ''} &bull; ${p.scenes.length} scene(s)</div>
-      </div>`;
     const esc = value => String(value || '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    const p = data.parsed;
+    const plan = data.visual_plan || {};
+    const plannedScenes = Array.isArray(plan.scenes) ? plan.scenes : [];
+    let html = `
+      <div class="mb-3 p-3 rounded" style="background:#0B101B;border:1px solid #34445E;">
+        <div class="small text-warning fw-bold">VISUAL INTELLIGENCE · ${esc(plan.lesson || p.lesson || 'Parsed Lesson')}</div>
+        <div class="small text-secondary">${esc(plan.course || p.course || '')} &bull; ${p.scenes.length} scene(s)</div>
+        <div class="small mt-2" style="color:#CBD5E1;">Afrigen automatically plans the visuals from your lesson. No extra scene instructions are required.</div>
+      </div>`;
+    if (plannedScenes.length) {
+      html += `<div class="small text-uppercase fw-bold mb-2" style="color:#F5C65D;letter-spacing:.06em;">Automatic scene plan</div>`;
+      plannedScenes.forEach((v, index) => {
+        const sourceOrder = Array.isArray(v.source_priority) ? v.source_priority.map(x => ({
+          uploaded: 'Your footage', approved_stock: 'Licensed stock footage', generated_fallback: 'Generated action clip'
+        }[x] || x)).join(' → ') : 'Real footage first';
+        const actions = Array.isArray(v.required_actions) && v.required_actions.length
+          ? v.required_actions.map(esc).join(', ')
+          : 'No explicit physical action detected';
+        const visualLabel = ({
+          practical_demonstration: 'Practical demonstration',
+          mechanism_animation: 'Mechanism animation',
+          labelled_diagram: 'Labelled visual',
+          real_world_footage: 'Real-world footage'
+        }[v.visual_type] || 'Lesson visual');
+        html += `
+          <div class="ss-scene-pill mb-2">
+            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+              <strong class="text-white small">SCENE ${esc(v.scene_number || index + 1)} · ${esc(v.title)}</strong>
+              <span class="badge ${v.requires_motion ? 'bg-warning text-dark' : 'bg-secondary'}">${visualLabel}</span>
+            </div>
+            <div class="small mb-2" style="color:#CBD5E1;">${esc(v.visual_brief || 'Visual to be selected from lesson context.')}</div>
+            <div class="small mb-1" style="color:#F5C65D;"><strong>Actions to show:</strong> ${actions}</div>
+            <div class="small" style="color:#94A3B8;"><strong>Visual source order:</strong> ${esc(sourceOrder)}</div>
+            ${v.requires_motion ? '<div class="small mt-1 text-info">Motion is required. Missing action footage will be flagged rather than replaced with unrelated filler.</div>' : ''}
+          </div>`;
+      });
+    }
     p.scenes.forEach(s => {
       html += `
         <div class="ss-media-preview mb-3">
@@ -296,8 +325,28 @@ async function previewParsedScript() {
     container.innerHTML = html;
   } catch (err) {
     container.innerHTML = '<div class="alert alert-danger small mb-0">Failed to parse script.</div>';
+    const status = document.getElementById('visualPlanStatus');
+    if (status) status.textContent = 'Preview unavailable. Check the script format.';
   }
 }
+
+(function bindAutomaticScriptPreview() {
+  const input = document.getElementById('scriptTextarea');
+  const status = document.getElementById('visualPlanStatus');
+  if (!input) return;
+  let previewTimer = null;
+  const schedulePreview = () => {
+    if (previewTimer) clearTimeout(previewTimer);
+    if (!input.value.trim()) {
+      if (status) status.textContent = 'Scene preview appears automatically after you paste your script.';
+      return;
+    }
+    if (status) status.textContent = 'Analysing your lesson and planning scene visuals…';
+    previewTimer = setTimeout(() => previewParsedScript(), 650);
+  };
+  input.addEventListener('input', schedulePreview);
+  input.addEventListener('paste', () => setTimeout(schedulePreview, 0));
+})();
 
 (function pollActiveJobs() {
   const active = Array.from(document.querySelectorAll('[data-job-status="active"]'));

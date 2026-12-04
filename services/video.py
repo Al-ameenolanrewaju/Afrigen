@@ -1,4 +1,6 @@
+import re
 import os
+import logging
 import math
 import time
 import subprocess
@@ -14,6 +16,8 @@ from services.ai_products import (
 )
 
 os.environ["FAL_KEY"] = os.environ.get("FAL_KEY", "")
+
+logger = logging.getLogger(__name__)
 
 MAX_RETRIES = 3
 RETRY_DELAY = 5  # seconds between retries
@@ -33,6 +37,7 @@ def generate_video(
     duration="5",
     allow_fal=False,
     max_attempts=None,
+    on_submitted=None,
 ):
     if not allow_fal:
         return {"success": False, "error": "Video generation is a Pro feature."}
@@ -52,6 +57,21 @@ def generate_video(
             if not request_id:
                 raise RuntimeError("Fal accepted the request but returned no request ID.")
             print(f"FAL video request accepted: model={model} request_id={request_id}")
+            if on_submitted and request_id:
+                # Persist the provider request ID before polling. If this callback
+                # fails, return an ambiguous accepted state; never submit again.
+                try:
+                    on_submitted(model, request_id)
+                except Exception as persist_error:
+                    logger.exception("Could not persist accepted video request ID")
+                    return {
+                        "success": False,
+                        "accepted": True,
+                        "ambiguous": True,
+                        "request_id": request_id,
+                        "model": model,
+                        "error": "Provider accepted the request but its tracking record could not be confirmed.",
+                    }
 
             deadline = time.monotonic() + 900
             poll_interval = 10
@@ -84,6 +104,11 @@ def generate_video(
         except Exception as e:
             error_str = str(e)
             last_error = error_str
+            # Only explicit client/auth/billing/validation rejection codes prove
+            # the provider refused the request before accepting billable work.
+            definitive_rejection = bool(re.search(
+                r"(?:HTTP\s*)?(?:400|401|402|403|422)\b", error_str, re.IGNORECASE
+            ))
             print(
                 f"Video attempt {attempt}/{attempts} failed: "
                 f"{redact_secrets(error_str)}; request_id={request_id if 'request_id' in locals() else 'not-issued'}"
@@ -99,6 +124,7 @@ def generate_video(
                     "success": False,
                     "error": redact_secrets(error_str),
                     "request_id": request_id if "request_id" in locals() else None,
+                    "definitive_rejection": definitive_rejection and not ("request_id" in locals() and request_id),
                 }
 
             print(f"Retrying in {RETRY_DELAY} seconds...")
