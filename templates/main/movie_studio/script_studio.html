@@ -270,7 +270,7 @@
                 {% elif is_admin and meta.retry_in_progress %}
                   <div class="small text-info mt-2">A retry is being prepared…</div>
                 {% elif is_admin and meta.retry_child_id %}
-                  <div class="small text-info mt-2">Retry job #{{ meta.retry_child_id }} has already been created.</div>
+                  <div class="small text-info mt-2">Retry job #{{ meta.retry_child_id }} already exists. Find that job card below; approve any missing practical scenes there before retrying.</div>
                 {% endif %}
               {% endif %}
             </div>
