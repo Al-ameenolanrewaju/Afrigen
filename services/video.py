@@ -107,7 +107,7 @@ def generate_video(
             # Only explicit client/auth/billing/validation rejection codes prove
             # the provider refused the request before accepting billable work.
             definitive_rejection = bool(re.search(
-                r"(?:HTTP\\s*)?(?:400|401|402|403|422)\\b", error_str, re.IGNORECASE
+                r"(?:HTTP\s*)?(?:400|401|402|403|422)\b", error_str, re.IGNORECASE
             ))
             print(
                 f"Video attempt {attempt}/{attempts} failed: "
