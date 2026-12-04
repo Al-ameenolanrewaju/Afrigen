@@ -604,9 +604,9 @@ _PRACTICAL_ACTION_PATTERN = re.compile(
 
 
 _CAMERA_DIRECTION_RE = re.compile(
-    r"\\b(?:rotating|rotated|rotate|rotation)\\s+(?:camera|shot|view|angle)\\b"
-    r"|\\b(?:camera|shot|view|angle)\\s+(?:rotates|rotating|rotation)\\b"
-    r"|\\b(?:pan|panning|zoom|zooming|tracking)\\s+(?:shot|camera|view|movement)\\b",
+    r"\b(?:rotating|rotated|rotate|rotation)\s+(?:camera|shot|view|angle)\b"
+    r"|\b(?:camera|shot|view|angle)\s+(?:rotates|rotating|rotation)\b"
+    r"|\b(?:pan|panning|zoom|zooming|tracking)\s+(?:shot|camera|view|movement)\b",
     re.IGNORECASE,
 )
 
