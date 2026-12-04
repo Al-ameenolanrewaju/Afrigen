@@ -15,6 +15,7 @@ from services.instructional_video import (
     _build_practical_scene_prompt,
     _build_practical_scene_image_prompt,
     _script_requires_motion_demos,
+    _saved_asset_satisfies_scene,
     produce_instructional_videos,
 )
 
@@ -107,6 +108,24 @@ def test_practical_script_requires_motion_and_builds_action_prompt():
     assert "real adult instructor" in prompt
     assert "visibly perform that exact movement" in prompt
     assert "not a slideshow" in prompt
+
+
+def test_worker_reuses_only_saved_motion_footage_for_practical_scenes():
+    practical = {"requires_motion": True}
+    diagram = {"requires_motion": False}
+
+    assert _saved_asset_satisfies_scene(
+        practical, {"url": "https://cdn.example.com/action.mp4", "kind": "video"}
+    )
+    assert not _saved_asset_satisfies_scene(
+        practical, {"url": "https://cdn.example.com/still.jpg", "kind": "image"}
+    )
+    assert _saved_asset_satisfies_scene(
+        diagram, {"url": "https://cdn.example.com/diagram.jpg", "kind": "image"}
+    )
+    assert not _saved_asset_satisfies_scene(
+        diagram, {"url": "/static/temporary.jpg", "kind": "image"}
+    )
 
 
 def test_practical_scene_image_prompt_describes_real_hands_on_closeup():
