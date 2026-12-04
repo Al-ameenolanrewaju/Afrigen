@@ -916,3 +916,121 @@ def test_completed_recovered_scene_restores_local_path_without_provider_call():
         db.session.delete(job)
         db.session.delete(user)
         db.session.commit()
+
+
+
+def test_production_worker_uses_recovered_practical_clip_in_final_master(monkeypatch, tmp_path):
+    """A recovered moving clip must flow through scene rendering without provider submission."""
+    import json
+    import services.instructional_video as instructional
+
+    with app.app_context():
+        user = User(
+            username="recovered-clip-worker",
+            email="recovered-clip-worker@example.test",
+            password="x",
+            plan="director",
+            credits=1000,
+        )
+        db.session.add(user)
+        db.session.commit()
+
+        saved_clip_url = "https://storage.example.test/recovered-scene-1.mp4"
+        job = UserContent(
+            user_id=user.id,
+            content_type="video",
+            source="script_studio",
+            status="processing",
+            body="Recovered practical scene worker test",
+            content_metadata=json.dumps({
+                "scene_assets": {
+                    "1": {
+                        "url": saved_clip_url,
+                        "kind": "video",
+                        "source": "approved_generated_fallback",
+                    }
+                }
+            }),
+        )
+        db.session.add(job)
+        db.session.commit()
+
+        parsed_script = {
+            "course": "Barbing & Modern Grooming",
+            "lesson": "Blade calibration",
+            "master_prompt": "Close-up barber training footage.",
+            "scenes": [{
+                "scene_number": 1,
+                "title": "Blade calibration",
+                "visual_direction": "Loosen both screws, align the moving blade, then tighten alternately.",
+                "callout": "Keep the blades parallel.",
+                "vo_en": "Loosen both screws, align the moving blade, and tighten alternately.",
+                "planned_duration": 8,
+            }],
+        }
+        downloaded = []
+        rendered = []
+        provider_calls = []
+
+        def fake_download(url, destination):
+            downloaded.append((url, destination))
+            with open(destination, "wb") as handle:
+                handle.write(b"recovered-video")
+            return destination
+
+        def fake_tts(text, voice="en-NG-AbeoNeural"):
+            audio = tmp_path / "voice.mp3"
+            audio.write_bytes(b"voice")
+            return str(audio)
+
+        def fake_render(**kwargs):
+            rendered.append(kwargs)
+            with open(kwargs["output_segment_path"], "wb") as handle:
+                handle.write(b"rendered-segment")
+
+        def fake_master(segment_paths, output_mp4, ffmpeg_exe, temp_dir):
+            assert len(segment_paths) == 1
+            with open(output_mp4, "wb") as handle:
+                handle.write(b"master-video")
+
+        monkeypatch.setattr(instructional, "_download_scene_asset", fake_download)
+        monkeypatch.setattr(instructional, "_synthesize_tts_to_mp3", fake_tts)
+        monkeypatch.setattr(instructional, "probe_media_duration", lambda *_args, **_kwargs: 4.0)
+        monkeypatch.setattr(instructional, "render_broadcast_scene_segment", fake_render)
+        monkeypatch.setattr(instructional, "master_broadcast_mp4", fake_master)
+        monkeypatch.setattr(
+            instructional, "_save_output_asset",
+            lambda *_args, **_kwargs: "https://storage.example.test/final-master.mp4",
+        )
+        monkeypatch.setattr(
+            instructional, "_generate_approved_practical_scene_asset",
+            lambda **_kwargs: provider_calls.append("paid-generation") or {
+                "ok": False, "error": "must not generate"
+            },
+        )
+
+        result = instructional.produce_instructional_videos(
+            user_id=user.id,
+            parsed_script=parsed_script,
+            language_mode="en",
+            visual_mode="storyboard",
+            job_content_id=job.id,
+        )
+
+        assert result["ok"] is True
+        assert result["outputs"]["en"] == "https://storage.example.test/final-master.mp4"
+        assert downloaded and downloaded[0][0] == saved_clip_url
+        assert len(rendered) == 1
+        assert rendered[0]["visual_path"] == downloaded[0][1]
+        assert rendered[0]["is_video_visual"] is True
+        assert provider_calls == []
+
+        completed = db.session.get(UserContent, job.id)
+        metadata = json.loads(completed.content_metadata or "{}")
+        assert completed.status == "ready"
+        assert metadata["outputs"]["en"] == "https://storage.example.test/final-master.mp4"
+        assert metadata["scene_assets"]["1"]["url"] == saved_clip_url
+
+        db.session.delete(job)
+        db.session.delete(user)
+        db.session.commit()
