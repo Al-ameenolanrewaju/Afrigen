@@ -718,6 +718,16 @@ def _create_clipper_anatomy_visual(output_path: str) -> str:
     return output_path
 
 
+def _saved_asset_satisfies_scene(scene_plan: Dict, asset: Dict) -> bool:
+    """Accept only durable assets whose media type can teach the planned scene."""
+    if not isinstance(asset, dict) or not str(asset.get("url") or "").startswith("https://"):
+        return False
+    kind = asset.get("kind")
+    if scene_plan.get("requires_motion"):
+        return kind == "video"
+    return kind in ("video", "image")
+
+
 def produce_instructional_videos(
     user_id: int,
     parsed_script: Dict,
@@ -793,10 +803,7 @@ def produce_instructional_videos(
             scene_requires_motion = bool(scene_plan.get("requires_motion"))
             # A practical demonstration is valid only when its saved source is
             # moving footage. Legacy storyboard stills are deliberately ignored.
-            usable_saved_asset = (
-                saved.get("url")
-                and saved.get("kind") in (("video",) if scene_requires_motion else ("video", "image"))
-            )
+            usable_saved_asset = _saved_asset_satisfies_scene(scene_plan, saved)
             force_regenerate = bool(_read_job_meta().get("force_regenerate_scene_assets"))
             if not force_regenerate and usable_saved_asset:
                 suffix = ".mp4" if saved["kind"] == "video" else ".jpg"
