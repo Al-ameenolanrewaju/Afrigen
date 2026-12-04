@@ -1,4 +1,5 @@
 import os
+import logging
 import math
 import time
 import subprocess
@@ -14,6 +15,8 @@ from services.ai_products import (
 )
 
 os.environ["FAL_KEY"] = os.environ.get("FAL_KEY", "")
+
+logger = logging.getLogger(__name__)
 
 MAX_RETRIES = 3
 RETRY_DELAY = 5  # seconds between retries
