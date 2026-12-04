@@ -224,3 +224,28 @@ def test_missing_visual_is_reported_not_replaced_with_unrelated_filler():
     result = resolve_scene_visual(plan)
     assert result["status"] == "missing"
     assert result["source"] is None
+
+
+def test_camera_rotation_is_not_a_required_practical_action():
+    parsed = {
+        "course": "Barbing", "lesson": "Clipper Anatomy",
+        "scenes": [{
+            "scene_number": 1, "title": "Clipper Anatomy",
+            "visual_direction": "Close-up rotating shot of a hair clipper with labelled callouts.",
+            "vo_en": "Identify the main components of a hair clipper.",
+        }],
+    }
+    scene = build_visual_intelligence_plan(parsed)["scenes"][0]
+    assert scene["required_actions"] == []
+    assert scene["requires_motion"] is False
+
+
+def test_physical_rotation_remains_a_practical_action():
+    parsed = {"scenes": [{
+        "scene_number": 1, "title": "Blade adjustment",
+        "visual_direction": "Rotate the blade assembly by hand to align it.",
+        "vo_en": "Show the learner how to rotate the blade assembly.",
+    }]}
+    scene = build_visual_intelligence_plan(parsed)["scenes"][0]
+    assert "rotate" in scene["required_actions"]
+    assert scene["requires_motion"] is True
