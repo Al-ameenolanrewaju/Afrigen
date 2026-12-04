@@ -75,8 +75,8 @@ _ACTION_TAG_ALIASES = {
     "slide": ("slide", "sliding"),
     "connect": ("connect", "connection"),
     "disconnect": ("disconnect", "disconnection"),
-    "screw": ("screw", "screwing"),
-    "unscrew": ("unscrew", "unscrewing"),
+    "screw": ("screw", "screws", "screwing"),
+    "unscrew": ("unscrew", "unscrews", "unscrewing"),
     "demonstrate": ("demonstrate", "demonstration"),
 }
 
@@ -89,10 +89,7 @@ _GENERIC_SUBJECT_TERMS = {
 
 
 def _scene_text(scene: Dict[str, Any]) -> str:
-    return " ".join(
-        str(scene.get(key) or "")
-        for key in ("title", "visual_direction", "vo_en", "vo_pcm")
-    ).strip()
+    return " ".join(str(scene.get(key) or "") for key in ("title", "visual_direction", "vo_en", "vo_pcm")).strip()
 
 
 def _actions_for_scene(scene: Dict[str, Any]) -> List[str]:
@@ -198,16 +195,10 @@ def _tag_has_action(tags: str, action: str) -> bool:
 
 def _stock_candidate_matches(tags: str, scene_plan: Dict[str, Any]) -> bool:
     required_actions = [str(x).lower() for x in (scene_plan.get("required_actions") or [])]
-    # If the scene requires multiple steps, every step must be evidenced.
     if required_actions and not all(_tag_has_action(tags, action) for action in required_actions):
         return False
-
     scene_text = " ".join(str(scene_plan.get(k) or "") for k in ("title", "visual_brief")).lower()
-    subject_terms = {
-        term for term in re.findall(r"[a-z]{4,}", scene_text)
-        if term not in _GENERIC_SUBJECT_TERMS
-    }
-    # Require a meaningful subject match; action tags alone are not enough.
+    subject_terms = {term for term in re.findall(r"[a-z]{4,}", scene_text) if term not in _GENERIC_SUBJECT_TERMS}
     if subject_terms and not any(re.search(rf"(?<![a-z]){re.escape(term)}(?![a-z])", tags) for term in subject_terms):
         return False
     return bool(required_actions or subject_terms)
@@ -287,7 +278,6 @@ def resolve_scene_visual(
         uploaded_is_video = uploaded.get("kind") == "video" or uploaded.get("is_video") is True
         if not scene_plan.get("requires_motion") or uploaded_is_video:
             return {"status": "selected", "source": "uploaded", "asset": uploaded, "scene_number": number}
-
     if stock_search:
         try:
             candidates = stock_search(str(scene_plan.get("stock_search_query") or ""), scene_plan) or []
@@ -295,9 +285,7 @@ def resolve_scene_visual(
                 if _licensed_stock_asset(candidate):
                     return {"status": "selected", "source": "approved_stock", "asset": candidate, "scene_number": number}
         except Exception:
-            # A stock outage must not cause unrelated footage to be used.
             pass
-
     approval_valid = validate_paid_scene_approval(
         paid_approval, job_id=job_id, user_id=user_id, scene_number=number,
         provider_model=provider_model or "", duration_seconds=5,
@@ -307,14 +295,7 @@ def resolve_scene_visual(
         try:
             result = fal_generate(build_action_clip_prompt(scene_plan), 5)
             if isinstance(result, dict) and result.get("success") and (result.get("url") or result.get("video_url")):
-                return {
-                    "status": "selected", "source": "generated_fallback", "asset": result,
-                    "provider_duration_seconds": 5, "duration_seconds": 2,
-                    "trim_to_seconds": 2, "scene_number": number,
-                }
+                return {"status": "selected", "source": "generated_fallback", "asset": result, "provider_duration_seconds": 5, "duration_seconds": 2, "trim_to_seconds": 2, "scene_number": number}
         except Exception:
             pass
-    return {
-        "status": "missing", "source": None, "scene_number": number,
-        "reason": "No suitable real footage was found; paid generation was not approved or did not complete.",
-    }
+    return {"status": "missing", "source": None, "scene_number": number, "reason": "No suitable real footage was found; paid generation was not approved or did not complete."}
