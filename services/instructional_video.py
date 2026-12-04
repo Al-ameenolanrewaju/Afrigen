@@ -587,9 +587,9 @@ def _download_scene_asset(url: str, destination: str) -> str:
 
 
 _PRACTICAL_ACTION_PATTERN = re.compile(
-    r"\\b(loosen|tighten|position|align|adjust|turn|rotate|install|remove|"
+    r"\b(loosen|tighten|position|align|adjust|turn|rotate|install|remove|"
     r"demonstrat(?:e|es|ing)|cycle|move|set|calibrat(?:e|es|ing)|"
-    r"blend|cut|trim|attach|detach|disassemble|assemble|test)\\b",
+    r"blend|cut|trim|attach|detach|disassemble|assemble|test)\b",
     re.IGNORECASE,
 )
 
