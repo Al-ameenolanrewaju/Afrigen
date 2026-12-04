@@ -17,6 +17,7 @@ from services.instructional_video import (
     _script_requires_motion_demos,
     _saved_asset_satisfies_scene,
     produce_instructional_videos,
+    reserve_approved_practical_scene_generation,
 )
 
 EDUMINDS_SAMPLE_SCRIPT = """====================================================================
@@ -429,3 +430,77 @@ def test_script_studio_queue_worker_processes_queued_job_without_provider_calls(
             title="Instructional Video Mastered (1080p)",
         ).one()
         assert notification.type == "success"
+
+
+
+def test_paid_scene_reservation_consumes_approval_and_credits_once():
+    import json
+    import time
+    from services.video import KLING_T2V_MODEL, estimate_fal_video_cost
+
+    with app.app_context():
+        user = User(
+            username="approval-owner",
+            email="approval-owner@example.test",
+            password="not-a-real-password",
+            plan="director",
+            credits=1000,
+        )
+        db.session.add(user)
+        db.session.commit()
+
+        estimated = estimate_fal_video_cost(KLING_T2V_MODEL, "5")
+        approval = {
+            "status": "approved",
+            "approval_id": "test-approval-once",
+            "approved_by": 999,
+            "consumed": False,
+            "job_id": 9876,
+            "user_id": user.id,
+            "scene_number": 2,
+            "provider_model": KLING_T2V_MODEL,
+            "duration_seconds": 5,
+            "max_provider_cost_usd": 0.30,
+            "expires_at": time.time() + 600,
+        }
+        job = UserContent(
+            user_id=user.id,
+            content_type="video",
+            source="script_studio",
+            status="failed",
+            body="test job",
+            content_metadata=json.dumps({
+                "paid_scene_approvals": {"2": approval},
+            }),
+        )
+        db.session.add(job)
+        db.session.commit()
+        approval["job_id"] = job.id
+        job.content_metadata = json.dumps({
+            "paid_scene_approvals": {"2": approval},
+        })
+        db.session.commit()
+
+        before = user.credits
+        reserved = reserve_approved_practical_scene_generation(job.id, 2)
+        assert reserved["ok"] is True
+        assert reserved["duration_seconds"] == 5
+        assert reserved["trim_to_seconds"] == 2
+        db.session.refresh(user)
+        assert user.credits < before
+
+        charged_balance = user.credits
+        duplicate = reserve_approved_practical_scene_generation(job.id, 2)
+        assert duplicate["ok"] is False
+        db.session.refresh(user)
+        assert user.credits == charged_balance
+
+        refreshed_job = db.session.get(UserContent, job.id)
+        stored = json.loads(refreshed_job.content_metadata)
+        consumed = stored["paid_scene_approvals"]["2"]
+        assert consumed["consumed"] is True
+        assert consumed["billing_status"] == "charged"
+        assert consumed["provider_status"] == "not_submitted"
+        db.session.delete(refreshed_job)
+        db.session.delete(user)
+        db.session.commit()
