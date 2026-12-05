@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Studio Generation Monitor | Afrigen{% endblock %}
+{% block content %}
+<style>
+.gm-wrap{max-width:1500px;margin:0 auto;padding:28px 18px;color:#e8edf5}
+.gm-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:24px}
+.gm-panel{background:#151b25;border:1px solid #293344;border-radius:14px;padding:20px;margin-bottom:22px}
+.gm-panel h2{font-size:1.15rem;font-weight:750;color:#f4c66a;margin:0 0 16px}
+.gm-table{width:100%;border-collapse:collapse;min-width:850px}
+.gm-table th,.gm-table td{padding:11px 12px;border-bottom:1px solid #293344;text-align:left;vertical-align:top;font-size:.88rem}
+.gm-table th{color:#9eabc0;font-size:.75rem;text-transform:uppercase;letter-spacing:.06em}
+.gm-muted{color:#9eabc0}.gm-prompt{max-width:360px;white-space:pre-wrap;overflow-wrap:anywhere;color:#d8dfeb}
+.gm-status{display:inline-block;border-radius:20px;padding:3px 9px;background:#293344;color:#e8edf5;font-size:.75rem}
+.gm-video{width:190px;max-height:110px;border-radius:8px;background:#080b10}
+.gm-empty{color:#9eabc0;padding:18px 0}
+</style>
+<div class="gm-wrap">
+  <div class="gm-head">
+    <div><div class="gm-muted small text-uppercase mb-1">Afrigen · Studio operations</div><h1 class="h3 fw-bold mb-1">Generation Monitor</h1><div class="gm-muted">Educational Studio and Movie Studio only</div></div>
+    <a href="{{ url_for('movie_studio.index') }}" class="btn btn-outline-light btn-sm">Back to Studios</a>
+  </div>
+
+  <section class="gm-panel">
+    <h2><i class="fa-solid fa-graduation-cap me-2"></i>Educational Studio</h2>
+    {% if educational_jobs %}
+    <div class="table-responsive"><table class="gm-table"><thead><tr><th>Job / User</th><th>Status</th><th>Progress</th><th>Stage</th><th>Created</th><th>Output</th><th>Issue</th></tr></thead><tbody>
+    {% for item in educational_jobs %}{% set row=item.record %}{% set meta=item.meta %}
+    <tr>
+      <td><strong>{{ row.title or ('Educational job #' ~ row.id) }}</strong><div class="gm-muted">{{ row.user.email if row.user else 'Unknown user' }} · #{{ row.id }}</div></td>
+      <td><span class="gm-status">{{ row.status }}</span></td>
+      <td>{{ meta.get('progress', 0) }}%</td>
+      <td>{{ meta.get('stage') or '—' }}</td>
+      <td>{{ row.created_at.strftime('%Y-%m-%d %H:%M UTC') if row.created_at else '—' }}</td>
+      <td>{% if meta.get('outputs') %}{% for lang,url in meta.get('outputs', {}).items() %}<a href="{{ url }}" target="_blank" rel="noopener">{{ lang|upper }}</a>{% if not loop.last %} · {% endif %}{% endfor %}{% elif row.file_url %}<a href="{{ row.file_url }}" target="_blank" rel="noopener">Open video</a>{% else %}<span class="gm-muted">Not ready</span>{% endif %}</td>
+      <td class="gm-prompt">{{ meta.get('error') or '—' }}</td>
+    </tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<div class="gm-empty">No Educational Studio video jobs found.</div>{% endif %}
+  </section>
+
+  <section class="gm-panel">
+    <h2><i class="fa-solid fa-clapperboard me-2"></i>Movie Studio · Shot video generations</h2>
+    {% if movie_shots %}
+    <div class="table-responsive"><table class="gm-table"><thead><tr><th>Project / User</th><th>Shot</th><th>Status</th><th>Created</th><th>Prompt</th><th>Video</th><th>Issue</th></tr></thead><tbody>
+    {% for shot in movie_shots %}
+    <tr>
+      <td><strong>{{ shot.project.title if shot.project else 'Unknown project' }}</strong><div class="gm-muted">{{ shot.project.user.email if shot.project and shot.project.user else 'Unknown user' }}</div></td>
+      <td>#{{ shot.id }} · {{ shot.shot_number or '—' }}</td>
+      <td><span class="gm-status">{{ shot.status }}</span></td>
+      <td>{{ shot.created_at.strftime('%Y-%m-%d %H:%M UTC') if shot.created_at else '—' }}</td>
+      <td class="gm-prompt">{{ shot.visual_prompt or shot.refined_prompt or '—' }}</td>
+      <td>{% if shot.video_url %}<a href="{{ shot.video_url }}" target="_blank" rel="noopener">Open video</a>{% else %}<span class="gm-muted">Not ready</span>{% endif %}</td>
+      <td class="gm-prompt">{{ shot.error_message or '—' }}</td>
+    </tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<div class="gm-empty">No Movie Studio shot generations found.</div>{% endif %}
+  </section>
+
+  <section class="gm-panel">
+    <h2><i class="fa-solid fa-film me-2"></i>Movie Studio · Final renders</h2>
+    {% if movie_render_jobs %}
+    <div class="table-responsive"><table class="gm-table"><thead><tr><th>Project / User</th><th>Job</th><th>Status</th><th>Progress</th><th>Attempts</th><th>Created</th><th>Video</th><th>Issue</th></tr></thead><tbody>
+    {% for job in movie_render_jobs %}
+    <tr>
+      <td><strong>{{ job.project.title if job.project else 'Unknown project' }}</strong><div class="gm-muted">{{ job.user.email if job.user else 'Unknown user' }}</div></td>
+      <td>#{{ job.id }}</td><td><span class="gm-status">{{ job.status }}</span></td><td>{{ job.progress or 0 }}%</td><td>{{ job.attempt_count or 0 }}</td>
+      <td>{{ job.created_at.strftime('%Y-%m-%d %H:%M UTC') if job.created_at else '—' }}</td>
+      <td>{% if job.output_video_url %}<a href="{{ url_for('movie_studio.movie_media', asset_type='job', asset_id=job.id) }}">Preview</a>{% else %}<span class="gm-muted">Not ready</span>{% endif %}</td>
+      <td class="gm-prompt">{{ job.error_message or job.last_error or '—' }}</td>
+    </tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<div class="gm-empty">No Movie Studio final-render jobs found.</div>{% endif %}
+  </section>
+</div>
+{% endblock %}
