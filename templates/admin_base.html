@@ -463,6 +463,11 @@
                     <i class="fa-solid fa-gauge-high" style="color: #F5A623;"></i> Command Centre
                 </a>
             </li>
+            <li>
+                <a href="{{ url_for('movie_studio.generation_monitor') }}" class="admin-nav-item {% if request.endpoint == 'movie_studio.generation_monitor' %}active{% endif %}">
+                    <i class="fa-solid fa-film" style="color: #F5A623;"></i> Studio Generation Monitor
+                </a>
+            </li>
         </ul>
 
         <div class="admin-nav-section mt-3">GROWTH & CAMPAIGNS</div>
@@ -597,6 +602,7 @@
             <h6>Administration</h6>
             <a href="{{ url_for('main.admin') }}" {% if request.endpoint == 'main.admin' %}aria-current="page"{% endif %}><i class="fa-solid fa-border-all"></i>Overview</a>
             <a href="{{ url_for('main.admin_command_centre') }}" {% if request.endpoint == 'main.admin_command_centre' %}aria-current="page"{% endif %}><i class="fa-solid fa-gauge-high"></i>Command Centre</a>
+            <a href="{{ url_for('movie_studio.generation_monitor') }}" {% if request.endpoint == 'movie_studio.generation_monitor' %}aria-current="page"{% endif %}><i class="fa-solid fa-film"></i>Studio Generation Monitor</a>
             <a href="{{ url_for('main.admin_social_analytics') }}" {% if request.endpoint == 'main.admin_social_analytics' %}aria-current="page"{% endif %}><i class="fa-solid fa-chart-line"></i>Social Analytics</a>
             <a href="{{ url_for('main.admin_youtube_automation') }}" {% if request.endpoint == 'main.admin_youtube_automation' %}aria-current="page"{% endif %}><i class="fa-brands fa-youtube" style="color: #FF4444;"></i>YouTube Autopilot</a>
             <a href="{{ url_for('main.admin_newsletter') }}" {% if request.endpoint and 'newsletter' in request.endpoint %}aria-current="page"{% endif %}><i class="fa-solid fa-envelope-open-text" style="color: #34D399;"></i>Newsletter Studio</a>
