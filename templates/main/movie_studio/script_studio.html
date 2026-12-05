@@ -83,7 +83,7 @@
       {% for item in jobs %}
         {% set row = item.record %}
         {% set meta = item.meta %}
-        <article class="edu-job" data-job-id="{{ row.id }}" data-status-url="{{ url_for('movie_studio.script_studio_job_status', job_id=row.id) }}">
+        <article class="edu-job" data-job-id="{{ row.id }}" data-job-status="{{ row.status }}" data-status-url="{{ url_for('movie_studio.script_studio_job_status', job_id=row.id) }}">
           <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
             <div>
               <div class="text-white fw-semibold">{{ row.title }}</div>
@@ -163,10 +163,19 @@
   });
 
   document.querySelectorAll('.edu-job[data-job-id]').forEach(card => {
-    const id = card.dataset.jobId;
+    // Completed and failed jobs are static history; only active jobs need polling.
+    if (!['queued', 'processing'].includes(card.dataset.jobStatus)) return;
+
+    let stopped = false;
+    let timer = null;
     const poll = async () => {
+      if (stopped || document.hidden) return;
       try {
-        const response = await fetch(card.dataset.statusUrl, {headers:{'Accept':'application/json'}});
+        const response = await fetch(card.dataset.statusUrl, {
+          headers: {'Accept':'application/json'},
+          cache: 'no-store'
+        });
+        // A transient rate limit/network response must never trigger a page reload.
         if (!response.ok) return;
         const job = await response.json();
         const bar = card.querySelector('.edu-job-progress');
@@ -179,11 +188,17 @@
           if (percent) percent.textContent = value + '%';
         }
         if (stage && job.stage) stage.textContent = job.stage;
-        if (job.status === 'ready' || job.status === 'failed') window.location.reload();
-      } catch (_) {}
+        if (job.status === 'ready' || job.status === 'failed') {
+          stopped = true;
+          if (timer) window.clearInterval(timer);
+          window.location.reload();
+        }
+      } catch (_) {
+        // Keep the current page and retry on the next interval.
+      }
     };
     poll();
-    window.setInterval(poll, 4000);
+    timer = window.setInterval(poll, 15000);
   });
   form.addEventListener('submit', async event => {
     event.preventDefault();
