@@ -381,7 +381,7 @@ def test_research_free_scene_video_downloads_and_normalizes_clip(monkeypatch, tm
 
     def fake_ffmpeg(command, **kwargs):
         with open(command[-1], "wb") as output:
-            output.write(b"normalized-mp4-video")
+            output.write(b"x" * 4096)
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(instructional_video.subprocess, "run", fake_ffmpeg)
