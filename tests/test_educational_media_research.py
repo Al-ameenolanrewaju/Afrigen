@@ -99,3 +99,46 @@ def test_search_aggregator_deduplicates(monkeypatch):
 def test_search_rejects_blank_query():
     with pytest.raises(MediaResearchError):
         search_educational_media("   ")
+
+
+def test_download_rejects_redirect_to_unapproved_host():
+    session = Mock()
+    response = Mock()
+    response.status_code = 302
+    response.headers = {"Location": "https://example.com/steal"}
+    session.get.return_value = response
+    with pytest.raises(MediaResearchError, match="redirected"):
+        download_educational_asset({
+            "download_url": "https://upload.wikimedia.org/a.jpg",
+            "license": "CC BY 4.0",
+            "source_page": "https://commons.wikimedia.org/wiki/File:A",
+        }, "/tmp/afrigen-redirect-test.jpg", session=session)
+    session.get.assert_called_once()
+
+
+def test_download_follows_only_approved_redirects():
+    session = Mock()
+    redirect = Mock(status_code=302, headers={"Location": "https://upload.wikimedia.org/b.jpg"})
+    final = Mock(status_code=200, headers={"Content-Type": "image/jpeg"})
+    final.iter_content.return_value = [b"image-bytes"]
+    session.get.side_effect = [redirect, final]
+    with tempfile.TemporaryDirectory() as folder:
+        target = os.path.join(folder, "asset.jpg")
+        result = download_educational_asset({
+            "download_url": "https://upload.wikimedia.org/a.jpg",
+            "license": "CC BY 4.0",
+            "source_page": "https://commons.wikimedia.org/wiki/File:A",
+        }, target, session=session)
+        assert result["bytes"] == len(b"image-bytes")
+        assert os.path.exists(target)
+    assert session.get.call_count == 2
+
+
+def test_normalise_strips_html_from_creator_and_title():
+    result = _normalise_result({
+        "url": "https://upload.wikimedia.org/file.jpg",
+        "title": "<b>Clipper</b>",
+        "creator": "<i>Artist</i>",
+    }, "test")
+    assert result["title"] == "Clipper"
+    assert result["creator"] == "Artist"
