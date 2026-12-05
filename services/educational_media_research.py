@@ -26,7 +26,7 @@ ALLOWED_HOSTS = {
     "videos.pexels.com",
     "player.vimeo.com",
 }
-VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov", ".ogv", ".ogg"}
+VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov", ".ogv"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
 
 
