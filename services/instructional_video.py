@@ -1133,6 +1133,7 @@ def run_pending_instructional_video_jobs() -> bool:
                     "safe_to_retry": complete_saved_video_set,
                 })
                 stale_row.status = "failed"
+                _refund_script_studio_job(stale_row, stale_meta, "Educational Studio interrupted job refund")
             stale_row.content_metadata = json.dumps(stale_meta)
             stale_row.updated_at = now
         if stale_rows:
@@ -1211,7 +1212,7 @@ def start_instructional_production_job(
     app_obj, user_id: int, raw_script: str,
     language_mode: str = "both", visual_mode: str = "storyboard",
     voice_id: str = "en-NG-AbeoNeural", target_duration_minutes: int = 3,
-    sync: bool = False,
+    credit_cost: int = 0, sync: bool = False,
 ) -> Tuple[bool, Dict]:
     """Persist a Script Studio job; production runs through the recoverable DB queue."""
     parsed = parse_production_script(raw_script)
@@ -1231,7 +1232,11 @@ def start_instructional_production_job(
             "stage": "Starting synchronous test render..." if sync else "Queued for 1080p production...",
             "language_mode": language_mode, "visual_mode": visual_mode,
             "voice_id": voice_id, "scenes_count": len(parsed["scenes"]),
-            "target_duration_minutes": int(target_duration_minutes), "outputs": {},
+            "target_duration_minutes": int(target_duration_minutes),
+            "credit_cost": max(0, int(credit_cost)),
+            "credit_charged": int(credit_cost) > 0,
+            "credit_refunded": False,
+            "outputs": {},
         }),
     )
     db.session.add(record)
