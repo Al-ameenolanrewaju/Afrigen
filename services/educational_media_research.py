@@ -154,7 +154,7 @@ def search_pixabay(query: str, media_type: str = "all", limit: int = 8, session=
     params = {"key": api_key, "q": query, "per_page": max(3, min(int(limit), 20))}
     if media_type == "all":
         params["image_type"] = "all"
-    response = session.get(endpoint, params=params, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT)
+    response = session.get(endpoint, params=params, headers={"User-Agent": USER_AGENT}, timeout=timeout)
     response.raise_for_status()
     results = []
     for item in response.json().get("hits", []):
