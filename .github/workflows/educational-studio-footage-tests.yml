@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/educational-studio-video-footage
+      - fix/educational-video-discovery
   workflow_dispatch:
 
 jobs:
