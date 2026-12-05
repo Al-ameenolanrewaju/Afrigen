@@ -278,11 +278,11 @@ def settings():
 
 
 @admin_intelligence.route("/educational-studio")
+@admin_required
 def educational_studio():
     """Read-only operational view of Educational Studio jobs and their saved outputs."""
     import json
-    from sqlalchemy import or_
-    from models import UserContent, User, CreditLedger
+    from models import UserContent, User
 
     status_filter = (request.args.get("status") or "").strip().lower()
     query = UserContent.query.filter(
