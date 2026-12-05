@@ -534,7 +534,7 @@ def script_studio_render():
 
     ok_script, raw_script = validate_clean_text(request.form.get("script"), field_name="Script", required=True, max_length=50000)
     language_mode = request.form.get("language_mode", "both")
-    visual_mode = "footage_first"
+    visual_mode = request.form.get("visual_mode", "storyboard")
     voice_id = request.form.get("voice_id", "en-NG-AbeoNeural")
     if language_mode not in {"both", "en", "pidgin", "english", "nigerian_pidgin"}:
         language_mode = "both"
