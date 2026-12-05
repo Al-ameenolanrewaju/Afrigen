@@ -1,0 +1,242 @@
+"""Free, licence-aware media discovery for Educational Studio.
+
+Searches Wikimedia Commons and Openverse without paid AI services. Pixabay is
+optional and activated only when PIXABAY_API_KEY is configured. Search results
+are metadata only; downloads are explicit, size-limited and host-allowlisted.
+"""
+from __future__ import annotations
+
+import mimetypes
+import os
+import re
+from typing import Any
+from urllib.parse import urlparse
+
+import requests
+
+TIMEOUT = (10, 45)
+MAX_DOWNLOAD_BYTES = 80 * 1024 * 1024
+USER_AGENT = "AfrigenEducationalStudio/1.0 (educational media research)"
+ALLOWED_HOSTS = {
+    "upload.wikimedia.org",
+    "images.unsplash.com",
+    "media.openverse.org",
+    "cdn.pixabay.com",
+    "videos.pexels.com",
+    "player.vimeo.com",
+}
+VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov"}
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
+
+
+class MediaResearchError(ValueError):
+    """Raised when a media source or downloaded asset cannot be trusted."""
+
+
+def _clean_query(value: str) -> str:
+    query = re.sub(r"\s+", " ", str(value or "")).strip()
+    if not query or len(query) > 240:
+        raise MediaResearchError("Enter a search phrase between 1 and 240 characters.")
+    return query
+
+
+def _normalise_result(item: dict[str, Any], source: str) -> dict[str, Any] | None:
+    url = item.get("url") or item.get("download") or item.get("preview_url")
+    if not url or urlparse(url).scheme != "https":
+        return None
+    parsed = urlparse(url)
+    if parsed.hostname not in ALLOWED_HOSTS:
+        return None
+
+    license_name = item.get("license") or item.get("license_name") or ""
+    license_url = item.get("license_url") or item.get("license_version") or ""
+    title = re.sub(r"<[^>]*>", "", str(item.get("title") or "Untitled media")).strip()
+    return {
+        "source": source,
+        "title": title[:240],
+        "media_type": item.get("media_type") or item.get("type") or "image",
+        "preview_url": item.get("thumbnail") or item.get("thumbnail_url") or item.get("preview_url"),
+        "download_url": url,
+        "creator": str(item.get("creator") or item.get("author") or "")[:160],
+        "license": str(license_name)[:100],
+        "license_url": str(license_url)[:500],
+        "attribution": str(item.get("attribution") or "")[:500],
+        "source_page": str(item.get("foreign_landing_url") or item.get("page_url") or "")[:1000],
+    }
+
+
+def search_wikimedia(query: str, limit: int = 8, session=requests) -> list[dict[str, Any]]:
+    """Search Commons files and return direct URLs with licence metadata."""
+    query = _clean_query(query)
+    params = {
+        "action": "query", "format": "json", "generator": "search",
+        "gsrsearch": query, "gsrnamespace": 6, "gsrlimit": max(1, min(int(limit), 20)),
+        "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": 640,
+    }
+    response = session.get(
+        "https://commons.wikimedia.org/w/api.php", params=params,
+        headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    pages = (payload.get("query") or {}).get("pages") or {}
+    results = []
+    for page in pages.values():
+        info = (page.get("imageinfo") or [{}])[0]
+        meta = info.get("extmetadata") or {}
+
+        def field(name: str) -> str:
+            return str((meta.get(name) or {}).get("value") or "")
+
+        item = {
+            "title": page.get("title", "").replace("File:", ""),
+            "url": info.get("url"),
+            "thumbnail": info.get("thumburl"),
+            "creator": field("Artist"),
+            "license": field("LicenseShortName"),
+            "license_url": field("LicenseUrl"),
+            "attribution": field("Attribution"),
+            "source_page": "https://commons.wikimedia.org/wiki/" + str(page.get("title", "")).replace(" ", "_"),
+            "media_type": "video" if os.path.splitext(urlparse(info.get("url") or "").path)[1].lower() in VIDEO_EXTENSIONS else "image",
+        }
+        normalised = _normalise_result(item, "wikimedia_commons")
+        if normalised:
+            results.append(normalised)
+    return results
+
+
+def search_openverse(query: str, media_type: str = "images", limit: int = 8, session=requests) -> list[dict[str, Any]]:
+    """Search openly licensed Openverse images or audio/video results."""
+    query = _clean_query(query)
+    if media_type not in {"images", "audio"}:
+        raise MediaResearchError("Openverse supports images or audio in this search adapter.")
+    response = session.get(
+        f"https://api.openverse.org/v1/{media_type}/",
+        params={"q": query, "page_size": max(1, min(int(limit), 20))},
+        headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT,
+    )
+    response.raise_for_status()
+    results = []
+    for item in response.json().get("results", []):
+        normalised = _normalise_result({
+            "title": item.get("title"),
+            "url": item.get("url"),
+            "thumbnail": item.get("thumbnail"),
+            "creator": item.get("creator"),
+            "license": item.get("license"),
+            "license_url": item.get("license_url"),
+            "attribution": item.get("attribution"),
+            "foreign_landing_url": item.get("foreign_landing_url"),
+            "media_type": "image" if media_type == "images" else "audio",
+        }, "openverse")
+        if normalised:
+            results.append(normalised)
+    return results
+
+
+def search_pixabay(query: str, media_type: str = "all", limit: int = 8, session=requests) -> list[dict[str, Any]]:
+    """Search Pixabay when the owner supplies a free API key."""
+    api_key = (os.environ.get("PIXABAY_API_KEY") or "").strip()
+    if not api_key:
+        return []
+    query = _clean_query(query)
+    if media_type not in {"all", "image", "video"}:
+        raise MediaResearchError("Unsupported Pixabay media type.")
+    endpoint = "https://pixabay.com/api/videos/" if media_type == "video" else "https://pixabay.com/api/"
+    params = {"key": api_key, "q": query, "per_page": max(3, min(int(limit), 20))}
+    if media_type == "all":
+        params["image_type"] = "all"
+    response = session.get(endpoint, params=params, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT)
+    response.raise_for_status()
+    results = []
+    for item in response.json().get("hits", []):
+        video_files = item.get("videos") or {}
+        video_url = (video_files.get("medium") or video_files.get("small") or {}).get("url")
+        url = video_url or item.get("largeImageURL") or item.get("webformatURL")
+        normalised = _normalise_result({
+            "title": item.get("tags") or "Pixabay media",
+            "url": url,
+            "thumbnail": item.get("userImageURL") or item.get("previewURL"),
+            "creator": item.get("user"),
+            "license": "Pixabay Content License",
+            "license_url": "https://pixabay.com/service/license-summary/",
+            "source_page": item.get("pageURL"),
+            "media_type": "video" if video_url else "image",
+        }, "pixabay")
+        if normalised:
+            results.append(normalised)
+    return results
+
+
+def search_educational_media(query: str, media_type: str = "all", limit: int = 8) -> list[dict[str, Any]]:
+    """Aggregate free sources, deduplicate URLs and rank exact title matches first."""
+    query = _clean_query(query)
+    if media_type not in {"all", "image", "video"}:
+        raise MediaResearchError("Media type must be all, image or video.")
+    results: list[dict[str, Any]] = []
+    # Commons is the primary source for diagrams and technical reference images.
+    results.extend(search_wikimedia(query, limit=limit))
+    if media_type != "video":
+        results.extend(search_openverse(query, media_type="images", limit=limit))
+    results.extend(search_pixabay(query, media_type=media_type, limit=limit))
+
+    seen = set()
+    unique = []
+    terms = set(query.lower().split())
+    for item in results:
+        url = item["download_url"]
+        if url in seen:
+            continue
+        seen.add(url)
+        title_terms = set(item["title"].lower().split())
+        item["relevance"] = round(len(terms & title_terms) / max(1, len(terms)), 2)
+        unique.append(item)
+    unique.sort(key=lambda item: (item["relevance"], bool(item["license"])), reverse=True)
+    return unique[: max(1, min(int(limit) * 3, 40))]
+
+
+def download_educational_asset(asset: dict[str, Any], destination: str, session=requests) -> dict[str, Any]:
+    """Download a selected search result with strict host, type and size checks."""
+    url = str(asset.get("download_url") or "")
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS:
+        raise MediaResearchError("This download host is not approved.")
+    if not asset.get("license") or not asset.get("source_page"):
+        raise MediaResearchError("The asset is missing required licence or source information.")
+
+    response = session.get(url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT, stream=True)
+    response.raise_for_status()
+    content_type = (response.headers.get("Content-Type") or "").split(";")[0].lower()
+    if not (content_type.startswith("image/") or content_type.startswith("video/")):
+        raise MediaResearchError("The source did not return an image or video file.")
+    suffix = os.path.splitext(parsed.path)[1].lower()
+    allowed_extensions = VIDEO_EXTENSIONS if content_type.startswith("video/") else IMAGE_EXTENSIONS
+    if suffix and suffix not in allowed_extensions:
+        raise MediaResearchError("The downloaded file extension does not match its media type.")
+
+    total = 0
+    os.makedirs(os.path.dirname(os.path.abspath(destination)), exist_ok=True)
+    try:
+        with open(destination, "wb") as output:
+            for chunk in response.iter_content(chunk_size=256 * 1024):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > MAX_DOWNLOAD_BYTES:
+                    raise MediaResearchError("Asset exceeds the 80 MB download limit.")
+                output.write(chunk)
+        if total == 0:
+            raise MediaResearchError("The source returned an empty file.")
+    except Exception:
+        if os.path.exists(destination):
+            os.remove(destination)
+        raise
+    return {
+        "path": destination,
+        "bytes": total,
+        "content_type": content_type,
+        "license": asset["license"],
+        "license_url": asset.get("license_url", ""),
+        "creator": asset.get("creator", ""),
+        "source_page": asset["source_page"],
+    }
