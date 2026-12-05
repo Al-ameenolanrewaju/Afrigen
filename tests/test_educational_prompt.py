@@ -69,3 +69,39 @@ def test_prompt_planner_rejects_incomplete_scene_plan():
     payload["scenes"] = payload["scenes"][:2]
     with pytest.raises(EducationalPromptError, match="incomplete scene plan"):
         generate_educational_script("Explain photosynthesis", adapter=FakeGroqAdapter(payload))
+
+
+class SequenceGroqAdapter(FakeGroqAdapter):
+    def __init__(self, payloads):
+        self.payloads = list(payloads)
+        self.messages = None
+        self.is_enabled = True
+
+    def generate(self, messages, **kwargs):
+        self.messages = messages
+        return json.dumps(self.payloads.pop(0))
+
+
+def test_prompt_planner_retries_a_scene_missing_pidgin_narration():
+    incomplete = _lesson_payload()
+    incomplete["scenes"][0]["vo_pcm"] = ""
+    adapter = SequenceGroqAdapter([incomplete, _lesson_payload()])
+
+    result = generate_educational_script(
+        "Explain the water cycle", adapter=adapter, language_mode="both"
+    )
+
+    assert result["scenes"] == 4
+    assert len(adapter.payloads) == 0
+
+
+def test_prompt_planner_does_not_require_pidgin_for_english_only():
+    payload = _lesson_payload()
+    for scene in payload["scenes"]:
+        scene["vo_pcm"] = ""
+
+    result = generate_educational_script(
+        "Explain the water cycle", adapter=FakeGroqAdapter(payload), language_mode="en"
+    )
+
+    assert result["scenes"] == 4
