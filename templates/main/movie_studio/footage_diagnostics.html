@@ -21,7 +21,7 @@
       <label class="form-label fw-semibold" for="fd-query">Test subject or scene</label>
       <input id="fd-query" name="query" class="form-control fd-input" maxlength="180" required value="solar panels generating electricity" placeholder="e.g. plant photosynthesis">
       <button id="fd-run" class="btn btn-warning fw-bold mt-3" type="submit">Run footage checks</button>
-      <p class="fd-muted small mt-3 mb-0">This performs a video-only search and downloads at most one sample file from the first three candidates. It does not call paid AI providers.</p>
+      <p class="fd-muted small mt-3 mb-0">This searches multiple video sources using focused subject queries, then downloads at most one relevant sample. It does not call paid AI providers.</p>
     </form>
   </section>
   <section class="fd-panel" id="fd-results" hidden aria-live="polite">
@@ -62,6 +62,16 @@
     const detail=document.createElement('div'); detail.className='fd-muted small mt-1'; detail.textContent=item.detail||'';
     row.append(title,detail); checks.appendChild(row);
    });
+   if(Array.isArray(data.sources)){
+    const sourceList=document.createElement('div'); sourceList.className='mt-3';
+    const heading=document.createElement('div'); heading.className='text-white fw-semibold'; heading.textContent='Source attempts'; sourceList.append(heading);
+    data.sources.forEach(source=>{
+     const line=document.createElement('div');
+     line.textContent=source.source+' · '+source.query+' · '+(source.ok?(source.results+' result(s)'):(source.error||'unavailable'));
+     sourceList.append(line);
+    });
+    metadata.append(sourceList);
+   }
    const d=data.download||{};
    if(d.source_page){const link=document.createElement('a');link.href=d.source_page;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open sample source page';link.className='text-warning';metadata.append(link);}
    if(d.title){const title=document.createElement('div');title.textContent='Sample: '+d.title;metadata.prepend(title);}
