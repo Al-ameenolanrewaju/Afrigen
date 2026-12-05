@@ -356,3 +356,36 @@ def test_script_studio_queue_worker_processes_queued_job_without_provider_calls(
             title="Instructional Video Mastered (1080p)",
         ).one()
         assert notification.type == "success"
+
+
+
+def test_research_free_scene_video_downloads_and_normalizes_clip(monkeypatch, tmp_path):
+    import services.educational_media_research as research
+    import services.instructional_video as instructional_video
+
+    monkeypatch.setattr(research, "search_educational_media", lambda *a, **k: [{
+        "media_type": "video", "license": "CC BY 4.0",
+        "source_page": "https://commons.wikimedia.org/wiki/File:Lesson_clip.ogv",
+        "download_url": "https://upload.wikimedia.org/lesson_clip.ogv",
+        "source": "wikimedia_commons", "title": "Lesson clip", "creator": "Creator",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "attribution": "Creator, CC BY 4.0", "relevance": 1.0,
+    }])
+    monkeypatch.setattr(research, "download_educational_asset", lambda item, target: (
+        open(target, "wb").write(b"source-video") or {"bytes": 12}
+    ))
+    monkeypatch.setattr(instructional_video, "probe_media_duration", lambda *a, **k: 8.0)
+
+    def fake_ffmpeg(command, **kwargs):
+        with open(command[-1], "wb") as output:
+            output.write(b"normalized-mp4-video")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(instructional_video.subprocess, "run", fake_ffmpeg)
+    destination = str(tmp_path / "scene.mp4")
+    attribution = instructional_video._research_free_scene_video(
+        "human heart beating", destination, "ffmpeg"
+    )
+    assert attribution["license"] == "CC BY 4.0"
+    assert attribution["clip_duration_seconds"] == 8.0
+    assert os.path.exists(destination)
