@@ -1,372 +1,124 @@
 {% extends "base.html" %}
 
-{% block title %}Course & Script-to-Video Studio (1080p) — Afrigen Movie Studio{% endblock %}
+{% block title %}Educational Studio — Afrigen{% endblock %}
 
 {% block content %}
 <style>
-  .ss-shell { max-width: 1240px; margin: 0 auto; }
-  .ss-card {
-    background: #121A2A;
-    border: 1px solid #243148;
-    border-radius: 16px;
-    padding: 24px;
-    margin-bottom: 22px;
-  }
-  .ss-input {
-    background: #0A0F1A !important;
-    border: 1px solid #2E3D58 !important;
-    color: #F8FAFC !important;
-    border-radius: 10px !important;
-  }
-  .ss-input::placeholder { color: #94A3B8 !important; opacity: 1; }
-  .ss-input:focus { border-color: #F5A623 !important; box-shadow: 0 0 0 0.2rem rgba(245, 166, 35, 0.16) !important; }
-  .ss-scene-pill {
-    background: #0D1422;
-    border: 1px solid #263449;
-    border-radius: 12px;
-    padding: 16px;
-    margin-bottom: 12px;
-  }
-  .ss-preview-job{background:#0b1422;border:1px solid #29364b;border-radius:13px;padding:12px}
-  .ss-media-preview{background:#080e18;border:1px solid #263449;border-radius:12px;overflow:hidden}
-  .ss-preview-media{display:block;width:100%;max-height:360px;aspect-ratio:16/9;object-fit:contain;background:#05080e}
-  .ss-badge-spec {
-    background: rgba(52, 211, 153, 0.14);
-    color: #34D399;
-    border: 1px solid rgba(52, 211, 153, 0.35);
-    font-size: 11px;
-    padding: 4px 10px;
-    border-radius: 99px;
-    font-weight: 700;
-  }
-
-  .ss-shell{max-width:1440px}.ss-card{background:linear-gradient(145deg,#141e2e,#0e1624);border:1px solid #2a3850;border-radius:17px;box-shadow:0 12px 30px rgba(0,0,0,.12)}
-  .ss-hero{position:relative;overflow:hidden;padding:28px;border:1px solid #2a3850;border-radius:20px;background:radial-gradient(circle at 90% 20%,rgba(215,165,66,.18),transparent 32%),linear-gradient(120deg,#0b1220,#172235);margin-bottom:20px}
-  .ss-hero h1{font-size:clamp(1.8rem,4vw,2.8rem);font-weight:850;letter-spacing:-.04em;margin:13px 0 8px}.ss-hero h1 span{color:#f5c65d}.ss-hero p{max-width:760px;color:#bdc8d8;margin:0}
-  .ss-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:18px 0 22px}.ss-step{display:flex;align-items:center;gap:10px;padding:12px;background:#111a29;border:1px solid #29364b;border-radius:12px;color:#aab7c9;font-size:12px}.ss-step strong{display:block;color:#f8fafc;font-size:13px}.ss-step-num{width:28px;height:28px;flex:0 0 28px;border-radius:50%;display:grid;place-items:center;background:#28354a;color:#fff;font-weight:800}.ss-step.active{border-color:#9b742f;background:linear-gradient(120deg,#352a18,#151d2b)}.ss-step.active .ss-step-num{background:#efbb4d;color:#171717}
-  .ss-generate{background:linear-gradient(100deg,#f4c45b,#d99a2c);border:0;color:#171717;font-weight:850;border-radius:11px;box-shadow:0 7px 24px rgba(214,160,53,.18)}.ss-generate:hover{filter:brightness(1.06);color:#111}
-  @media(max-width:767px){.ss-hero{padding:21px 17px}.ss-steps{grid-template-columns:repeat(2,1fr)}.ss-step{padding:9px;gap:7px}.ss-step strong{font-size:11px}.ss-card{padding:16px}}
-/* Studio mobile layout hardening */
-@media(max-width:767.98px){
-  .af-page-cinematic .app-content-body{padding:12px 10px calc(84px + env(safe-area-inset-bottom))!important;min-width:0;width:100%;overflow-x:hidden}
-  .ss-shell,.ss-shell.page-container{width:100%;max-width:100%;min-width:0;margin:0;padding:0!important;overflow-x:clip}
-  .ss-hero{padding:20px 16px;border-radius:16px;margin-bottom:14px}
-  .ss-hero h1,.ss-hero .page-title{font-size:clamp(1.55rem,7vw,2.1rem);line-height:1.15;overflow-wrap:anywhere}
-  .ss-hero p{font-size:.88rem;line-height:1.55}
-  .ss-steps{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:12px 0 16px}
-  .ss-step{min-width:0;padding:9px 8px;gap:7px;font-size:10px;line-height:1.3}
-  .ss-step strong{font-size:11px;line-height:1.25}
-  .ss-step-num{width:25px;height:25px;flex:0 0 25px;font-size:11px}
-  .ss-shell>.row{--bs-gutter-x:12px;margin-right:0;margin-left:0}
-  .ss-shell>.row>[class*="col-"]{width:100%;max-width:100%;padding-right:6px;padding-left:6px}
-  .ss-card{padding:14px;margin-bottom:12px;border-radius:15px;min-width:0}
-  .ss-card-title{font-size:14px;line-height:1.3}
-  .ss-input{min-width:0;max-width:100%;font-size:14px}
-  #scriptTextarea{min-height:260px;max-width:100%;font-size:12px!important;overflow-wrap:anywhere}
-  #scriptRenderForm .d-flex.justify-content-between{align-items:flex-start!important;flex-wrap:wrap;gap:8px}
-  #scriptRenderForm .d-flex.justify-content-between label{max-width:100%;line-height:1.4}
-  #scriptRenderForm .d-flex.justify-content-between button{white-space:normal;font-size:11px}
-  #scriptRenderForm .row.g-3>[class*="col-"]{width:100%;max-width:100%}
-  .ss-scene-pill,.ss-job{min-width:0;overflow-wrap:anywhere;padding:12px}
-  .ss-preview-media{max-height:240px}
-  .ss-scene-pill .d-flex,.ss-job .d-flex{flex-wrap:wrap}
-  #parsedPreviewContainer{max-height:none!important;overflow:visible!important}
-  #jobsList{min-width:0}
-  #jobsList .btn{white-space:normal;font-size:11px}
-  .ss-generate{font-size:13px;white-space:normal;line-height:1.35}
-}
-@media(max-width:380px){
-  .ss-steps{grid-template-columns:1fr}
-  .ss-hero{padding:17px 14px}
-  .ss-card{padding:12px}
-}
+.edu-shell{max-width:1080px;margin:0 auto;padding-bottom:40px}
+.edu-hero{padding:30px;border:1px solid #2a3850;border-radius:20px;background:radial-gradient(circle at 90% 15%,rgba(215,165,66,.18),transparent 34%),linear-gradient(120deg,#0b1220,#172235);margin-bottom:22px}
+.edu-hero h1{font-size:clamp(1.8rem,4vw,2.7rem);font-weight:850;letter-spacing:-.04em;color:#fff}
+.edu-hero h1 span{color:#f5c65d}
+.edu-hero p{color:#bdc8d8;max-width:700px;margin:0}
+.edu-card{background:linear-gradient(145deg,#141e2e,#0e1624);border:1px solid #2a3850;border-radius:17px;padding:22px;margin-bottom:18px}
+.edu-prompt{width:100%;min-height:180px;resize:vertical;background:#0a0f1a!important;border:1px solid #34445f!important;color:#f8fafc!important;border-radius:12px!important;padding:16px!important;font-size:16px!important;line-height:1.6}
+.edu-prompt::placeholder{color:#94a3b8}
+.edu-generate{background:linear-gradient(100deg,#f4c45b,#d99a2c);border:0;color:#171717;border-radius:11px;font-weight:850;padding:14px 20px}
+.edu-job{background:#0d1422;border:1px solid #263449;border-radius:13px;padding:16px;margin-top:12px}
+.edu-muted{color:#9aa9bd}
+@media(max-width:767px){.edu-shell{padding:0 10px 30px}.edu-hero{padding:21px 17px}.edu-card{padding:15px}.edu-prompt{min-height:150px;font-size:15px!important}}
 </style>
 
-<div class="page-container ss-shell">
-  <section class="ss-hero">
-    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-      <span class="badge-director"><i class="fa-solid fa-crown me-1"></i> DIRECTOR STUDIO</span>
-      <span class="ss-badge-spec">1920×1080 · 30fps · H.264 · AAC 48kHz</span>
-    </div>
-    <h1 class="page-title">Course &amp; Script-to-<span>Video</span> Studio</h1>
-    <p>Turn a structured lesson script into a complete video. Afrigen generates scenes from your visual directions, adds callouts and voiceovers, then masters your final video.</p>
+<div class="page-container edu-shell">
+  <section class="edu-hero">
+    <span class="badge-director"><i class="fa-solid fa-graduation-cap me-1"></i> EDUCATIONAL STUDIO</span>
+    <h1 class="mt-3">Turn a prompt into a <span>lesson video.</span></h1>
+    <p>Describe what you want to teach. Afrigen plans the lesson, prepares the narration and visuals, and creates the finished video.</p>
     <div class="mt-3"><a href="{{ url_for('movie_studio.index') }}" class="btn btn-sm btn-outline-light">← Studio dashboard</a></div>
   </section>
-  <div class="ss-steps">
-    <div class="ss-step active"><span class="ss-step-num">1</span><div><strong>Paste Script</strong>Add your lesson script</div></div>
-    <div class="ss-step"><span class="ss-step-num">2</span><div><strong>Preview Scenes</strong>Review generated scenes</div></div>
-    <div class="ss-step"><span class="ss-step-num">3</span><div><strong>Generate Video</strong>Create scenes &amp; voiceovers</div></div>
-    <div class="ss-step"><span class="ss-step-num">4</span><div><strong>Final Video</strong>Watch or download</div></div>
-  </div>
 
-  <div class="row g-4">
-    <!-- Left: Paste Script & Controls -->
-    <div class="col-lg-7">
-      <div class="ss-card">
-        <h5 class="text-warning fw-bold mb-3"><i class="fa-solid fa-file-lines me-2"></i>1. Paste Production Script</h5>
-        <form method="POST" action="{{ url_for('movie_studio.script_studio_render') }}" id="scriptRenderForm">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
-          <div class="mb-3">
-            <div class="d-flex justify-content-between align-items-center mb-2">
-              <label for="scriptTextarea" class="form-label text-light small fw-semibold mb-0">
-                Structured Script (Scenes, Callouts, EN &amp; PCM Voiceovers)
-              </label>
-              <button type="button" class="btn btn-sm btn-outline-info" onclick="previewParsedScript()">
-                <i class="fa-solid fa-wand-magic-sparkles me-1"></i> Parse &amp; Preview Scenes
-              </button>
-            </div>
-            <textarea
-              id="scriptTextarea"
-              name="script"
-              rows="16"
-              class="form-control ss-input font-monospace"
-              style="font-size: 13px;"
-              placeholder="Paste your Course/Lesson script here (with SCENE 1, Visual Direction, On-Screen Callout, [Voiceover - English (EN)], [Voiceover - Nigerian Pidgin (PCM)])..."
-              required
-            ></textarea>
-          </div>
-
-          <div class="row g-3 mb-4">
-            <div class="col-md-4">
-              <label class="form-label text-light small fw-semibold">Language Output</label>
-              <select name="language_mode" class="form-select ss-input">
-                <option value="both" selected>Both (EN + Pidgin MP4s)</option>
-                <option value="en">English (EN) Only</option>
-                <option value="pcm">Nigerian Pidgin (PCM) Only</option>
-              </select>
-            </div>
-            <div class="col-md-4">
-              <label class="form-label text-light small fw-semibold">Visual Engine</label>
-              <select name="visual_mode" class="form-select ss-input">
-                <option value="storyboard" selected>16:9 Macro Stills + Motion (Fast)</option>
-                <option value="ai_video">16:9 AI Video Clips (Cinema)</option>
-              </select>
-            </div>
-            <div class="col-md-4">
-              <label class="form-label text-light small fw-semibold">Neural Voice</label>
-              <select name="voice_id" class="form-select ss-input">
-                <option value="en-NG-AbeoNeural" selected>Abeo (Nigerian Male)</option>
-                <option value="en-NG-EzinneNeural">Ezinne (Nigerian Female)</option>
-              </select>
-            </div>
-          </div>
-
-          <button type="submit" class="btn ss-generate w-100 py-3 fw-bold">
-            <i class="fa-solid fa-film me-2"></i> Render 1080p Broadcast Master(s)
-          </button>
-        </form>
+  <section class="edu-card">
+    <form id="educationalPromptForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="educationalPrompt" class="form-label text-white fw-semibold mb-2">What should the video teach?</label>
+      <textarea id="educationalPrompt" name="prompt" class="form-control edu-prompt" maxlength="4000" required placeholder="Paste your prompt here..."></textarea>
+      <div class="d-flex justify-content-end mt-3">
+        <button id="educationalGenerateButton" type="submit" class="btn edu-generate w-100">
+          <i class="fa-solid fa-wand-magic-sparkles me-2"></i>Generate educational video
+        </button>
       </div>
-    </div>
+      <div id="educationalPromptStatus" class="small mt-3" role="status" aria-live="polite"></div>
+    </form>
+  </section>
 
-    <!-- Right: Parsed Scene Inspector & Rendered Masters -->
-    <div class="col-lg-5">
-      <div class="ss-card">
-        <h5 class="text-warning fw-bold mb-3"><i class="fa-solid fa-list-check me-2"></i>2. Scene Preview</h5>
-        <div id="parsedPreviewContainer" style="max-height: 620px; overflow-y: auto;">
-          {% set has_final_preview = namespace(value=false) %}
-          {% for item in jobs %}
-            {% set row = item.record %}
-            {% set meta = item.meta %}
-            {% if row.status == 'ready' and meta.outputs %}
-              {% for lang_code, media_url in meta.outputs|dictsort %}
+  <section class="edu-card">
+    <h5 class="text-white fw-bold mb-2">Your videos</h5>
+    <p class="edu-muted small mb-3">Your latest educational video jobs and completed videos appear here.</p>
+    <div id="educationalJobs">
+      {% for item in jobs %}
+        {% set row = item.record %}
+        {% set meta = item.meta %}
+        <article class="edu-job" data-job-id="{{ row.id }}">
+          <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+            <div>
+              <div class="text-white fw-semibold">{{ row.title }}</div>
+              <div class="edu-muted small">{{ row.summary or 'Educational lesson' }}</div>
+            </div>
+            <span class="badge {% if row.status == 'ready' %}bg-success{% elif row.status == 'failed' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ row.status|upper }}</span>
+          </div>
+          {% if row.status in ['queued', 'processing'] %}
+            <div class="small text-info mt-2">{{ meta.stage or 'Preparing your lesson...' }}</div>
+            <div class="progress mt-2" style="height:8px;background:#080e18"><div class="progress-bar bg-warning" style="width:{{ meta.progress|default(0,true) }}%"></div></div>
+          {% elif row.status == 'ready' %}
+            <div class="d-flex flex-wrap gap-2 mt-3">
+              {% for lang_code, media_url in (meta.outputs or {}).items() %}
                 {% if media_url %}
-                  {% set has_final_preview.value = true %}
-                  <div class="ss-preview-job mb-3">
-                    <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
-                      <strong class="small text-white">{{ row.title }}</strong>
-                      <span class="badge bg-success">{{ lang_code|upper }} · FINAL</span>
-                    </div>
-                    <div class="ss-media-preview">
-                      <video class="ss-preview-media" controls playsinline preload="metadata">
-                        <source src="{{ media_url }}" type="video/mp4">
-                        Your browser does not support video playback.
-                      </video>
-                    </div>
-                    <div class="small mt-2" style="color:#94A3B8;">Complete merged production · {{ lang_code|upper }}</div>
-                  </div>
+                  <a class="btn btn-sm btn-outline-warning" href="{{ media_url }}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-play me-1"></i>Watch video</a>
+                  <a class="btn btn-sm btn-outline-light" href="{{ media_url }}" download><i class="fa-solid fa-download me-1"></i>Download</a>
                 {% endif %}
               {% endfor %}
-            {% endif %}
-          {% endfor %}
-          {% if not has_final_preview.value %}
-            <div class="text-center py-4" style="color: #94A3B8;">
-              <i class="fa-solid fa-film fa-2x mb-2"></i>
-              <p class="small mb-0">Your complete video preview will appear here after all scenes, voiceover and audio are merged into the final master.</p>
             </div>
+          {% elif row.status == 'failed' %}
+            <div class="small text-danger mt-2">This video could not be completed. Please try again with a new prompt.</div>
           {% endif %}
-        </div>
-      </div>
-
-      <div class="ss-card">
-        <h5 class="text-warning fw-bold mb-3"><i class="fa-solid fa-download me-2"></i>3. Your Videos</h5>
-        <div id="jobsList">
-          {% for item in jobs %}
-            {% set row = item.record %}
-            {% set meta = item.meta %}
-            <div class="ss-scene-pill" data-job-id="{{ row.id }}" data-job-status="{{ 'active' if row.status in ['queued', 'processing'] else row.status }}">
-              <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                <div>
-                  <div class="text-white fw-bold" style="font-size: 14px;">{{ row.title }}</div>
-                  <div class="small" style="color: #94A3B8;">{{ row.summary or 'Instructional Lesson' }}</div>
-                </div>
-                <span class="badge {% if row.status == 'ready' %}bg-success{% elif row.status == 'failed' %}bg-danger{% else %}bg-warning text-dark{% endif %}">
-                  {{ row.status|upper }}
-                </span>
-              </div>
-
-              {% if row.status in ['queued', 'processing'] %}
-                <div class="small text-info mb-2 js-job-stage">{{ meta.stage or ('Waiting for a render slot...' if row.status == 'queued' else 'Processing...') }}</div>
-                <div class="d-flex justify-content-between align-items-center small mb-1" style="color:#CBD5E1;">
-                  <span>Render progress</span>
-                  <strong class="js-job-percent" style="color:#FBBF24;">{{ meta.progress|default(0, true) }}%</strong>
-                </div>
-                <div class="progress" role="progressbar" aria-label="Video render progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ meta.progress|default(0, true) }}" style="height: 10px; background: #0A0F1A; border-radius: 999px;">
-                  <div class="progress-bar bg-warning js-job-progress" style="width: {{ meta.progress|default(0, true) }}%;"></div>
-                </div>
-              {% elif row.status == 'ready' %}
-                <div class="small mb-2" style="color: #34D399;">
-                  <i class="fa-solid fa-check-circle me-1"></i> {{ meta.spec or '1080p30 High@4.1 -14 LUFS' }}
-                </div>
-                <div class="d-flex flex-wrap gap-2">
-                  {% for lang_code, url in (meta.outputs or {}).items() %}
-                    <a href="{{ url }}" target="_blank" class="btn btn-sm btn-outline-warning fw-semibold">
-                      <i class="fa-solid fa-play me-1"></i> Watch {{ lang_code|upper }} MP4
-                    </a>
-                    <a href="{{ url }}" download class="btn btn-sm btn-outline-light">
-                      <i class="fa-solid fa-download"></i>
-                    </a>
-                  {% endfor %}
-                </div>
-              {% else %}
-                <div class="small text-danger">{{ meta.error or meta.stage or 'Render failed.' }}</div>
-              {% endif %}
-            </div>
-          {% else %}
-            <div class="text-center py-3 small" style="color: #94A3B8;">
-              No 1080p instructional masters rendered yet.
-            </div>
-          {% endfor %}
-        </div>
-      </div>
+        </article>
+      {% else %}
+        <div class="edu-muted small py-3">No videos yet. Your first creation will appear here.</div>
+      {% endfor %}
     </div>
-  </div>
+  </section>
 </div>
 
 <script>
-async function searchSceneMedia(button, sceneNumber, sceneQuery) {
-  const panel = button.parentElement.querySelector('.scene-media-results');
-  const query = String(sceneQuery || '').trim();
-  if (!query) {
-    panel.innerHTML = '<div class="small text-warning">Add a visual direction or scene title first.</div>';
-    return;
-  }
-  button.disabled = true;
-  panel.innerHTML = '<div class="small text-info">Searching open media libraries…</div>';
-  try {
-    const response = await fetch(`{{ url_for('movie_studio.script_studio_media_search') }}?q=${encodeURIComponent(query)}&type=all`);
-    const data = await response.json();
-    if (!response.ok || !data.ok) throw new Error(data.error || 'Search failed.');
-    if (!data.results.length) {
-      panel.innerHTML = '<div class="small text-secondary">No suitable openly licensed results found. Use a labelled teaching diagram or your own footage instead.</div>';
+(() => {
+  const form = document.getElementById('educationalPromptForm');
+  const prompt = document.getElementById('educationalPrompt');
+  const button = document.getElementById('educationalGenerateButton');
+  const status = document.getElementById('educationalPromptStatus');
+  if (!form || !prompt || !button || !status) return;
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const value = prompt.value.trim();
+    if (!value) {
+      status.className = 'small mt-3 text-warning';
+      status.textContent = 'Paste your prompt to continue.';
+      prompt.focus();
       return;
     }
-    const esc = value => String(value || '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-    panel.innerHTML = data.results.map(item => `
-      <div class="p-2 mb-2 rounded" style="background:#0B101B;border:1px solid #26364b">
-        <div class="small text-white fw-semibold">${esc(item.title)}</div>
-        <div class="small text-secondary">${esc(item.source)} · ${esc(item.media_type)} · ${esc(item.license || 'Licence not supplied')}</div>
-        <div class="small text-secondary">Creator: ${esc(item.creator || 'Not stated')}</div>
-        <div class="d-flex flex-wrap gap-2 mt-2">
-          ${item.preview_url ? `<a class="btn btn-sm btn-outline-light" href="${esc(item.preview_url)}" target="_blank" rel="noopener noreferrer">Preview</a>` : ''}
-          ${item.source_page ? `<a class="btn btn-sm btn-outline-info" href="${esc(item.source_page)}" target="_blank" rel="noopener noreferrer">Source & licence</a>` : ''}
-        </div>
-      </div>`).join('');
-  } catch (error) {
-    panel.innerHTML = `<div class="small text-danger">${String(error.message || 'Media search failed.').replace(/[&<>"]/g, '')}</div>`;
-  } finally {
-    button.disabled = false;
-  }
-}
+    button.disabled = true;
+    button.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Preparing your video...';
+    status.className = 'small mt-3 text-info';
+    status.textContent = 'Planning your lesson and adding it to the video queue.';
 
-async function previewParsedScript() {
-  const script = document.getElementById('scriptTextarea').value;
-  const container = document.getElementById('parsedPreviewContainer');
-  if (!script.trim()) return;
-
-  try {
-    const resp = await fetch("{{ url_for('movie_studio.script_studio_parse') }}", {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ script })
-    });
-    const data = await resp.json();
-    if (!data.ok || !data.parsed || !data.parsed.scenes.length) {
-      container.innerHTML = '<div class="alert alert-warning small mb-0">No SCENE blocks found. Format headers as <code>SCENE 1 — Title</code>.</div>';
-      return;
+    try {
+      const csrf = form.querySelector('input[name="csrf_token"]')?.value || '';
+      const response = await fetch('{{ url_for("movie_studio.script_studio_generate") }}', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json','Accept':'application/json','X-CSRFToken':csrf},
+        body: JSON.stringify({prompt:value})
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || 'We could not start your video.');
+      status.className = 'small mt-3 text-success';
+      status.textContent = 'Your video is queued. This page will refresh to show its progress.';
+      window.setTimeout(() => window.location.reload(), 1200);
+    } catch (error) {
+      status.className = 'small mt-3 text-danger';
+      status.textContent = error.message || 'Something went wrong. Please try again.';
+      button.disabled = false;
+      button.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles me-2"></i>Generate educational video';
     }
-
-    const p = data.parsed;
-    let html = `
-      <div class="mb-3 p-2 rounded" style="background:#0B101B;border:1px solid #222F43;">
-        <div class="small text-warning fw-bold">${p.lesson || 'Parsed Lesson'}</div>
-        <div class="small text-secondary">${p.course || ''} &bull; ${p.scenes.length} scene(s)</div>
-      </div>`;
-    const esc = value => String(value || '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-    p.scenes.forEach(s => {
-      html += `
-        <div class="ss-media-preview mb-3">
-          <div class="p-3">
-            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
-              <strong class="text-white small">SCENE ${esc(s.scene_number)}: ${esc(s.title)}</strong>
-              <span class="badge bg-dark border border-secondary">${esc(s.timing || 'Preview')}</span>
-            </div>
-            <div class="small mb-2" style="color:#CBD5E1;"><strong>Visual direction</strong><br>${esc(s.visual_direction || 'No visual direction supplied.')}</div>
-            <div class="small mb-2" style="color:#CBD5E1;"><strong>On-screen callout</strong><br>${esc(s.callout || 'None')}</div>
-            <div class="small mb-1" style="color:#94A3B8;"><strong>English voiceover:</strong> ${s.vo_en ? esc(s.vo_en) : 'Not supplied'}</div>
-            <div class="small" style="color:#94A3B8;"><strong>Pidgin voiceover:</strong> ${s.vo_pcm ? esc(s.vo_pcm) : 'Not supplied'}</div>
-            <div class="mt-3">
-              <button type="button" class="btn btn-sm btn-outline-info" data-scene-query="${esc(s.visual_direction || s.title || '')}" onclick="searchSceneMedia(this, this.dataset.sceneQuery)">
-                <i class="fa-solid fa-magnifying-glass me-1"></i> Find free reference media
-              </button>
-              <div class="scene-media-results mt-2" aria-live="polite"></div>
-            </div>
-          </div>
-        </div>`;
-    });
-    container.innerHTML = html;
-  } catch (err) {
-    container.innerHTML = '<div class="alert alert-danger small mb-0">Failed to parse script.</div>';
-  }
-}
-
-(function pollActiveJobs() {
-  const active = Array.from(document.querySelectorAll('[data-job-status="active"]'));
-  if (!active.length) return;
-  setTimeout(async () => {
-    let anyChanged = false;
-    for (const el of active) {
-      const id = el.getAttribute('data-job-id');
-      try {
-        const res = await fetch(`/movie-studio/script-studio/jobs/${id}`);
-        const d = await res.json();
-        if (d.ok) {
-          const bar = el.querySelector('.js-job-progress');
-          const stage = el.querySelector('.js-job-stage');
-          const percent = el.querySelector('.js-job-percent');
-          const value = Math.max(0, Math.min(100, Number(d.progress) || 0));
-          if (bar) bar.style.width = `${value}%`;
-          if (percent) percent.textContent = `${value}%`;
-          if (stage && d.stage) stage.textContent = d.stage;
-          const track = el.querySelector('[role="progressbar"]');
-          if (track) track.setAttribute('aria-valuenow', String(value));
-          if (d.status !== 'processing' && d.status !== 'queued') anyChanged = true;
-        }
-      } catch (_) {}
-    }
-    if (anyChanged) window.location.reload();
-    else pollActiveJobs();
-  }, 4000);
+  });
 })();
 </script>
 {% endblock %}
