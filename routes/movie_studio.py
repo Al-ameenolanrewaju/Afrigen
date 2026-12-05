@@ -938,13 +938,13 @@ def script_studio_footage_diagnostics():
                                  "format": fmt.get("format_name", "")}
         report["checks"].append({
             "name": "FFprobe video validation",
-            "ok": bool(report.get("ffprobe", {}).get("ok")),
+            "ok": bool((report.get("ffprobe") or {}).get("ok")),
             "detail": (f"Readable video; {report['ffprobe']['duration_seconds']} seconds."
-                       if report.get("ffprobe", {}).get("ok") else
+                       if (report.get("ffprobe") or {}).get("ok") else
                        "FFprobe unavailable or could not read the downloaded video.")
         })
 
-        if downloaded and ffmpeg and report.get("ffprobe", {}).get("ok"):
+        if downloaded and ffmpeg and (report.get("ffprobe") or {}).get("ok"):
             normalized_path = os.path.join(temp_dir, "normalized.mp4")
             converted = subprocess.run(
                 [ffmpeg, "-y", "-v", "error", "-i", downloaded_path,
@@ -959,9 +959,9 @@ def script_studio_footage_diagnostics():
                                 "error": (converted.stderr or "")[-500:] if converted.returncode else ""}
         report["checks"].append({
             "name": "FFmpeg normalization",
-            "ok": bool(report.get("ffmpeg", {}).get("ok")),
+            "ok": bool((report.get("ffmpeg") or {}).get("ok")),
             "detail": (f"Normalized MP4 created ({report['ffmpeg']['output_bytes']} bytes)."
-                       if report.get("ffmpeg", {}).get("ok") else
+                       if (report.get("ffmpeg") or {}).get("ok") else
                        "FFmpeg unavailable or normalization failed.")
         })
         report["passed"] = bool(report["checks"]) and all(item["ok"] for item in report["checks"])
