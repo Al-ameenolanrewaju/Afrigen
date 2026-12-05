@@ -10,8 +10,6 @@ import json
 import os
 import re
 
-import requests
-
 from services.instructional_video import parse_production_script
 
 
@@ -24,18 +22,19 @@ MAX_SCRIPT_LENGTH = 50000
 TIMEOUT = (10, 90)
 
 
-def generate_educational_script(prompt: str, session=requests) -> dict:
+def generate_educational_script(prompt: str, adapter=None) -> dict:
     prompt = re.sub(r"\s+", " ", str(prompt or "")).strip()
     if not prompt:
         raise EducationalPromptError("Paste a topic or learning prompt to continue.")
     if len(prompt) > MAX_PROMPT_LENGTH:
         raise EducationalPromptError("Keep your prompt under 4,000 characters.")
 
-    api_key = (os.environ.get("GROQ_API_KEY") or "").strip()
-    if not api_key:
-        raise EducationalPromptError("Educational video generation is temporarily unavailable. Please try again later.")
+    from services.provider_manager import GroqAdapter
 
-    model = (os.environ.get("EDUCATIONAL_SCRIPT_MODEL") or "llama-3.3-70b-versatile").strip()
+    adapter = adapter or GroqAdapter()
+    if not adapter.is_enabled:
+        raise EducationalPromptError("Educational video generation is temporarily unavailable. Please try again later.")
+    model = (os.environ.get("EDUCATIONAL_SCRIPT_MODEL") or os.environ.get("GROQ_MODEL") or "").strip()
     system_prompt = (
         "You are an expert educational instructional designer. Convert the user's "
         "topic into a factual, engaging, self-contained lesson video script. "
@@ -49,25 +48,20 @@ def generate_educational_script(prompt: str, session=requests) -> dict:
         "If the topic is ambiguous, make a reasonable introductory lesson. "
         "Do not produce Nigerian Pidgin; English narration only."
     )
-    response = session.post(
-        "https://api.groq.com/openai/v1/chat/completions",
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        json={
-            "model": model,
-            "temperature": 0.35,
-            "max_tokens": 6500,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": prompt},
-            ],
-        },
-        timeout=TIMEOUT,
-    )
-    response.raise_for_status()
-    payload = response.json()
-    choices = payload.get("choices") or []
-    raw = ((choices[0].get("message") or {}).get("content") if choices else "") or ""
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": prompt},
+    ]
+    try:
+        raw = adapter.generate(
+            messages,
+            model=model or None,
+            temperature=0.35,
+            max_tokens=6500,
+            response_format={"type": "json_object"},
+        )
+    except Exception as exc:
+        raise EducationalPromptError("The lesson planner is temporarily unavailable. Please try again.") from exc
     try:
         lesson = json.loads(raw)
     except (TypeError, ValueError) as exc:
