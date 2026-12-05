@@ -1287,6 +1287,7 @@ def start_instructional_production_job(
             result = produce_instructional_videos(
                 user_id=user_id, parsed_script=parsed, language_mode=language_mode,
                 visual_mode=visual_mode, voice_id=voice_id, job_content_id=record_id,
+                target_duration_minutes=target_duration_minutes,
             )
             return True, {"job_id": record_id, **result}
         except Exception as exc:
