@@ -867,7 +867,8 @@ def script_studio_footage_diagnostics():
         return jsonify({"ok": False, "error": "Enter a search phrase between 1 and 180 characters."}), 400
 
     from services.educational_media_research import (
-        MediaResearchError, search_wikimedia, download_educational_asset,
+        MediaResearchError, search_wikimedia, search_pixabay,
+        download_educational_asset, is_relevant_media_result,
     )
 
     report = {
@@ -888,7 +889,19 @@ def script_studio_footage_diagnostics():
                 "detail": f"Video search unavailable: {str(exc)[:160]}",
             })
         videos = [item for item in results if item.get("media_type") == "video"]
+        relevant_videos = [item for item in videos if is_relevant_media_result(query, item)]
+        pixabay_error = None
+        if not relevant_videos:
+            try:
+                fallback = search_pixabay(query, media_type="video", limit=3, timeout=(2, 4))
+                relevant_videos.extend(
+                    item for item in fallback
+                    if item.get("media_type") == "video" and is_relevant_media_result(query, item)
+                )
+            except Exception as exc:
+                pixabay_error = str(exc)[:140]
         report["video_results"] = len(videos)
+        report["relevant_video_results"] = len(relevant_videos)
         report["licensed_results"] = sum(
             bool(item.get("license") and item.get("source_page")) for item in videos
         )
@@ -898,6 +911,15 @@ def script_studio_footage_diagnostics():
                 "detail": f"{len(videos)} video result(s) returned from Wikimedia Commons.",
             })
         report["checks"].append({
+            "name": "Subject relevance",
+            "ok": bool(relevant_videos),
+            "detail": (
+                f"{len(relevant_videos)} result(s) match the requested subject."
+                if relevant_videos else
+                ("No relevant video title found. " + (f"Fallback search: {pixabay_error}" if pixabay_error else "Unrelated results were rejected."))
+            ),
+        })
+        report["checks"].append({
             "name": "Attribution metadata",
             "ok": bool(videos) and report["licensed_results"] > 0,
             "detail": f"{report['licensed_results']} result(s) include licence and source-page metadata.",
@@ -906,7 +928,7 @@ def script_studio_footage_diagnostics():
         downloaded_path = os.path.join(temp_dir, "sample_video")
         downloaded = None
         download_error = "No licensed video candidates were found."
-        for candidate in videos[:1]:
+        for candidate in relevant_videos[:2]:
             if not candidate.get("license") or not candidate.get("source_page"):
                 continue
             try:
