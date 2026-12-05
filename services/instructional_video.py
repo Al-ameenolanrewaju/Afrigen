@@ -927,7 +927,14 @@ def produce_instructional_videos(
                     if attribution:
                         asset_path, is_video = researched_path, False
                     else:
-                        asset_path, is_video = _generate_16_9_scene_image(vis_prompt, master_prompt), False
+                        # Footage-first production must never silently call a paid
+                        # image provider when free media discovery misses a scene.
+                        # In particular, a temporary image-provider outage must not
+                        # mask the real problem: no usable source media was found.
+                        raise RuntimeError(
+                            f"No openly licensed footage or reference image was found for scene {s_num}. "
+                            "This job stopped before paid image generation; please try a broader scene description."
+                        )
 
             visual_assets[s_num] = (asset_path, is_video)
             asset_url = _persist_scene_asset(asset_path, s_num, is_video)
