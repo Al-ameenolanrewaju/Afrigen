@@ -25,6 +25,10 @@ ALLOWED_HOSTS = {
     "cdn.pixabay.com",
     "videos.pexels.com",
     "player.vimeo.com",
+    "archive.org",
+    "ia800000.us.archive.org",
+    "ia600000.us.archive.org",
+    "images-assets.nasa.gov",
 }
 VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov", ".ogv"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
@@ -32,6 +36,12 @@ IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
 
 class MediaResearchError(ValueError):
     """Raised when a media source or downloaded asset cannot be trusted."""
+
+
+def _is_allowed_media_host(host: str | None) -> bool:
+    if host in ALLOWED_HOSTS:
+        return True
+    return bool(host and re.fullmatch(r"ia\d+\.us\.archive\.org", host))
 
 
 def _clean_query(value: str) -> str:
@@ -46,7 +56,7 @@ def _normalise_result(item: dict[str, Any], source: str) -> dict[str, Any] | Non
     if not url or urlparse(url).scheme != "https":
         return None
     parsed = urlparse(url)
-    if parsed.hostname not in ALLOWED_HOSTS:
+    if not _is_allowed_media_host(parsed.hostname):
         return None
 
     license_name = item.get("license") or item.get("license_name") or ""
@@ -176,6 +186,113 @@ def search_pixabay(query: str, media_type: str = "all", limit: int = 8, session=
     return results
 
 
+
+def search_internet_archive_videos(query: str, limit: int = 6, session=requests, timeout=TIMEOUT) -> list[dict[str, Any]]:
+    """Search public Internet Archive moving-image items and resolve MP4 files."""
+    query = _clean_query(query)
+    response = session.get(
+        "https://archive.org/advancedsearch.php",
+        params={
+            "q": f'mediatype:movies AND ({query})',
+            "fl[]": ["identifier", "title", "description", "licenseurl", "creator"],
+            "rows": max(1, min(int(limit), 8)), "page": 1, "output": "json",
+        },
+        headers={"User-Agent": USER_AGENT}, timeout=timeout,
+    )
+    response.raise_for_status()
+    docs = (response.json().get("response") or {}).get("docs") or []
+    results = []
+    for doc in docs:
+        identifier = str(doc.get("identifier") or "").strip()
+        license_url = doc.get("licenseurl") or ""
+        if not identifier or not license_url:
+            continue
+        try:
+            metadata_response = session.get(
+                f"https://archive.org/metadata/{identifier}",
+                headers={"User-Agent": USER_AGENT}, timeout=timeout,
+            )
+            metadata_response.raise_for_status()
+            metadata = metadata_response.json()
+        except Exception:
+            continue
+        metadata_license = (metadata.get("metadata") or {}).get("licenseurl") or license_url
+        if not metadata_license:
+            continue
+        files = metadata.get("files") or []
+        candidates = [
+            entry for entry in files
+            if str(entry.get("name") or "").lower().endswith((".mp4", ".webm", ".mov", ".ogv"))
+            and not entry.get("private") and not entry.get("source") == "metadata"
+        ]
+        candidates.sort(key=lambda entry: (
+            "mp4" in str(entry.get("name", "")).lower(),
+            int(entry.get("size") or 0) > 0,
+        ), reverse=True)
+        if not candidates:
+            continue
+        filename = str(candidates[0].get("name") or "")
+        normalised = _normalise_result({
+            "title": doc.get("title") or identifier,
+            "url": f"https://archive.org/download/{identifier}/{filename}",
+            "creator": doc.get("creator") or (metadata.get("metadata") or {}).get("creator", ""),
+            "license": str(metadata_license),
+            "license_url": str(metadata_license),
+            "source_page": f"https://archive.org/details/{identifier}",
+            "media_type": "video",
+        }, "internet_archive")
+        if normalised:
+            results.append(normalised)
+    return results
+
+
+def search_nasa_videos(query: str, limit: int = 6, session=requests, timeout=TIMEOUT) -> list[dict[str, Any]]:
+    """Search NASA's public media API and resolve downloadable video assets."""
+    query = _clean_query(query)
+    response = session.get(
+        "https://images-api.nasa.gov/search",
+        params={"q": query, "media_type": "video", "page": 1, "page_size": max(1, min(int(limit), 8))},
+        headers={"User-Agent": USER_AGENT}, timeout=timeout,
+    )
+    response.raise_for_status()
+    items = (response.json().get("collection") or {}).get("items") or []
+    results = []
+    for item in items:
+        data = (item.get("data") or [{}])[0]
+        nasa_id = str(data.get("nasa_id") or "").strip()
+        title = data.get("title") or ""
+        if not nasa_id or not title:
+            continue
+        try:
+            manifest_response = session.get(
+                f"https://images-api.nasa.gov/asset/{nasa_id}",
+                headers={"User-Agent": USER_AGENT}, timeout=timeout,
+            )
+            manifest_response.raise_for_status()
+            manifest = manifest_response.json()
+        except Exception:
+            continue
+        video_urls = [
+            url for url in manifest if isinstance(url, str)
+            and urlparse(url).hostname == "images-assets.nasa.gov"
+            and re.search(r"\.(mp4|mov|webm)(?:$|[?#])", url, re.I)
+        ]
+        if not video_urls:
+            continue
+        video_urls.sort(key=lambda url: (".mp4" in url.lower(), "medium" in url.lower()), reverse=True)
+        normalised = _normalise_result({
+            "title": title,
+            "url": video_urls[0],
+            "creator": data.get("secondary_creator") or data.get("center") or "NASA",
+            "license": "NASA media — verify item-specific credit and usage notes",
+            "license_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+            "source_page": f"https://images.nasa.gov/details/{nasa_id}",
+            "media_type": "video",
+        }, "nasa")
+        if normalised:
+            results.append(normalised)
+    return results
+
 _RELEVANCE_STOP_WORDS = {
     "a", "an", "and", "are", "at", "by", "close", "comparison", "demonstration",
     "demonstrates", "for", "from", "in", "into", "is", "it", "of", "on", "or",
@@ -275,6 +392,8 @@ def search_educational_videos(
     seen = set()
     providers = (
         ("wikimedia_commons", lambda q: search_wikimedia(q, limit=limit, media_type="video", timeout=timeout)),
+        ("internet_archive", lambda q: search_internet_archive_videos(q, limit=limit, timeout=timeout)),
+        ("nasa", lambda q: search_nasa_videos(q, limit=limit, timeout=timeout)),
         ("pexels", lambda q: search_pexels_videos(q, limit=limit, timeout=timeout)),
         ("pixabay", lambda q: search_pixabay(q, media_type="video", limit=limit, timeout=timeout)),
     )
@@ -340,7 +459,7 @@ def download_educational_asset(asset: dict[str, Any], destination: str, session=
     """Download a selected search result with strict host, type and size checks."""
     url = str(asset.get("download_url") or "")
     parsed = urlparse(url)
-    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS:
+    if parsed.scheme != "https" or not _is_allowed_media_host(parsed.hostname):
         raise MediaResearchError("This download host is not approved.")
     if not asset.get("license") or not asset.get("source_page"):
         raise MediaResearchError("The asset is missing required licence or source information.")
@@ -351,7 +470,7 @@ def download_educational_asset(asset: dict[str, Any], destination: str, session=
     response = None
     for _ in range(4):
         parsed_current = urlparse(current_url)
-        if parsed_current.scheme != "https" or parsed_current.hostname not in ALLOWED_HOSTS:
+        if parsed_current.scheme != "https" or not _is_allowed_media_host(parsed_current.hostname):
             raise MediaResearchError("The download redirected to a host that is not approved.")
         response = session.get(
             current_url, headers={"User-Agent": USER_AGENT},

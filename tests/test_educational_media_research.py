@@ -14,6 +14,8 @@ from services.educational_media_research import (
     is_relevant_media_result,
     search_openverse,
     search_pixabay,
+    search_internet_archive_videos,
+    search_nasa_videos,
     search_wikimedia,
 )
 
@@ -256,6 +258,9 @@ def test_pixabay_video_search_accepts_short_timeout(monkeypatch):
 
 def test_multi_source_video_search_continues_after_provider_rate_limit(monkeypatch):
     monkeypatch.setattr(media_research, 'search_wikimedia', lambda *a, **k: (_ for _ in ()).throw(RuntimeError('429 throttled')))
+    # Keep this provider-isolation test fully offline as new public sources are added.
+    monkeypatch.setattr(media_research, 'search_internet_archive_videos', lambda *a, **k: [])
+    monkeypatch.setattr(media_research, 'search_nasa_videos', lambda *a, **k: [])
     monkeypatch.setattr(media_research, 'search_pexels_videos', lambda *a, **k: [{
         'source': 'pexels', 'title': 'Solar panel electricity generation',
         'download_url': 'https://videos.pexels.com/video-files/sample.mp4',
@@ -272,3 +277,48 @@ def test_video_search_expands_query_into_focused_variants():
     variants = media_research._video_query_variants('solar panels generating electricity')
     assert variants[0] == 'solar panels generating electricity'
     assert 'solar panel generating' in variants or 'solar electricity' in variants
+
+
+def test_nasa_video_search_resolves_public_mp4_without_api_key():
+    session = Mock()
+    search_response = Mock()
+    search_response.json.return_value = {"collection": {"items": [{
+        "data": [{"nasa_id": "NASA-DEMO-1", "title": "Solar array deployment",
+                  "center": "NASA", "secondary_creator": "NASA"}]
+    }]}}
+    manifest_response = Mock()
+    manifest_response.json.return_value = [
+        "https://images-assets.nasa.gov/video/NASA-DEMO-1/NASA-DEMO-1~medium.mp4"
+    ]
+    session.get.side_effect = [search_response, manifest_response]
+    results = search_nasa_videos("solar array deployment", session=session)
+    assert results[0]["source"] == "nasa"
+    assert results[0]["media_type"] == "video"
+    assert results[0]["license"]
+    assert results[0]["download_url"].endswith(".mp4")
+
+
+def test_internet_archive_search_requires_license_and_resolves_video():
+    session = Mock()
+    search_response = Mock()
+    search_response.json.return_value = {"response": {"docs": [{
+        "identifier": "demo-film", "title": "Solar energy film",
+        "licenseurl": "https://creativecommons.org/licenses/by/4.0/"
+    }]}}
+    metadata_response = Mock()
+    metadata_response.json.return_value = {
+        "metadata": {"licenseurl": "https://creativecommons.org/licenses/by/4.0/"},
+        "files": [{"name": "solar-film.mp4", "size": "1000"}]
+    }
+    session.get.side_effect = [search_response, metadata_response]
+    results = search_internet_archive_videos("solar energy", session=session)
+    assert results[0]["source"] == "internet_archive"
+    assert results[0]["media_type"] == "video"
+    assert results[0]["license"]
+    assert "archive.org/download/demo-film/solar-film.mp4" in results[0]["download_url"]
+
+
+def test_internet_archive_download_hosts_are_pattern_validated():
+    from services.educational_media_research import _is_allowed_media_host
+    assert _is_allowed_media_host("ia801.us.archive.org")
+    assert not _is_allowed_media_host("ia801.evil.example")
