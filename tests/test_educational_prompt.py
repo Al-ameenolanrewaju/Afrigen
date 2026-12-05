@@ -17,8 +17,8 @@ def _lesson_payload():
                 "title": f"Stage {index}",
                 "visual_direction": f"An accurate educational diagram of water cycle stage {index}.",
                 "callout": f"Stage {index}",
-                "vo_en": f"Explain water cycle stage {index} clearly and accurately.",
-                "vo_pcm": f"Make I explain water cycle stage {index} clearly.",
+                "vo_en": " ".join(f"Explain water cycle stage {index} clearly with accurate examples and details about evaporation condensation precipitation collection energy movement and how each process connects to the next step" for _ in range(12)),
+                "vo_pcm": " ".join(f"Make I explain water cycle stage {index} clearly with correct examples and details about evaporation condensation rain collection energy movement and how each process connect to the next step" for _ in range(12)),
             }
             for index in range(1, 5)
         ],
