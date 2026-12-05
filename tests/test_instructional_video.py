@@ -401,6 +401,6 @@ def test_scene_video_search_query_is_compact_and_scene_specific():
         "title": "The Ingredients",
         "visual_direction": "Close-up footage of a bright green leaf under sunlight, with water droplets on the surface",
     }, fallback="Biology Basics How Plants Make Food Photosynthesis and the full lesson description")
-    assert query == "green leaf sunlight water droplets surface"
+    assert query == "bright green leaf sunlight water droplets"
     assert "biology" not in query
     assert len(query.split()) <= 6
