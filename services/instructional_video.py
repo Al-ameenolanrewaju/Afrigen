@@ -743,6 +743,7 @@ def produce_instructional_videos(
     voice_id: str = "en-NG-AbeoNeural",
     scene_media_overrides: Optional[Dict[int, Tuple[str, bool]]] = None,
     job_content_id: Optional[int] = None,
+    target_duration_minutes: int = 3,
 ) -> Dict:
     """Produce broadcast-spec 1080p30 instructional video(s) for EN and/or Pidgin."""
     import imageio_ffmpeg
@@ -954,6 +955,15 @@ def produce_instructional_videos(
 
             master_local = os.path.join(temp_dir, f"master_{lang}_{uuid.uuid4().hex[:8]}.mp4")
             master_broadcast_mp4(segment_paths, master_local, ffmpeg_exe=ffmpeg_exe, temp_dir=temp_dir)
+            target_seconds = max(1, int(target_duration_minutes or 3)) * 60
+            actual_seconds = probe_media_duration(master_local, ffmpeg_exe=ffmpeg_exe)
+            # Never publish a materially under-length master as complete.
+            if actual_seconds < target_seconds - 1.0:
+                raise RuntimeError(
+                    f"{lang_label} render is too short: {actual_seconds:.1f}s; "
+                    f"selected duration requires at least {target_seconds - 1:.0f}s. "
+                    "The job will be marked failed and its credits refunded."
+                )
             saved_url = _save_output_asset(master_local, f"afrigen_edu_{lang}_{uuid.uuid4().hex[:8]}.mp4")
             outputs[lang] = saved_url
 
@@ -965,6 +975,8 @@ def produce_instructional_videos(
                     "progress": 100,
                     "stage": "Broadcast master ready",
                     "outputs": outputs,
+                    "actual_duration_seconds": {lang: round(probe_media_duration(path, ffmpeg_exe=ffmpeg_exe), 2) for lang, path in outputs.items() if path},
+                    "target_duration_minutes": int(target_duration_minutes or 3),
                     "spec": "1920x1080 @ 30fps | H.264 High@4.1 (+faststart) | AAC 48kHz -14 LUFS",
                 })
                 row.status = "ready"
@@ -990,6 +1002,7 @@ def produce_instructional_videos(
                 if row:
                     meta = json.loads(row.content_metadata or "{}")
                     meta.update({"progress": 0, "stage": f"Failed: {exc}", "error": str(exc)})
+                    _refund_script_studio_job(row, meta, "Educational Studio failed duration validation or rendering")
                     row.status = "failed"
                     row.content_metadata = json.dumps(meta)
                     db.session.commit()
@@ -1190,6 +1203,7 @@ def run_pending_instructional_video_jobs() -> bool:
             visual_mode=meta.get("visual_mode", "storyboard"),
             voice_id=meta.get("voice_id", "en-NG-AbeoNeural"),
             job_content_id=job_id,
+            target_duration_minutes=int(meta.get("target_duration_minutes") or 3),
         )
         return True
     except Exception as exc:
