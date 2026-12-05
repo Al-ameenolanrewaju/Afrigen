@@ -443,8 +443,8 @@ def script_studio_generate():
         return jsonify({"ok": False, "error": "Choose a video duration of 1, 2, 3, 5 or 10 minutes."}), 400
     if language_mode not in {"both", "en", "pcm"}:
         language_mode = "both"
-    if visual_mode not in {"storyboard", "ai_video"}:
-        visual_mode = "storyboard"
+    if visual_mode != "storyboard":
+        return jsonify({"ok": False, "error": "Only Macro Stills + Motion (Fast) is currently available."}), 400
     if voice_id not in {"en-NG-AbeoNeural", "en-NG-EzinneNeural"}:
         voice_id = "en-NG-AbeoNeural"
 
@@ -538,8 +538,8 @@ def script_studio_render():
     voice_id = request.form.get("voice_id", "en-NG-AbeoNeural")
     if language_mode not in {"both", "en", "pidgin", "english", "nigerian_pidgin"}:
         language_mode = "both"
-    if visual_mode not in {"storyboard", "ai_video"}:
-        visual_mode = "storyboard"
+    if visual_mode != "storyboard":
+        return jsonify({"ok": False, "error": "Only Macro Stills + Motion (Fast) is currently available."}), 400
     if voice_id not in {"en-NG-AbeoNeural", "en-NG-EzinneNeural"}:
         voice_id = "en-NG-AbeoNeural"
 
@@ -590,6 +590,24 @@ def script_studio_job_status(job_id):
         "error": meta.get("error"),
     })
 
+
+@movie_studio_bp.route('/script-studio/jobs/<int:job_id>/delete', methods=['POST'])
+@login_required
+def script_studio_delete_job(job_id):
+    """Remove an owned completed or failed Educational Studio job from history."""
+    row = db.session.get(UserContent, job_id)
+    if not row or row.user_id != current_user.id or row.source != "script_studio":
+        return jsonify({"ok": False, "error": "Video not found."}), 404
+    if row.status not in {"ready", "failed"}:
+        return jsonify({"ok": False, "error": "Only completed or failed videos can be deleted."}), 409
+    try:
+        db.session.delete(row)
+        db.session.commit()
+        return jsonify({"ok": True})
+    except Exception:
+        db.session.rollback()
+        logger.exception("Could not delete Educational Studio job %s", job_id)
+        return jsonify({"ok": False, "error": "Could not delete this video. Please try again."}), 500
 
 
 @movie_studio_bp.route('/admin/recover-script-studio-69', methods=['POST'])
