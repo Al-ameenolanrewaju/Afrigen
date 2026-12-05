@@ -258,6 +258,9 @@ def test_pixabay_video_search_accepts_short_timeout(monkeypatch):
 
 def test_multi_source_video_search_continues_after_provider_rate_limit(monkeypatch):
     monkeypatch.setattr(media_research, 'search_wikimedia', lambda *a, **k: (_ for _ in ()).throw(RuntimeError('429 throttled')))
+    # Keep this provider-isolation test fully offline as new public sources are added.
+    monkeypatch.setattr(media_research, 'search_internet_archive_videos', lambda *a, **k: [])
+    monkeypatch.setattr(media_research, 'search_nasa_videos', lambda *a, **k: [])
     monkeypatch.setattr(media_research, 'search_pexels_videos', lambda *a, **k: [{
         'source': 'pexels', 'title': 'Solar panel electricity generation',
         'download_url': 'https://videos.pexels.com/video-files/sample.mp4',
