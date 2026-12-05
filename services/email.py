@@ -175,45 +175,232 @@ def send_welcome_email(user_email, username):
         print(f"Email error: {e}")
 
 
-def send_video_ready_email(user_email, username, original_prompt, video_url):
+def send_generation_ready_email(
+    user_email,
+    username,
+    original_prompt,
+    result_url,
+    media_type="video",
+    preview_url=None,
+    generation_id=None,
+    created_at=None,
+    plan=None,
+):
+    """Send the branded, personalised completion email for a generated asset."""
     try:
-        safe_username = html.escape(username or "")
-        safe_original_prompt = html.escape(original_prompt or "")
-        content = f"""
-        <h2 style="color: #FFFFFF; font-size: 24px; font-weight: 600; margin: 0 0 24px 0; letter-spacing: -0.5px;">Generation complete.</h2>
-        <p style="color: #A1A1AA; font-size: 15px; line-height: 1.6; margin: 0 0 24px 0;">Hi <strong style="color: #FFFFFF;">{safe_username}</strong>, your AI generation has finished successfully based on your prompt:</p>
-        
-        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 32px;">
-            <tr>
-                <td style="border-left: 2px solid #333333; padding-left: 16px;">
-                    <p style="color: #E4E4E7; font-size: 15px; margin: 0; line-height: 1.6;">{safe_original_prompt}</p>
-                </td>
-            </tr>
-        </table>
+        kind = "image" if media_type == "image" else "video"
+        label = "AI image" if kind == "image" else "AI video"
+        safe_username = html.escape((username or "").strip() or "creator")
+        safe_prompt = html.escape(original_prompt or "Your creative idea")
+        safe_result_url = html.escape(result_url or f"{BASE_URL}/dashboard", quote=True)
+        safe_preview_url = html.escape(preview_url or "", quote=True)
+        safe_generation_id = html.escape(str(generation_id or "—"))
+        safe_plan = html.escape(str(plan or "Your current plan").replace("_", " ").title())
 
-        <table border="0" cellspacing="0" cellpadding="0">
-            <tr>
-                <td align="center" style="background-color: #EDEDED; border-radius: 6px;">
-                    <a href="{video_url}" target="_blank" style="display: inline-block; padding: 10px 24px; font-weight: 500; font-size: 14px; color: #000000; text-decoration: none; border-radius: 6px;">View Result</a>
-                </td>
-            </tr>
+        if created_at:
+            try:
+                date_value = created_at
+                if getattr(date_value, "tzinfo", None) is None:
+                    from datetime import timezone
+                    date_value = date_value.replace(tzinfo=timezone.utc)
+                created_label = date_value.strftime("%b %d, %Y · %I:%M %p UTC")
+            except Exception:
+                created_label = "Recently"
+        else:
+            created_label = "Recently"
+
+        if safe_preview_url:
+            preview_html = f"""
+            <tr><td style="padding:0 0 22px 0;">
+                <a href="{safe_result_url}" target="_blank" style="text-decoration:none;">
+                    <img src="{safe_preview_url}" alt="Your Afrigen {kind} preview"
+                         width="100%" style="display:block;width:100%;max-width:520px;height:auto;border:0;border-radius:12px;">
+                </a>
+            </td></tr>"""
+        else:
+            preview_html = f"""
+            <tr><td style="padding:0 0 22px 0;">
+                <table width="100%" role="presentation" cellspacing="0" cellpadding="0" border="0"
+                       style="background:#151d2b;border:1px solid #303b4d;border-radius:12px;">
+                    <tr><td align="center" style="padding:30px 18px;">
+                        <div style="font-size:30px;line-height:1;margin-bottom:12px;">{"▧" if kind == "image" else "▶"}</div>
+                        <p style="margin:0;color:#f4c15b;font-size:12px;letter-spacing:1.5px;font-weight:700;">YOUR {kind.upper()} IS READY</p>
+                        <p style="margin:8px 0 0;color:#aeb9ca;font-size:12px;">Open Afrigen to view your completed creation</p>
+                    </td></tr>
+                </table>
+            </td></tr>"""
+
+        content = f"""
+        <table width="100%" role="presentation" border="0" cellspacing="0" cellpadding="0">
+            <tr><td>
+                <p style="display:inline-block;margin:0 0 18px;padding:6px 11px;border:1px solid #285c49;border-radius:20px;background:#10271f;color:#7be0ad;font-size:11px;font-weight:700;letter-spacing:.7px;">
+                    ✓ &nbsp; GENERATION COMPLETED SUCCESSFULLY
+                </p>
+                <h2 style="color:#FFFFFF;font-size:29px;line-height:1.18;font-weight:700;margin:0 0 15px;letter-spacing:-.7px;">
+                    Your creation is ready,<br><span style="color:#F5B638;">{safe_username}.</span>
+                </h2>
+                <p style="color:#AAB5C5;font-size:15px;line-height:1.7;margin:0 0 20px;">
+                    Your {label} has finished generating successfully. It is ready to watch, save and share.
+                </p>
+            </td></tr>
+            {preview_html}
+            <tr><td style="padding:0 0 18px;">
+                <table role="presentation" border="0" cellspacing="0" cellpadding="0">
+                    <tr><td align="center" bgcolor="#F5B638" style="border-radius:9px;">
+                        <a href="{safe_result_url}" target="_blank"
+                           style="display:inline-block;padding:13px 23px;color:#211707;font-size:14px;font-weight:700;text-decoration:none;border-radius:9px;">
+                           {"View your image" if kind == "image" else "▶ &nbsp; Watch your video"}
+                        </a>
+                    </td></tr>
+                </table>
+                <p style="color:#7f8da1;font-size:11px;line-height:1.6;margin:10px 0 0;">
+                    If the button does not open, copy this link into your browser:<br>
+                    <a href="{safe_result_url}" style="color:#e8bd60;word-break:break-all;">{safe_result_url}</a>
+                </p>
+            </td></tr>
+
+            <tr><td style="border-top:1px solid #293244;padding-top:21px;">
+                <h3 style="color:#F3F5F8;font-size:17px;margin:0 0 8px;">Your generation details</h3>
+                <p style="color:#8794a7;font-size:12px;margin:0 0 12px;">A quick record of what you just created.</p>
+                <table width="100%" role="presentation" border="0" cellspacing="0" cellpadding="0"
+                       style="background:#141c29;border:1px solid #2b3547;border-radius:10px;">
+                    <tr><td style="padding:11px 13px;color:#8794a7;font-size:12px;border-bottom:1px solid #ffffff10;">Prompt</td>
+                        <td align="right" style="padding:11px 13px;color:#e8edf5;font-size:12px;border-bottom:1px solid #ffffff10;">{safe_prompt}</td></tr>
+                    <tr><td style="padding:11px 13px;color:#8794a7;font-size:12px;border-bottom:1px solid #ffffff10;">Creation type</td>
+                        <td align="right" style="padding:11px 13px;color:#e8edf5;font-size:12px;border-bottom:1px solid #ffffff10;">{label.title()}</td></tr>
+                    <tr><td style="padding:11px 13px;color:#8794a7;font-size:12px;border-bottom:1px solid #ffffff10;">Status</td>
+                        <td align="right" style="padding:11px 13px;color:#7be0ad;font-size:12px;border-bottom:1px solid #ffffff10;">Completed</td></tr>
+                    <tr><td style="padding:11px 13px;color:#8794a7;font-size:12px;border-bottom:1px solid #ffffff10;">Created</td>
+                        <td align="right" style="padding:11px 13px;color:#e8edf5;font-size:12px;border-bottom:1px solid #ffffff10;">{html.escape(created_label)}</td></tr>
+                    <tr><td style="padding:11px 13px;color:#8794a7;font-size:12px;">Generation ID</td>
+                        <td align="right" style="padding:11px 13px;color:#e8edf5;font-size:12px;">{safe_generation_id}</td></tr>
+                </table>
+            </td></tr>
+
+            <tr><td style="border-top:1px solid #293244;padding-top:22px;">
+                <h3 style="color:#F3F5F8;font-size:18px;margin:0 0 8px;">There’s more to create with Afrigen</h3>
+                <p style="color:#AAB5C5;font-size:13px;line-height:1.7;margin:0 0 14px;">
+                    Your next idea could become something entirely different. Explore the creative tools available in your account.
+                </p>
+                <table width="100%" role="presentation" border="0" cellspacing="0" cellpadding="0">
+                    <tr>
+                        <td width="50%" valign="top" style="padding:0 6px 10px 0;">
+                            <table width="100%" role="presentation" border="0" cellspacing="0" cellpadding="0" style="background:#141c29;border:1px solid #2b3547;border-radius:10px;"><tr><td style="padding:12px;">
+                                <strong style="color:#F5C15B;font-size:13px;">AI Video Generation</strong>
+                                <p style="color:#AAB5C5;font-size:11px;line-height:1.5;margin:5px 0 0;">Turn written ideas into engaging videos.</p>
+                            </td></tr></table>
+                        </td>
+                        <td width="50%" valign="top" style="padding:0 0 10px 6px;">
+                            <table width="100%" role="presentation" border="0" cellspacing="0" cellpadding="0" style="background:#141c29;border:1px solid #2b3547;border-radius:10px;"><tr><td style="padding:12px;">
+                                <strong style="color:#F5C15B;font-size:13px;">AI Image Generation</strong>
+                                <p style="color:#AAB5C5;font-size:11px;line-height:1.5;margin:5px 0 0;">Create original visuals from your imagination.</p>
+                            </td></tr></table>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td width="50%" valign="top" style="padding:0 6px 0 0;">
+                            <table width="100%" role="presentation" border="0" cellspacing="0" cellpadding="0" style="background:#141c29;border:1px solid #2b3547;border-radius:10px;"><tr><td style="padding:12px;">
+                                <strong style="color:#F5C15B;font-size:13px;">Image to Video</strong>
+                                <p style="color:#AAB5C5;font-size:11px;line-height:1.5;margin:5px 0 0;">Bring still images to life with motion.</p>
+                            </td></tr></table>
+                        </td>
+                        <td width="50%" valign="top" style="padding:0 0 0 6px;">
+                            <table width="100%" role="presentation" border="0" cellspacing="0" cellpadding="0" style="background:#141c29;border:1px solid #2b3547;border-radius:10px;"><tr><td style="padding:12px;">
+                                <strong style="color:#F5C15B;font-size:13px;">AI Content Creation</strong>
+                                <p style="color:#AAB5C5;font-size:11px;line-height:1.5;margin:5px 0 0;">Develop ideas and content for your next project.</p>
+                            </td></tr></table>
+                        </td>
+                    </tr>
+                </table>
+                <p style="color:#7f8da1;font-size:11px;line-height:1.6;margin:11px 0 0;">
+                    Some tools and generation limits depend on your subscription. Your current plan: {safe_plan}.
+                </p>
+            </td></tr>
+
+            <tr><td style="border-top:1px solid #293244;padding-top:22px;">
+                <h3 style="color:#F3F5F8;font-size:17px;margin:0 0 12px;">What to do next</h3>
+                <p style="color:#AAB5C5;font-size:13px;line-height:1.8;margin:0;">
+                    <strong style="color:#F5C15B;">1. Review your result.</strong> Make sure it matches your idea.<br>
+                    <strong style="color:#F5C15B;">2. Save and share it.</strong> Keep your creation or share it with your audience.<br>
+                    <strong style="color:#F5C15B;">3. Try another tool.</strong> Experiment with a new prompt, image or video.
+                </p>
+            </td></tr>
+
+            <tr><td style="border-top:1px solid #293244;padding-top:22px;">
+                <h3 style="color:#F3F5F8;font-size:17px;margin:0 0 8px;">Your Afrigen workspace</h3>
+                <p style="color:#AAB5C5;font-size:13px;line-height:1.6;margin:0 0 12px;">
+                    Return to your dashboard to manage your projects and creations.
+                </p>
+                <p style="margin:0;font-size:12px;line-height:2;">
+                    <a href="{html.escape(BASE_URL.rstrip('/') + '/dashboard', quote=True)}" style="color:#F5C15B;text-decoration:none;">Open dashboard ↗</a>
+                    &nbsp; · &nbsp;
+                    <a href="{html.escape(BASE_URL.rstrip('/') + '/history', quote=True)}" style="color:#F5C15B;text-decoration:none;">View creation history ↗</a>
+                    &nbsp; · &nbsp;
+                    <a href="{html.escape(BASE_URL.rstrip('/') + '/settings', quote=True)}" style="color:#F5C15B;text-decoration:none;">Account settings ↗</a>
+                </p>
+            </td></tr>
+
+            <tr><td style="border-top:1px solid #293244;padding-top:22px;">
+                <h3 style="color:#F3F5F8;font-size:17px;margin:0 0 7px;">Need a hand?</h3>
+                <p style="color:#AAB5C5;font-size:13px;line-height:1.6;margin:0;">
+                    Need help with a generation or using Afrigen? Contact our support team at
+                    <a href="mailto:contact@afrigen.com.ng" style="color:#F5C15B;">contact@afrigen.com.ng</a>.
+                </p>
+            </td></tr>
+
+            <tr><td style="border-top:1px solid #293244;padding-top:22px;">
+                <table width="100%" role="presentation" border="0" cellspacing="0" cellpadding="0"
+                       style="background:#201b12;border:1px solid #493a21;border-radius:10px;">
+                    <tr><td style="padding:15px;">
+                        <p style="color:#F5C15B;font-size:11px;letter-spacing:1.3px;font-weight:700;margin:0 0 6px;">WHY AFRIGEN</p>
+                        <p style="color:#F4D18B;font-size:15px;font-weight:700;margin:0 0 6px;">Africa Creates. AI Generates. 🌍</p>
+                        <p style="color:#B7B1A4;font-size:12px;line-height:1.6;margin:0;">
+                            Afrigen is built to make AI-powered creativity more accessible, helping people turn ideas into images, videos and content.
+                        </p>
+                    </td></tr>
+                </table>
+            </td></tr>
         </table>
         """
+
         resend.Emails.send({
             "from": FROM_EMAIL,
             "to": user_email,
-            "subject": "Your generation is ready",
-            "html": get_base_email_html(content)
+            "subject": f"Your Afrigen {kind} is ready",
+            "html": get_base_email_html(content),
         })
-        print("Video ready email sent!")
+        logger.info(
+            "EMAIL type=generation_ready media_type=%s generation_id=%s status=sent",
+            kind, generation_id or "unknown",
+        )
         return True
     except Exception as e:
         logger.warning(
-            "EMAIL type=video_ready status=failed resend_api_key_configured=%s error=%s",
-            bool(os.environ.get('RESEND_API_KEY')),
+            "EMAIL type=generation_ready media_type=%s generation_id=%s status=failed resend_api_key_configured=%s error=%s",
+            media_type,
+            generation_id or "unknown",
+            bool(os.environ.get("RESEND_API_KEY")),
             redact_sensitive_data(str(e)),
         )
         return False
+
+
+def send_video_ready_email(
+    user_email, username, original_prompt, video_url,
+    preview_url=None, generation_id=None, created_at=None, plan=None,
+):
+    """Backward-compatible video-ready entry point used by the generation webhook."""
+    return send_generation_ready_email(
+        user_email=user_email,
+        username=username,
+        original_prompt=original_prompt,
+        result_url=video_url,
+        media_type="video",
+        preview_url=preview_url,
+        generation_id=generation_id,
+        created_at=created_at,
+        plan=plan,
+    )
 
 
 def send_credits_low_email(user_email, username, credits_left):

@@ -3,12 +3,13 @@
 {% set is_video = gen.video_url %}
 {% set media_url = url_for('main.public_share_media', token=share_token, media_type='video' if is_video else 'image', _external=True) %}
 {% set kind = 'video' if is_video else 'image' %}
+{% set share_text = 'I created this AI ' ~ kind ~ ' with Afrigen. Create yours!' %}
 
-{% block title %}Watch this AI {{ kind }} made on Afrigen{% endblock %}
-{% block meta_description %}{{ gen.original_prompt[:150] }}{% endblock %}
+{% block title %}A creation made with Afrigen{% endblock %}
+{% block meta_description %}{{ gen.original_prompt[:150] }} — created with Afrigen AI.{% endblock %}
 
 {% block og_meta %}
-<meta property="og:title" content="An AI {{ kind }} made on Afrigen">
+<meta property="og:title" content="A creation made with Afrigen">
 <meta property="og:description" content="{{ gen.original_prompt[:150] }}">
 {% if gen.image_url %}
 <meta property="og:image" content="{{ url_for('main.public_share_media', token=share_token, media_type='image', _external=True) }}">
@@ -17,72 +18,138 @@
 {% if is_video %}
 <meta property="og:video" content="{{ url_for('main.public_share_media', token=share_token, media_type='video', _external=True) }}">
 <meta property="og:type" content="video.other">
+{% else %}
+<meta property="og:type" content="article">
 {% endif %}
 <meta property="og:url" content="{{ request.url }}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="A creation made with Afrigen">
+<meta name="twitter:description" content="{{ gen.original_prompt[:150] }}">
 {% endblock %}
 
 {% block content %}
-<div class="container mt-4 mb-5">
-    <div class="row justify-content-center">
-        <div class="col-lg-8">
+<style>
+.af-share{--af-gold:#f5b638;--af-muted:#aeb9c9;max-width:1080px;margin:0 auto;padding:30px 16px 64px;color:#f6f8fb}
+.af-share-hero{text-align:center;margin:12px auto 28px;max-width:760px}
+.af-share-kicker{font-size:11px;letter-spacing:.2em;text-transform:uppercase;font-weight:800;color:var(--af-gold)}
+.af-share h1{font-size:clamp(30px,5vw,48px);font-weight:850;line-height:1.08;letter-spacing:-.045em;margin:12px 0}
+.af-share-lead{color:var(--af-muted);font-size:15px;max-width:620px;margin:0 auto}
+.af-share-shell{background:linear-gradient(145deg,#172238,#0d1422);border:1px solid #ffffff1c;border-radius:22px;padding:clamp(14px,3vw,26px);box-shadow:0 24px 70px #0005}
+.af-share-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:17px}
+.af-share-brand{font-weight:900;letter-spacing:.15em}.af-share-mark{display:inline-grid;place-items:center;width:31px;height:31px;border-radius:9px;margin-right:8px;background:linear-gradient(135deg,#ffdc83,#df9415);color:#201707}
+.af-share-pill{border:1px solid #f5b63855;color:#f6c45e;border-radius:30px;padding:5px 10px;font-size:10px;letter-spacing:.12em;font-weight:800}
+.af-share-media{overflow:hidden;border-radius:15px;background:#070c15;border:1px solid #ffffff18}
+.af-share-media video,.af-share-media img{display:block;width:100%;height:auto;max-height:680px;object-fit:contain;background:#05080e}
+.af-share-prompt{padding:18px 2px 4px}.af-share-prompt small{color:#8e9bb0;letter-spacing:.13em;text-transform:uppercase;font-size:10px;font-weight:800}
+.af-share-prompt p{color:#f1f4f8;font-size:clamp(16px,2vw,20px);line-height:1.5;margin:8px 0 0;overflow-wrap:anywhere}
+.af-share-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
+.af-share-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:10px;padding:11px 16px;font-weight:750;font-size:13px;text-decoration:none!important;border:1px solid #ffffff26;color:#f4f6fa;background:#202d43;cursor:pointer}
+.af-share-btn-primary{background:linear-gradient(135deg,#ffdc83,#efa51d);color:#211707!important;border:0}
+.af-share-btn:hover{filter:brightness(1.08);color:inherit}
+.af-share-lower{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:18px}
+.af-share-info{border:1px solid #ffffff18;border-radius:16px;padding:20px;background:#111b2b}
+.af-share-info h2{font-size:19px;font-weight:800;margin:0 0 8px;color:#fff}
+.af-share-info p{font-size:13px;color:var(--af-muted);margin:0;line-height:1.65}
+.af-share-features{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:14px}
+.af-share-feature{padding:12px;border-radius:10px;background:#0c1524;border:1px solid #ffffff12}
+.af-share-feature strong{display:block;color:#f5c15b;font-size:12px;margin-bottom:3px}
+.af-share-feature span{font-size:11px;color:#aeb9c9;line-height:1.45;display:block}
+.af-share-footer{text-align:center;color:#7f8da1;font-size:11px;margin-top:24px}
+@media(max-width:650px){.af-share{padding:18px 12px 42px}.af-share-lower{grid-template-columns:1fr}.af-share-actions .af-share-btn{flex:1 1 calc(50% - 8px)}.af-share-shell{border-radius:16px}.af-share-features{gap:7px}}
+</style>
 
-            <h1 class="text-center" style="color: #F5A623; font-size: 1.5rem; margin-bottom: 16px;">An AI {{ kind }} made on Afrigen</h1>
+<main class="af-share">
+  <header class="af-share-hero">
+    <div class="af-share-kicker">Made with imagination · Powered by Afrigen</div>
+    <h1>One idea can become <span style="color:#f5b638;">something amazing.</span></h1>
+    <p class="af-share-lead">Take a look at this AI-generated {{ kind }}. It started with an idea and came to life with Afrigen.</p>
+  </header>
 
-            <!-- The clip / image -->
-            <div class="card p-3 p-md-4 mb-4 text-center" style="border-color: #27AE60;">
-                {% if is_video %}
-                <video width="100%" controls autoplay loop playsinline style="border-radius: 10px;">
-                    <source src="{{ media_url }}" type="video/mp4">
-                    Your browser does not support video.
-                </video>
-                {% else %}
-                <img src="{{ media_url }}" class="img-fluid" style="border-radius: 10px;" alt="AI generated image">
-                {% endif %}
-            </div>
-
-            <!-- The "one line" wow -->
-            <div class="card p-4 mb-4">
-                <small style="color: var(--text-muted, #CBD5E1);">Made on Afrigen from one idea:</small>
-                <p style="color: #F0F6FC; font-size: 1.05rem; font-style: italic; margin: 6px 0 0;">
-                    "{{ gen.original_prompt }}"
-                </p>
-            </div>
-
-            <!-- Signup CTA — this is why the page exists -->
-            <div class="card p-4 mb-4 text-center" style="border-color: #F5A623;">
-                <h3 style="color: #F5A623; font-weight: 800;">Make your own — free <i class="fa-solid fa-earth-africa"></i></h3>
-                <p style="color: #C9D1D9;">
-                    Afrigen turns one line of text into {{ 'videos' if is_video else 'images' }} like this.
-                    No camera, no crew, no budget. <strong>Africa Creates, AI Generates.</strong>
-                </p>
-                <div class="d-flex justify-content-center gap-2 flex-wrap">
-                    <a href="{{ url_for('auth.register', _external=True) }}" class="btn btn-afrigen px-4"><i class="fa-solid fa-rocket"></i> Get Started Free</a>
-                    <a href="{{ url_for('main.index', _external=True) }}" class="btn btn-outline-warning px-4">See how it works</a>
-                </div>
-            </div>
-
-            <!-- Share onward -->
-            <div class="text-center">
-                <p style="color: var(--text-muted, #CBD5E1); margin-bottom: 10px;"><i class="fa-solid fa-share-nodes"></i> Share it:</p>
-                <div class="d-flex justify-content-center gap-2 flex-wrap">
-                    <a href="https://twitter.com/intent/tweet?text={{ ('This AI ' ~ kind ~ ' was made on @AfrigenAI from one line of text. Make yours free') | urlencode }}&url={{ request.url | urlencode }}"
-                       target="_blank" class="btn btn-sm btn-info" style="color:white;">Twitter</a>
-                    <a href="https://www.facebook.com/sharer/sharer.php?u={{ request.url | urlencode }}"
-                       target="_blank" class="btn btn-sm btn-primary">Facebook</a>
-                    <button onclick="copyShareLink(this)" class="btn btn-sm btn-outline-warning"><i class="fa-solid fa-link"></i> Copy link</button>
-                </div>
-            </div>
-
-        </div>
+  <section class="af-share-shell" aria-label="Shared Afrigen creation">
+    <div class="af-share-top">
+      <div class="af-share-brand"><span class="af-share-mark">▣</span>AFRIGEN</div>
+      <span class="af-share-pill">AI {{ kind|upper }} · CREATION</span>
     </div>
-</div>
+
+    <div class="af-share-media">
+      {% if is_video %}
+      <video controls playsinline preload="metadata" poster="{{ url_for('main.public_share_media', token=share_token, media_type='image', _external=True) if gen.image_url else '' }}">
+        <source src="{{ media_url }}" type="video/mp4">
+        Your browser does not support video playback. <a href="{{ media_url }}">Open the video</a>.
+      </video>
+      {% else %}
+      <a href="{{ media_url }}" target="_blank" rel="noopener" aria-label="Open full-size generated image">
+        <img src="{{ media_url }}" alt="AI-generated image created with Afrigen" loading="eager">
+      </a>
+      {% endif %}
+    </div>
+
+    <div class="af-share-prompt">
+      <small>The idea behind this creation</small>
+      <p>“{{ gen.original_prompt }}”</p>
+    </div>
+
+    <div class="af-share-actions">
+      <a class="af-share-btn af-share-btn-primary" href="{{ url_for('auth.register', _external=True) }}">✦ Create your own free</a>
+      <a class="af-share-btn" href="https://wa.me/?text={{ (share_text ~ ' ' ~ request.url) | urlencode }}" target="_blank" rel="noopener">Share on WhatsApp</a>
+      <a class="af-share-btn" href="https://www.facebook.com/sharer/sharer.php?u={{ request.url | urlencode }}" target="_blank" rel="noopener">Facebook</a>
+      <a class="af-share-btn" href="https://twitter.com/intent/tweet?text={{ share_text | urlencode }}&url={{ request.url | urlencode }}" target="_blank" rel="noopener">Post on X</a>
+      <button class="af-share-btn" type="button" onclick="copyAfrigenShare(this)">↗ Copy link</button>
+    </div>
+  </section>
+
+  <section class="af-share-lower">
+    <div class="af-share-info">
+      <h2>Your imagination is the starting point.</h2>
+      <p>Afrigen helps creators turn ideas into visual experiences with AI. You don't need a camera, a production crew or advanced editing skills to get started.</p>
+      <div class="af-share-features">
+        <div class="af-share-feature"><strong>AI Video</strong><span>Turn text prompts into videos.</span></div>
+        <div class="af-share-feature"><strong>AI Images</strong><span>Create original visuals from ideas.</span></div>
+        <div class="af-share-feature"><strong>Image to Video</strong><span>Bring still images into motion.</span></div>
+        <div class="af-share-feature"><strong>AI Content</strong><span>Explore ideas and create content.</span></div>
+      </div>
+    </div>
+    <div class="af-share-info" style="display:flex;flex-direction:column;justify-content:center;">
+      <div class="af-share-kicker" style="margin-bottom:9px;">Your turn to create</div>
+      <h2>What will you bring to life?</h2>
+      <p>Start with a simple idea. Explore the creative tools on Afrigen and make something worth sharing.</p>
+      <div class="af-share-actions" style="margin-top:17px;">
+        <a class="af-share-btn af-share-btn-primary" href="{{ url_for('auth.register', _external=True) }}">Get started free ↗</a>
+        <a class="af-share-btn" href="{{ url_for('main.index', _external=True) }}">Explore Afrigen</a>
+      </div>
+    </div>
+  </section>
+
+  <footer class="af-share-footer">
+    <div class="af-share-brand" style="margin-bottom:7px;"><span class="af-share-mark">▣</span>AFRIGEN</div>
+    Africa Creates. AI Generates. 🌍<br>
+    <a href="{{ url_for('main.index', _external=True) }}" style="color:#e9bd60;text-decoration:none;">afrigen.com.ng</a>
+  </footer>
+</main>
 
 <script>
-function copyShareLink(btn) {
-    navigator.clipboard.writeText(window.location.href);
-    const original = btn.textContent;
-    btn.textContent = 'Copied!';
-    setTimeout(function () { btn.textContent = original; }, 1500);
+function copyAfrigenShare(button) {
+  const link = window.location.href;
+  const original = button.textContent;
+  const showCopied = function () {
+    button.textContent = '✓ Copied';
+    window.setTimeout(function () { button.textContent = original; }, 1600);
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(link).then(showCopied).catch(function () { fallbackCopy(link, showCopied); });
+  } else {
+    fallbackCopy(link, showCopied);
+  }
+}
+function fallbackCopy(value, callback) {
+  const field = document.createElement('textarea');
+  field.value = value;
+  field.setAttribute('readonly', '');
+  field.style.position = 'fixed';
+  field.style.opacity = '0';
+  document.body.appendChild(field);
+  field.select();
+  try { document.execCommand('copy'); callback(); } finally { document.body.removeChild(field); }
 }
 </script>
 {% endblock %}

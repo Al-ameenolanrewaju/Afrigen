@@ -946,6 +946,16 @@ def generate_image():
 
         db.session.commit()
 
+        if image:
+            try:
+                email_sent = _send_generation_ready_email(locked_user, generation, "image")
+                logger.info(
+                    "EMAIL generation_id=%s type=image_ready status=%s",
+                    generation.id, "sent" if email_sent else "failed_or_disabled",
+                )
+            except Exception:
+                logger.exception("Image generation completion email failed for generation_id=%s", generation.id)
+
         # Keep the result URL short. Prompts and share metadata are read from
         # the owned Generation row by /result/image; putting them in the query
         # string can exceed the web server's request-line limit for long prompts.
@@ -1082,6 +1092,15 @@ def generate_image_from_retry(generation):
             from services.generation_notifications import notify_generation_ready
             notify_generation_ready(generation)
         db.session.commit()
+        if image_url:
+            try:
+                email_sent = _send_generation_ready_email(current_user, generation, "image")
+                logger.info(
+                    "EMAIL generation_id=%s type=image_retry_ready status=%s",
+                    generation.id, "sent" if email_sent else "failed_or_disabled",
+                )
+            except Exception:
+                logger.exception("Retried image completion email failed for generation_id=%s", generation.id)
     except Exception as exc:
         db.session.rollback()
         print('IMAGE RETRY ERROR:', str(exc))
@@ -1155,6 +1174,50 @@ def generation_media_url(gen_id, media_type):
         'main.generation_media',
         generation_id=gen_id,
         media_type=media_type,
+    )
+
+
+def _send_generation_ready_email(user, generation, media_type):
+    """Send one completion email using the existing signed public share page."""
+    if not user or not getattr(user, "email_notifications", True):
+        return False
+
+    from services.share import make_share_token
+    from services.email import send_generation_ready_email, send_video_ready_email
+
+    token = make_share_token(generation.id)
+    result_url = url_for("main.public_share", token=token, _external=True)
+    preview_url = None
+    if generation.image_url:
+        preview_url = url_for(
+            "main.public_share_media",
+            token=token,
+            media_type="image",
+            _external=True,
+        )
+
+    if media_type == "video":
+        return send_video_ready_email(
+            user.email,
+            user.username,
+            generation.original_prompt,
+            result_url,
+            preview_url=preview_url,
+            generation_id=generation.id,
+            created_at=generation.created_at,
+            plan=user.plan,
+        )
+
+    return send_generation_ready_email(
+        user_email=user.email,
+        username=user.username,
+        original_prompt=generation.original_prompt,
+        result_url=result_url,
+        media_type="image",
+        preview_url=preview_url,
+        generation_id=generation.id,
+        created_at=generation.created_at,
+        plan=user.plan,
     )
 
 
@@ -3075,11 +3138,7 @@ def fal_webhook():
         # without voiceover skip the block above, so their email still goes
         # out promptly.
         try:
-            from services.email import send_video_ready_email
-            email_sent = send_video_ready_email(
-                user.email, user.username,
-                generation.original_prompt, share_url_for(generation.id)
-            )
+            email_sent = _send_generation_ready_email(user, generation, "video")
             print(f"EMAIL webhook_request_id={request_id} type=video_ready status={'sent' if email_sent else 'failed'}")
         except Exception as e:
             print(f"EMAIL webhook_request_id={request_id} type=video_ready status=error error={e}")
