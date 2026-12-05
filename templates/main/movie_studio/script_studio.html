@@ -14,6 +14,9 @@
 .edu-prompt::placeholder{color:#94a3b8}
 .edu-generate{background:linear-gradient(100deg,#f4c45b,#d99a2c);border:0;color:#171717;border-radius:11px;font-weight:850;padding:14px 20px}
 .edu-job{background:#0d1422;border:1px solid #263449;border-radius:13px;padding:16px;margin-top:12px}
+.edu-video-preview{width:100%;margin-top:14px;border:1px solid #263449;border-radius:12px;overflow:hidden;background:#050912;aspect-ratio:16/9}
+.edu-video-preview video{display:block;width:100%;height:100%;object-fit:contain;background:#050912}
+.edu-output-label{display:inline-flex;align-items:center;gap:6px;color:#cbd5e1;font-size:.78rem;font-weight:700;letter-spacing:.03em;margin-top:12px}
 .edu-muted{color:#9aa9bd}
 @media(max-width:767px){.edu-shell{padding:0 10px 30px}.edu-hero{padding:21px 17px}.edu-card{padding:15px}.edu-prompt{min-height:150px;font-size:15px!important}}
 </style>
@@ -97,13 +100,22 @@
             <div class="small text-info mt-2 edu-job-stage">{{ meta.stage or 'Preparing your lesson...' }}</div>
             <div class="progress mt-2" style="height:8px;background:#080e18"><div class="progress-bar bg-warning edu-job-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ meta.progress|default(0,true) }}" style="width:{{ meta.progress|default(0,true) }}%"></div></div><div class="small edu-muted mt-1 edu-job-percent">{{ meta.progress|default(0,true) }}%
           {% elif row.status == 'ready' %}
-            <div class="d-flex flex-wrap gap-2 mt-3">
-              {% for lang_code, media_url in (meta.outputs or {}).items() %}
-                {% if media_url %}
-                  <a class="btn btn-sm btn-outline-warning" href="{{ media_url }}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-play me-1"></i>Watch video</a>
+            {% for lang_code, media_url in (meta.outputs or {}).items() %}
+              {% if media_url %}
+                <div class="edu-output-label"><i class="fa-solid fa-film"></i>{{ lang_code|upper }} · FINAL</div>
+                <div class="edu-video-preview">
+                  <video controls playsinline preload="metadata" aria-label="{{ row.title }} — {{ lang_code|upper }}">
+                    <source src="{{ media_url }}" type="video/mp4">
+                    Your browser does not support video playback.
+                  </video>
+                </div>
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                  <a class="btn btn-sm btn-outline-warning" href="{{ media_url }}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-play me-1"></i>Open video</a>
                   <a class="btn btn-sm btn-outline-light" href="{{ media_url }}" download><i class="fa-solid fa-download me-1"></i>Download</a>
-                {% endif %}
-              {% endfor %}
+                </div>
+              {% endif %}
+            {% endfor %}
+            <div class="mt-3">
               <button type="button" class="btn btn-sm btn-outline-danger edu-delete-job" data-delete-url="{{ url_for('movie_studio.script_studio_delete_job', job_id=row.id) }}"><i class="fa-solid fa-trash-can me-1"></i>Delete</button>
             </div>
           {% elif row.status == 'failed' %}
