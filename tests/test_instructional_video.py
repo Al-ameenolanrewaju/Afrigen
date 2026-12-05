@@ -392,3 +392,15 @@ def test_research_free_scene_video_downloads_and_normalizes_clip(monkeypatch, tm
     assert attribution["license"] == "CC BY 4.0"
     assert attribution["clip_duration_seconds"] == 8.0
     assert os.path.exists(destination)
+
+
+def test_scene_video_search_query_is_compact_and_scene_specific():
+    from services.instructional_video import _compact_scene_video_query
+
+    query = _compact_scene_video_query({
+        "title": "The Ingredients",
+        "visual_direction": "Close-up footage of a bright green leaf under sunlight, with water droplets on the surface",
+    }, fallback="Biology Basics How Plants Make Food Photosynthesis and the full lesson description")
+    assert query == "green leaf sunlight water droplets surface"
+    assert "biology" not in query
+    assert len(query.split()) <= 6
