@@ -708,6 +708,32 @@ def _media_attribution(item: Dict, downloaded: Dict) -> Dict:
     }
 
 
+def _compact_scene_video_query(scene: Dict, fallback: str = "") -> str:
+    """Build a short, searchable footage query from the scene rather than the whole lesson."""
+    source = str(scene.get("visual_direction") or scene.get("title") or fallback or "")
+    stop_words = {
+        "a", "an", "and", "are", "at", "by", "close", "closeup", "close-up",
+        "for", "from", "in", "into", "is", "it", "of", "on", "or", "show",
+        "showing", "the", "to", "using", "with", "video", "footage", "shot",
+        "camera", "scene", "visual", "direction", "demonstration", "demonstrates",
+    }
+    words = re.findall(r"[A-Za-z0-9][A-Za-z0-9'-]*", source.lower())
+    keywords = []
+    for word in words:
+        if len(word) < 3 or word in stop_words or word in keywords:
+            continue
+        keywords.append(word)
+        if len(keywords) == 6:
+            break
+    if len(keywords) < 3 and scene.get("title"):
+        for word in re.findall(r"[A-Za-z0-9][A-Za-z0-9'-]*", str(scene["title"]).lower()):
+            if len(word) >= 3 and word not in stop_words and word not in keywords:
+                keywords.append(word)
+            if len(keywords) == 6:
+                break
+    return " ".join(keywords) or " ".join(str(fallback or "nature science").split()[:4]) 
+
+
 def _research_free_scene_video(query: str, destination: str, ffmpeg_exe: str) -> Optional[Dict]:
     """Find openly licensed moving footage and normalize it to a compact MP4 clip."""
     try:
@@ -889,7 +915,7 @@ def produce_instructional_videos(
                 asset_path = _generate_16_9_scene_video(vis_prompt, master_prompt, duration="10")
                 is_video = True
             else:
-                query = " ".join(part for part in (course, lesson, sc.get("title") or "", vis_prompt) if part).strip()[:240]
+                query = _compact_scene_video_query(sc, fallback=vis_prompt)
                 researched_video_path = os.path.join(temp_dir, f"researched_scene_{s_num}.mp4")
                 attribution = _research_free_scene_video(query, researched_video_path, ffmpeg_exe)
                 if attribution:
