@@ -742,3 +742,52 @@ def recover_script_studio_71():
             "message": "Recovery stopped safely. No new video generation was submitted. Check server logs for the retrieval or storage error.",
             "recovered_scenes": recovered,
         }), 500
+
+
+@movie_studio_bp.route('/script-studio/media-search', methods=['GET'])
+@login_required
+def script_studio_media_search():
+    """Find openly licensed reference media for a single instructional scene."""
+    if not can_access_movie_studio(current_user):
+        return jsonify({"ok": False, "error": "Director tier required."}), 403
+
+    from services.educational_media_research import (
+        MediaResearchError, search_educational_media,
+    )
+    ok_query, query = validate_clean_text(
+        request.args.get("q", ""), field_name="Search phrase",
+        required=True, max_length=240,
+    )
+    if not ok_query:
+        return jsonify({"ok": False, "error": query}), 400
+    media_type = request.args.get("type", "all")
+    if media_type not in {"all", "image", "video"}:
+        media_type = "all"
+    try:
+        results = search_educational_media(query, media_type=media_type, limit=6)
+        # Return only fields needed by the scene inspector. No remote asset is
+        # downloaded or trusted until the user explicitly chooses it.
+        return jsonify({
+            "ok": True,
+            "query": query,
+            "results": [{
+                "source": item["source"],
+                "title": item["title"],
+                "media_type": item["media_type"],
+                "preview_url": item.get("preview_url"),
+                "download_url": item["download_url"],
+                "creator": item.get("creator", ""),
+                "license": item.get("license", ""),
+                "license_url": item.get("license_url", ""),
+                "source_page": item.get("source_page", ""),
+                "relevance": item.get("relevance", 0),
+            } for item in results],
+        })
+    except MediaResearchError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    except Exception:
+        logger.exception("Educational media search failed")
+        return jsonify({
+            "ok": False,
+            "error": "Media search is temporarily unavailable. Please try again.",
+        }), 502
