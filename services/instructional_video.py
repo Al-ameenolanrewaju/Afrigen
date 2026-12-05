@@ -846,16 +846,23 @@ def produce_instructional_videos(
             s_num = int(sc.get("scene_number") or idx)
             if s_num in overrides:
                 visual_assets[s_num] = overrides[s_num]
+                if overrides[s_num][1]:
+                    researched_video_count += 1
                 continue
 
             saved = saved_assets.get(str(s_num)) or {}
             force_regenerate = bool(_read_job_meta().get("force_regenerate_scene_assets"))
-            if not force_regenerate and saved.get("url") and saved.get("kind") in ("video", "image"):
+            reusable_saved_asset = saved.get("kind") == "video" or (
+                visual_mode == "ai_video" and saved.get("kind") == "image"
+            )
+            if not force_regenerate and reusable_saved_asset and saved.get("url"):
                 suffix = ".mp4" if saved["kind"] == "video" else ".jpg"
                 restored_path = os.path.join(temp_dir, f"restored_scene_{s_num}{suffix}")
                 try:
                     _download_scene_asset(saved["url"], restored_path)
                     visual_assets[s_num] = (restored_path, saved["kind"] == "video")
+                    if saved["kind"] == "video":
+                        researched_video_count += 1
                     continue
                 except Exception as restore_err:
                     # This zero-generation recovery path must never silently
