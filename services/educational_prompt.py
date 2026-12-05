@@ -92,11 +92,31 @@ def generate_educational_script(prompt: str, adapter=None, language_mode: str = 
                         complete = False
                         break
             if complete:
-                lesson = candidate
-                break
-            last_error = "incomplete scene fields"
+                def spoken_word_count(value):
+                    return len(re.findall(r"\b[\w’'-]+\b", str(value or "")))
+
+                english_parts = [candidate.get("opening_vo", ""), *[scene.get("vo_en", "") for scene in scenes_candidate], candidate.get("conclusion_vo", "")]
+                english_words = sum(spoken_word_count(part) for part in english_parts)
+                pidgin_parts = [candidate.get("opening_pcm", ""), *[scene.get("vo_pcm", "") for scene in scenes_candidate], candidate.get("conclusion_pcm", "")]
+                pidgin_words = sum(spoken_word_count(part) for part in pidgin_parts)
+                minimum_words = target_words
+                too_short = english_words < minimum_words or (
+                    language_mode in {"both", "pcm"} and pidgin_words < minimum_words
+                )
+                if not too_short:
+                    lesson = candidate
+                    break
+                last_error = f"narration too short (EN {english_words}/{minimum_words} words; PCM {pidgin_words}/{minimum_words} words)"
+                length_instruction = (
+                    f" The previous draft was too short. Expand the spoken narration to at least {minimum_words} words "
+                    "in EACH requested language across opening, scenes and conclusion. Preserve lesson facts, "
+                    "do not repeat sentences, and keep scene visual directions concise."
+                )
+            else:
+                last_error = "incomplete scene fields"
+                length_instruction = ""
             messages = [
-                {"role": "system", "content": system_prompt + " IMPORTANT: Every scene MUST contain non-empty visual_direction and vo_en. When the requested output includes Nigerian Pidgin, every scene MUST also contain non-empty vo_pcm. Do not omit any required field. Return only complete JSON."},
+                {"role": "system", "content": system_prompt + " IMPORTANT: Every scene MUST contain non-empty visual_direction and vo_en. When the requested output includes Nigerian Pidgin, every scene MUST also contain non-empty vo_pcm. Do not omit any required field. Return only complete JSON." + length_instruction},
                 {"role": "user", "content": prompt},
                 {"role": "assistant", "content": raw if isinstance(raw, str) else json.dumps(candidate)},
                 {"role": "user", "content": "Repair the JSON. Keep all useful content, fill every missing required field, and return the complete JSON object only."},
@@ -110,6 +130,11 @@ def generate_educational_script(prompt: str, adapter=None, language_mode: str = 
         except Exception as exc:
             raise EducationalPromptError("The lesson planner is temporarily unavailable. Please try again.") from exc
     if lesson is None:
+        if last_error and str(last_error).startswith("narration too short"):
+            raise EducationalPromptError(
+                "The lesson planner could not produce enough narration for the selected duration. "
+                "Please try again; no credits have been charged."
+            )
         raise EducationalPromptError("We couldn't complete the lesson plan this time. Please try Generate again; your prompt and settings are still saved.")
 
     scenes = lesson.get("scenes")
