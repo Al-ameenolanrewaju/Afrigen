@@ -434,6 +434,12 @@ def script_studio_generate():
     language_mode = payload.get("language_mode", "both")
     visual_mode = payload.get("visual_mode", "storyboard")
     voice_id = payload.get("voice_id", "en-NG-AbeoNeural")
+    try:
+        target_duration_minutes = int(payload.get("target_duration_minutes", 3))
+    except (TypeError, ValueError):
+        target_duration_minutes = 3
+    if target_duration_minutes not in {1, 2, 3, 5, 10}:
+        return jsonify({"ok": False, "error": "Choose a video duration of 1, 2, 3, 5 or 10 minutes."}), 400
     if language_mode not in {"both", "en", "pcm"}:
         language_mode = "both"
     if visual_mode not in {"storyboard", "ai_video"}:
@@ -445,7 +451,10 @@ def script_studio_generate():
         from services.educational_prompt import generate_educational_script, EducationalPromptError
         from services.instructional_video import start_instructional_production_job
 
-        lesson = generate_educational_script(prompt, language_mode=language_mode)
+        lesson = generate_educational_script(
+            prompt, language_mode=language_mode,
+            target_duration_minutes=target_duration_minutes,
+        )
         ok, info = start_instructional_production_job(
             app_obj=current_app._get_current_object(),
             user_id=current_user.id,
@@ -453,6 +462,7 @@ def script_studio_generate():
             language_mode=language_mode,
             visual_mode=visual_mode,
             voice_id=voice_id,
+            target_duration_minutes=target_duration_minutes,
             sync=False,
         )
         if not ok:
