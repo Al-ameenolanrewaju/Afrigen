@@ -31,6 +31,31 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label for="educationalPrompt" class="form-label text-white fw-semibold mb-2">What should the video teach?</label>
       <textarea id="educationalPrompt" name="prompt" class="form-control edu-prompt" maxlength="4000" required placeholder="Paste your prompt here..."></textarea>
+
+      <div class="row g-3 mt-1">
+        <div class="col-md-4">
+          <label for="educationalLanguageMode" class="form-label text-white fw-semibold">Language output</label>
+          <select id="educationalLanguageMode" name="language_mode" class="form-select">
+            <option value="both" selected>Both (English + Nigerian Pidgin)</option>
+            <option value="en">English only</option>
+            <option value="pcm">Nigerian Pidgin only</option>
+          </select>
+        </div>
+        <div class="col-md-4">
+          <label for="educationalVisualMode" class="form-label text-white fw-semibold">Visual engine</label>
+          <select id="educationalVisualMode" name="visual_mode" class="form-select">
+            <option value="storyboard" selected>16:9 Macro Stills + Motion (Fast)</option>
+            <option value="ai_video">16:9 AI Video Clips (Cinema)</option>
+          </select>
+        </div>
+        <div class="col-md-4">
+          <label for="educationalVoiceId" class="form-label text-white fw-semibold">Neural voice</label>
+          <select id="educationalVoiceId" name="voice_id" class="form-select">
+            <option value="en-NG-AbeoNeural" selected>Abeo (Nigerian Male)</option>
+            <option value="en-NG-EzinneNeural">Ezinne (Nigerian Female)</option>
+          </select>
+        </div>
+      </div>
       <div class="d-flex justify-content-end mt-3">
         <button id="educationalGenerateButton" type="submit" class="btn edu-generate w-100">
           <i class="fa-solid fa-wand-magic-sparkles me-2"></i>Generate educational video
@@ -105,7 +130,12 @@
       const response = await fetch('{{ url_for("movie_studio.script_studio_generate") }}', {
         method: 'POST',
         headers: {'Content-Type':'application/json','Accept':'application/json','X-CSRFToken':csrf},
-        body: JSON.stringify({prompt:value})
+        body: JSON.stringify({
+          prompt:value,
+          language_mode:document.getElementById('educationalLanguageMode').value,
+          visual_mode:document.getElementById('educationalVisualMode').value,
+          voice_id:document.getElementById('educationalVoiceId').value
+        })
       });
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || 'We could not start your video.');
