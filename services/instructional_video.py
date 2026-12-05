@@ -716,6 +716,8 @@ def _compact_scene_video_query(scene: Dict, fallback: str = "") -> str:
         "for", "from", "in", "into", "is", "it", "of", "on", "or", "show",
         "showing", "the", "to", "using", "with", "video", "footage", "shot",
         "camera", "scene", "visual", "direction", "demonstration", "demonstrates",
+        "open", "chassis", "comparison", "macro", "side", "teardown", "shot",
+        "technician", "mat", "housing", "extreme", "closeup", "lens", "show",
     }
     words = re.findall(r"[A-Za-z0-9][A-Za-z0-9'-]*", source.lower())
     keywords = []
@@ -737,12 +739,18 @@ def _compact_scene_video_query(scene: Dict, fallback: str = "") -> str:
 def _research_free_scene_video(query: str, destination: str, ffmpeg_exe: str) -> Optional[Dict]:
     """Find openly licensed moving footage and normalize it to a compact MP4 clip."""
     try:
-        from services.educational_media_research import search_educational_media, download_educational_asset
+        from services.educational_media_research import (
+            search_educational_media, download_educational_asset, is_relevant_media_result,
+        )
         results = search_educational_media(query, media_type="video", limit=12)
         for item in results:
             if item.get("media_type") != "video" or not item.get("license") or not item.get("source_page"):
                 continue
-            if float(item.get("relevance") or 0) < 0.15:
+            if not is_relevant_media_result(query, item):
+                logger.info(
+                    "Skipping unrelated educational footage: query=%r title=%r matches=%s/%s",
+                    query, item.get("title"), item.get("relevance_matches"), item.get("relevance_terms"),
+                )
                 continue
             source_path = destination + ".source"
             try:
