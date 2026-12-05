@@ -445,7 +445,7 @@ def script_studio_generate():
         from services.educational_prompt import generate_educational_script, EducationalPromptError
         from services.instructional_video import start_instructional_production_job
 
-        lesson = generate_educational_script(prompt)
+        lesson = generate_educational_script(prompt, language_mode=language_mode)
         ok, info = start_instructional_production_job(
             app_obj=current_app._get_current_object(),
             user_id=current_user.id,
