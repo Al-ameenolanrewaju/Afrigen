@@ -431,6 +431,16 @@ def script_studio_generate():
     if not ok_prompt:
         return jsonify({"ok": False, "error": prompt}), 400
 
+    language_mode = payload.get("language_mode", "both")
+    visual_mode = payload.get("visual_mode", "storyboard")
+    voice_id = payload.get("voice_id", "en-NG-AbeoNeural")
+    if language_mode not in {"both", "en", "pcm"}:
+        language_mode = "both"
+    if visual_mode not in {"storyboard", "ai_video"}:
+        visual_mode = "storyboard"
+    if voice_id not in {"en-NG-AbeoNeural", "en-NG-EzinneNeural"}:
+        voice_id = "en-NG-AbeoNeural"
+
     try:
         from services.educational_prompt import generate_educational_script, EducationalPromptError
         from services.instructional_video import start_instructional_production_job
@@ -440,9 +450,9 @@ def script_studio_generate():
             app_obj=current_app._get_current_object(),
             user_id=current_user.id,
             raw_script=lesson["script"],
-            language_mode="en",
-            visual_mode="storyboard",
-            voice_id="en-NG-AbeoNeural",
+            language_mode=language_mode,
+            visual_mode=visual_mode,
+            voice_id=voice_id,
             sync=False,
         )
         if not ok:
