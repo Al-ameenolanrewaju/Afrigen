@@ -568,6 +568,7 @@ def script_studio_render():
 
 @movie_studio_bp.route('/script-studio/jobs/<int:job_id>', methods=['GET'])
 @login_required
+@limiter.exempt
 def script_studio_job_status(job_id):
     row = db.session.get(UserContent, job_id)
     if not row or row.user_id != current_user.id or row.source != "script_studio":
