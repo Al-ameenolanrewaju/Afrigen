@@ -66,12 +66,19 @@ def _normalise_result(item: dict[str, Any], source: str) -> dict[str, Any] | Non
     }
 
 
-def search_wikimedia(query: str, limit: int = 8, session=requests) -> list[dict[str, Any]]:
-    """Search Commons files and return direct URLs with licence metadata."""
+def search_wikimedia(query: str, limit: int = 8, session=requests, media_type: str = "all") -> list[dict[str, Any]]:
+    """Search Commons files and return direct URLs with licence metadata.
+
+    Video searches use Commons' MIME filter so popular still images cannot crowd
+    moving footage out of the first page of results.
+    """
     query = _clean_query(query)
+    if media_type not in {"all", "image", "video"}:
+        raise MediaResearchError("Media type must be all, image or video.")
+    search_query = f"{query} filemime:video" if media_type == "video" else query
     params = {
         "action": "query", "format": "json", "generator": "search",
-        "gsrsearch": query, "gsrnamespace": 6, "gsrlimit": max(1, min(int(limit), 20)),
+        "gsrsearch": search_query, "gsrnamespace": 6, "gsrlimit": max(1, min(int(limit), 20)),
         "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": 640,
     }
     response = session.get(
@@ -98,7 +105,7 @@ def search_wikimedia(query: str, limit: int = 8, session=requests) -> list[dict[
             "license_url": field("LicenseUrl"),
             "attribution": field("Attribution"),
             "source_page": "https://commons.wikimedia.org/wiki/" + str(page.get("title", "")).replace(" ", "_"),
-            "media_type": "video" if os.path.splitext(urlparse(info.get("url") or "").path)[1].lower() in VIDEO_EXTENSIONS else "image",
+            "media_type": "video" if (os.path.splitext(urlparse(info.get("url") or "").path)[1].lower() in VIDEO_EXTENSIONS or str(info.get("mime") or "").lower().startswith("video/")) else "image",
         }
         normalised = _normalise_result(item, "wikimedia_commons")
         if normalised:
@@ -176,7 +183,7 @@ def search_educational_media(query: str, media_type: str = "all", limit: int = 8
         raise MediaResearchError("Media type must be all, image or video.")
     results: list[dict[str, Any]] = []
     # Commons is the primary source for diagrams and technical reference images.
-    results.extend(search_wikimedia(query, limit=limit))
+    results.extend(search_wikimedia(query, limit=limit, media_type=media_type))
     if media_type != "video":
         results.extend(search_openverse(query, media_type="images", limit=limit))
     results.extend(search_pixabay(query, media_type=media_type, limit=limit))

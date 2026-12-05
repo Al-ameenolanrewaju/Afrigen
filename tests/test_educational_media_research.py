@@ -145,6 +145,27 @@ def test_normalise_strips_html_from_creator_and_title():
 
 
 
+def test_wikimedia_video_search_uses_mime_filter_and_detects_mime_type():
+    session = Mock()
+    session.get.return_value.json.return_value = {
+        "query": {"pages": {"3": {
+            "title": "File:Plant growth",
+            "imageinfo": [{
+                "url": "https://upload.wikimedia.org/wikipedia/commons/a/a1/plant_growth.bin",
+                "mime": "video/webm",
+                "extmetadata": {
+                    "LicenseShortName": {"value": "CC BY 4.0"},
+                    "LicenseUrl": {"value": "https://creativecommons.org/licenses/by/4.0/"},
+                },
+            }],
+        }}}
+    }
+    results = search_wikimedia("plant growth", session=session, media_type="video")
+    assert "plant growth filemime:video" in session.get.call_args.kwargs["params"]["gsrsearch"]
+    assert len(results) == 1
+    assert results[0]["media_type"] == "video"
+
+
 def test_wikimedia_ogv_is_classified_as_video():
     session = Mock()
     session.get.return_value.json.return_value = {
