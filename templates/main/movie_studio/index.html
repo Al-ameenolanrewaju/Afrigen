@@ -71,6 +71,7 @@
     </div>
   </div>
 
+  {% if is_admin %}<div class="d-flex justify-content-end mb-3"><a href="{{ url_for('movie_studio.generation_monitor') }}" class="btn btn-sm btn-outline-warning"><i class="fa-solid fa-chart-line me-1"></i> Studio generation monitor</a></div>{% endif %}
   <div class="af-section-head"><h2>Active Movie Projects</h2><button class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#newProjectModal"><i class="fa-solid fa-plus me-1"></i> New project</button></div>
   {% if projects %}
   <div class="row g-3">
