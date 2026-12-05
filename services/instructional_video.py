@@ -485,7 +485,7 @@ def render_broadcast_scene_segment(
         "-profile:v", "high",
         "-level:v", "4.1",
         "-preset", "ultrafast",
-        "-tune", "stillimage",
+        *(["-tune", "stillimage"] if not is_video_visual else []),
         "-crf", "26",
         "-r", "30",
         "-threads", "1",
