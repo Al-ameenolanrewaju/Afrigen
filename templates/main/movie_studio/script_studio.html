@@ -81,8 +81,8 @@
             <span class="badge {% if row.status == 'ready' %}bg-success{% elif row.status == 'failed' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ row.status|upper }}</span>
           </div>
           {% if row.status in ['queued', 'processing'] %}
-            <div class="small text-info mt-2">{{ meta.stage or 'Preparing your lesson...' }}</div>
-            <div class="progress mt-2" style="height:8px;background:#080e18"><div class="progress-bar bg-warning" style="width:{{ meta.progress|default(0,true) }}%"></div></div>
+            <div class="small text-info mt-2 edu-job-stage">{{ meta.stage or 'Preparing your lesson...' }}</div>
+            <div class="progress mt-2" style="height:8px;background:#080e18"><div class="progress-bar bg-warning edu-job-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ meta.progress|default(0,true) }}" style="width:{{ meta.progress|default(0,true) }}%"></div></div><div class="small edu-muted mt-1 edu-job-percent">{{ meta.progress|default(0,true) }}%
           {% elif row.status == 'ready' %}
             <div class="d-flex flex-wrap gap-2 mt-3">
               {% for lang_code, media_url in (meta.outputs or {}).items() %}
@@ -111,6 +111,29 @@
   const status = document.getElementById('educationalPromptStatus');
   if (!form || !prompt || !button || !status) return;
 
+  document.querySelectorAll('.edu-job[data-job-id]').forEach(card => {
+    const id = card.dataset.jobId;
+    const poll = async () => {
+      try {
+        const response = await fetch('/script-studio/jobs/' + id, {headers:{'Accept':'application/json'}});
+        if (!response.ok) return;
+        const job = await response.json();
+        const bar = card.querySelector('.edu-job-progress');
+        const percent = card.querySelector('.edu-job-percent');
+        const stage = card.querySelector('.edu-job-stage');
+        if (bar) {
+          const value = Math.max(0, Math.min(100, Number(job.progress) || 0));
+          bar.style.width = value + '%';
+          bar.setAttribute('aria-valuenow', String(value));
+          if (percent) percent.textContent = value + '%';
+        }
+        if (stage && job.stage) stage.textContent = job.stage;
+        if (job.status === 'ready' || job.status === 'failed') window.location.reload();
+      } catch (_) {}
+    };
+    poll();
+    window.setInterval(poll, 4000);
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const value = prompt.value.trim();
