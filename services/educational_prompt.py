@@ -135,6 +135,8 @@ def generate_educational_script(prompt: str, adapter=None, language_mode: str = 
                 "The lesson planner could not produce enough narration for the selected duration. "
                 "Please try again; no credits have been charged."
             )
+        if last_error == "incomplete scene fields":
+            raise EducationalPromptError("The lesson planner returned an incomplete scene plan. Please try again.")
         raise EducationalPromptError("We couldn't complete the lesson plan this time. Please try Generate again; your prompt and settings are still saved.")
 
     scenes = lesson.get("scenes")
