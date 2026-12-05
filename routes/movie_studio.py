@@ -17,6 +17,7 @@ from models import (
     StoryboardFrame, MovieAudioTrack, MovieTimeline, MovieRenderJob, UserContent
 )
 from services.entitlements import can_access_movie_studio, get_user_entitlements
+from services.credits import deduct_credits_atomic
 from routes.main import admin_required
 from utils.validation import validate_clean_text
 from services.movie_studio import (
@@ -455,6 +456,21 @@ def script_studio_generate():
             prompt, language_mode=language_mode,
             target_duration_minutes=target_duration_minutes,
         )
+        # Educational Studio pricing: 10 credits for minute one, then 5 per
+        # additional selected minute. Charge once when the job is accepted.
+        credit_cost = 10 + ((target_duration_minutes - 1) * 5)
+        charged, charge_error = deduct_credits_atomic(
+            current_user.id, credit_cost,
+            reason=f"Educational Studio video ({target_duration_minutes} min)",
+        )
+        if not charged:
+            db.session.rollback()
+            return jsonify({
+                "ok": False,
+                "error": f"This video needs {credit_cost} credits. Please top up your balance and try again.",
+                "credit_cost": credit_cost,
+            }), 402
+        db.session.commit()
         ok, info = start_instructional_production_job(
             app_obj=current_app._get_current_object(),
             user_id=current_user.id,
@@ -466,10 +482,27 @@ def script_studio_generate():
             sync=False,
         )
         if not ok:
-            return jsonify({"ok": False, "error": info.get("error", "Could not queue this lesson.")}), 400
+            from models import User, CreditLedger
+            payer = db.session.get(User, current_user.id)
+            if payer:
+                payer.credits = (payer.credits or 0) + credit_cost
+                db.session.add(CreditLedger(user_id=payer.id, delta=credit_cost, reason="Educational Studio queue-start refund"))
+                db.session.commit()
+            return jsonify({"ok": False, "error": info.get("error", "Could not queue this lesson. Your credits were refunded.")}), 400
+        # Store an idempotency marker with the job so a worker retry never charges again.
+        job_row = db.session.get(UserContent, info.get("job_id"))
+        if job_row:
+            try:
+                job_meta = json.loads(job_row.content_metadata or "{}")
+            except (TypeError, ValueError):
+                job_meta = {}
+            job_meta.update({"credit_cost": credit_cost, "credit_charged": True, "credit_refunded": False})
+            job_row.content_metadata = json.dumps(job_meta)
+            db.session.commit()
         return jsonify({
             "ok": True,
             "job_id": info.get("job_id"),
+            "credit_cost": credit_cost,
             "status": "queued",
             "message": "Your lesson is being prepared and rendered.",
         }), 202
