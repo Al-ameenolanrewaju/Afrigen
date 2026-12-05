@@ -40,13 +40,14 @@ def generate_educational_script(prompt: str, adapter=None) -> dict:
         "topic into a factual, engaging, self-contained lesson video script. "
         "Return ONLY valid JSON with keys course, lesson, opening_vo, scenes, "
         "conclusion_vo. scenes must be an array of 4 to 7 objects, each with "
-        "title, visual_direction, callout, vo_en. Narration must be clear, accurate, "
+        "title, visual_direction, callout, vo_en, and vo_pcm. Provide accurate, "
+        "natural Nigerian Pidgin narration in vo_pcm that faithfully conveys the "
+        "English meaning without adding facts. Narration must be clear, accurate, "
         "age-appropriate, and explain concepts rather than merely list them. "
         "Visual directions must describe specific, relevant educational imagery, "
         "diagrams, demonstrations or real-world footage. Do not request text inside "
         "generated images. Do not invent statistics, citations, quotations or facts. "
-        "If the topic is ambiguous, make a reasonable introductory lesson. "
-        "Do not produce Nigerian Pidgin; English narration only."
+        "If the topic is ambiguous, make a reasonable introductory lesson."
     )
     messages = [
         {"role": "system", "content": system_prompt},
@@ -86,13 +87,15 @@ def generate_educational_script(prompt: str, adapter=None) -> dict:
         visual = str(scene.get("visual_direction") or "")[:900]
         callout = str(scene.get("callout") or "")[:260]
         narration = str(scene.get("vo_en") or "")[:2600]
-        if not visual.strip() or not narration.strip():
+        pidgin_narration = str(scene.get("vo_pcm") or "")[:2600]
+        if not visual.strip() or not narration.strip() or not pidgin_narration.strip():
             raise EducationalPromptError("The lesson planner returned a scene without visuals or narration.")
         lines.extend([
             f"SCENE {index} — {title}",
             f"Visual Direction: {visual}",
             f"On-Screen Callout: {callout}",
             f"[Voiceover - English (EN)]: {narration}",
+            f"[Voiceover - Nigerian Pidgin (PCM)]: {pidgin_narration}",
             "",
         ])
     lines.extend([
