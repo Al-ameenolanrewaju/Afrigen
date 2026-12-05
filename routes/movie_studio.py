@@ -880,7 +880,7 @@ def script_studio_footage_diagnostics():
         # Keep this diagnostic deliberately narrow: one provider, short network
         # deadlines and a small result set. The production aggregator is untouched.
         try:
-            results = search_wikimedia(query, limit=3, media_type="video", timeout=(3, 6))
+            results = search_wikimedia(query, limit=2, media_type="video", timeout=(2, 4))
         except Exception as exc:
             results = []
             report["checks"].append({
@@ -906,12 +906,12 @@ def script_studio_footage_diagnostics():
         downloaded_path = os.path.join(temp_dir, "sample_video")
         downloaded = None
         download_error = "No licensed video candidates were found."
-        for candidate in videos:
+        for candidate in videos[:1]:
             if not candidate.get("license") or not candidate.get("source_page"):
                 continue
             try:
                 downloaded = download_educational_asset(
-                    candidate, downloaded_path, timeout=(3, 8), max_bytes=10 * 1024 * 1024,
+                    candidate, downloaded_path, timeout=(2, 5), max_bytes=10 * 1024 * 1024,
                 )
                 if not str(downloaded.get("content_type") or "").startswith("video/"):
                     raise MediaResearchError("The downloaded sample was not a video.")
@@ -942,7 +942,7 @@ def script_studio_footage_diagnostics():
                 probe = subprocess.run(
                     [ffprobe, "-v", "error", "-show_entries", "format=duration,format_name",
                      "-of", "json", downloaded_path],
-                    capture_output=True, text=True, timeout=5, check=True,
+                    capture_output=True, text=True, timeout=3, check=True,
                 )
                 fmt = (json.loads(probe.stdout or "{}").get("format") or {})
                 duration = float(fmt.get("duration") or 0)
@@ -958,7 +958,7 @@ def script_studio_footage_diagnostics():
             "detail": (
                 f"Readable video; {report['ffprobe']['duration_seconds']} seconds."
                 if (report.get("ffprobe") or {}).get("ok")
-                else "FFprobe unavailable or the sample could not be inspected within 5 seconds."
+                else "FFprobe unavailable or the sample could not be inspected within 3 seconds."
             ),
         })
 
