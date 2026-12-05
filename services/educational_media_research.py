@@ -142,7 +142,7 @@ def search_openverse(query: str, media_type: str = "images", limit: int = 8, ses
     return results
 
 
-def search_pixabay(query: str, media_type: str = "all", limit: int = 8, session=requests) -> list[dict[str, Any]]:
+def search_pixabay(query: str, media_type: str = "all", limit: int = 8, session=requests, timeout=TIMEOUT) -> list[dict[str, Any]]:
     """Search Pixabay when the owner supplies a free API key."""
     api_key = (os.environ.get("PIXABAY_API_KEY") or "").strip()
     if not api_key:
