@@ -326,7 +326,7 @@ async function previewParsedScript() {
             <div class="small mb-1" style="color:#94A3B8;"><strong>English voiceover:</strong> ${s.vo_en ? esc(s.vo_en) : 'Not supplied'}</div>
             <div class="small" style="color:#94A3B8;"><strong>Pidgin voiceover:</strong> ${s.vo_pcm ? esc(s.vo_pcm) : 'Not supplied'}</div>
             <div class="mt-3">
-              <button type="button" class="btn btn-sm btn-outline-info" onclick="searchSceneMedia(this, ${esc(s.scene_number)}, ${JSON.stringify(s.visual_direction || s.title || '').replace(/</g, '\\u003c')})">
+              <button type="button" class="btn btn-sm btn-outline-info" data-scene-query="${esc(s.visual_direction || s.title || '')}" onclick="searchSceneMedia(this, this.dataset.sceneQuery)">
                 <i class="fa-solid fa-magnifying-glass me-1"></i> Find free reference media
               </button>
               <div class="scene-media-results mt-2" aria-live="polite"></div>
