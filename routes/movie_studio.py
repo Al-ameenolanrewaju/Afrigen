@@ -879,7 +879,7 @@ def script_studio_footage_diagnostics():
     temp_dir = tempfile.mkdtemp(prefix="afrigen-footage-diagnostic-")
     try:
         # Provider failures are isolated; one 429 must not stop other sources.
-        discovery = search_educational_videos(query, limit=4, timeout=(3, 6))
+        discovery = search_educational_videos(query, limit=4, timeout=(2, 4))
         videos = discovery['results']
         relevant_videos = [item for item in videos if is_relevant_media_result(query, item)]
         report['sources'] = discovery['sources']
@@ -951,7 +951,7 @@ def script_studio_footage_diagnostics():
             "detail": (
                 f"Readable video; {report['ffprobe']['duration_seconds']} seconds."
                 if (report.get("ffprobe") or {}).get("ok")
-                else "FFprobe unavailable or the sample could not be inspected within 3 seconds."
+                else ("Skipped: no relevant sample was downloaded." if not downloaded else "FFprobe unavailable or the sample could not be inspected within 3 seconds.")
             ),
         })
 
@@ -981,7 +981,7 @@ def script_studio_footage_diagnostics():
             "detail": (
                 f"3-second sample normalized ({report['ffmpeg']['output_bytes']} bytes)."
                 if (report.get("ffmpeg") or {}).get("ok")
-                else "FFmpeg unavailable or the short normalization test failed."
+                else ("Skipped: no valid sample was available." if not downloaded else "FFmpeg unavailable or the short normalization test failed.")
             ),
         })
         report["passed"] = bool(report["checks"]) and all(item["ok"] for item in report["checks"])
