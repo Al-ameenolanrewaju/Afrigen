@@ -38,6 +38,12 @@ class MediaResearchError(ValueError):
     """Raised when a media source or downloaded asset cannot be trusted."""
 
 
+def _is_allowed_media_host(host: str | None) -> bool:
+    if host in ALLOWED_HOSTS:
+        return True
+    return bool(host and re.fullmatch(r"ia\\d+\\.us\\.archive\\.org", host))
+
+
 def _clean_query(value: str) -> str:
     query = re.sub(r"\s+", " ", str(value or "")).strip()
     if not query or len(query) > 240:
@@ -50,7 +56,7 @@ def _normalise_result(item: dict[str, Any], source: str) -> dict[str, Any] | Non
     if not url or urlparse(url).scheme != "https":
         return None
     parsed = urlparse(url)
-    if parsed.hostname not in ALLOWED_HOSTS:
+    if not _is_allowed_media_host(parsed.hostname):
         return None
 
     license_name = item.get("license") or item.get("license_name") or ""
@@ -453,7 +459,7 @@ def download_educational_asset(asset: dict[str, Any], destination: str, session=
     """Download a selected search result with strict host, type and size checks."""
     url = str(asset.get("download_url") or "")
     parsed = urlparse(url)
-    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS:
+    if parsed.scheme != "https" or not _is_allowed_media_host(parsed.hostname):
         raise MediaResearchError("This download host is not approved.")
     if not asset.get("license") or not asset.get("source_page"):
         raise MediaResearchError("The asset is missing required licence or source information.")
@@ -464,7 +470,7 @@ def download_educational_asset(asset: dict[str, Any], destination: str, session=
     response = None
     for _ in range(4):
         parsed_current = urlparse(current_url)
-        if parsed_current.scheme != "https" or parsed_current.hostname not in ALLOWED_HOSTS:
+        if parsed_current.scheme != "https" or not _is_allowed_media_host(parsed_current.hostname):
             raise MediaResearchError("The download redirected to a host that is not approved.")
         response = session.get(
             current_url, headers={"User-Agent": USER_AGENT},
