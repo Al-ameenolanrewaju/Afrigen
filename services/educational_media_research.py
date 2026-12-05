@@ -235,7 +235,7 @@ def search_pexels_videos(query: str, limit: int = 8, session=requests, timeout=T
         if not files:
             continue
         normalised = _normalise_result({
-            "title": item.get("url") or item.get("id") or "Pexels video",
+            "title": re.sub(r"[-_]+", " ", urlparse(item.get("url") or "").path.strip("/").split("/")[-1]) or "Pexels video",
             "url": files[0].get("link"),
             "thumbnail": item.get("image"),
             "creator": (item.get("user") or {}).get("name"),
@@ -255,15 +255,15 @@ def _video_query_variants(query: str) -> list[str]:
     terms = [word for word in re.findall(r"[A-Za-z0-9]+", clean.lower())
              if len(word) > 2 and word not in _RELEVANCE_STOP_WORDS]
     variants = [clean]
-    if len(terms) >= 2:
-        variants.append(" ".join(terms[:4]))
     if len(terms) >= 3:
         variants.append(" ".join((terms[0], terms[-1])))
+    elif len(terms) >= 2:
+        variants.append(" ".join(terms[:2]))
     return list(dict.fromkeys(value for value in variants if value))[:2]
 
 
 def search_educational_videos(
-    query: str, limit: int = 8, timeout=(4, 8),
+    query: str, limit: int = 8, timeout=(2, 4),
 ) -> dict[str, Any]:
     """Search multiple video providers and focused query variants independently.
 
