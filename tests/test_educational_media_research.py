@@ -10,6 +10,7 @@ from services.educational_media_research import (
     _normalise_result,
     download_educational_asset,
     search_educational_media,
+    is_relevant_media_result,
     search_openverse,
     search_wikimedia,
 )
