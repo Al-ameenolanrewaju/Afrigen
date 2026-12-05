@@ -479,6 +479,7 @@ def script_studio_generate():
             visual_mode=visual_mode,
             voice_id=voice_id,
             target_duration_minutes=target_duration_minutes,
+            credit_cost=credit_cost,
             sync=False,
         )
         if not ok:
@@ -489,16 +490,6 @@ def script_studio_generate():
                 db.session.add(CreditLedger(user_id=payer.id, delta=credit_cost, reason="Educational Studio queue-start refund"))
                 db.session.commit()
             return jsonify({"ok": False, "error": info.get("error", "Could not queue this lesson. Your credits were refunded.")}), 400
-        # Store an idempotency marker with the job so a worker retry never charges again.
-        job_row = db.session.get(UserContent, info.get("job_id"))
-        if job_row:
-            try:
-                job_meta = json.loads(job_row.content_metadata or "{}")
-            except (TypeError, ValueError):
-                job_meta = {}
-            job_meta.update({"credit_cost": credit_cost, "credit_charged": True, "credit_refunded": False})
-            job_row.content_metadata = json.dumps(job_meta)
-            db.session.commit()
         return jsonify({
             "ok": True,
             "job_id": info.get("job_id"),
