@@ -44,6 +44,7 @@ def test_search_wikimedia_maps_licence_metadata():
     assert results[0]["license"] == "CC BY-SA 4.0"
     assert results[0]["creator"] == "Example Creator"
     assert results[0]["source"] == "wikimedia_commons"
+    assert results[0]["source_page"] == "https://commons.wikimedia.org/wiki/File:Clipper_diagram.jpg"
 
 
 def test_openverse_maps_result_and_rejects_unknown_host():
