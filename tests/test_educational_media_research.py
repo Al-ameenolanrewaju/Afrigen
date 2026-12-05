@@ -12,6 +12,7 @@ from services.educational_media_research import (
     search_educational_media,
     is_relevant_media_result,
     search_openverse,
+    search_pixabay,
     search_wikimedia,
 )
 
@@ -241,3 +242,12 @@ def test_relevance_filter_accepts_subject_matching_video_title():
 def test_relevance_filter_requires_two_matches_for_multiword_queries():
     item = {"title": "Electricity generation from spacecraft systems"}
     assert is_relevant_media_result("solar panels generating electricity", item) is False
+
+
+def test_pixabay_video_search_accepts_short_timeout(monkeypatch):
+    monkeypatch.setenv("PIXABAY_API_KEY", "test-key")
+    session = Mock()
+    session.get.return_value.json.return_value = {"hits": []}
+    search_pixabay("solar panels generating electricity", media_type="video",
+                   session=session, timeout=(2, 4))
+    assert session.get.call_args.kwargs["timeout"] == (2, 4)
