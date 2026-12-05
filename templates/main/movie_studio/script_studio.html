@@ -66,6 +66,10 @@
           </select>
         </div>
       </div>
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
+        <div class="small text-warning fw-semibold" id="educationalCreditCost" aria-live="polite">Video cost: 20 credits</div>
+        <div class="small edu-muted">10 credits for the first minute + 5 per extra minute</div>
+      </div>
       <div class="d-flex justify-content-end mt-3">
         <button id="educationalGenerateButton" type="submit" class="btn edu-generate w-100">
           <i class="fa-solid fa-wand-magic-sparkles me-2"></i>Generate educational video
@@ -119,7 +123,17 @@
   const prompt = document.getElementById('educationalPrompt');
   const button = document.getElementById('educationalGenerateButton');
   const status = document.getElementById('educationalPromptStatus');
+  const duration = document.getElementById('educationalDuration');
+  const costPreview = document.getElementById('educationalCreditCost');
   if (!form || !prompt || !button || !status) return;
+
+  const updateCreditCost = () => {
+    const minutes = Number(duration?.value || 3);
+    const credits = 10 + ((minutes - 1) * 5);
+    if (costPreview) costPreview.textContent = 'Video cost: ' + credits + ' credits';
+  };
+  duration?.addEventListener('change', updateCreditCost);
+  updateCreditCost();
 
   document.querySelectorAll('.edu-job[data-job-id]').forEach(card => {
     const id = card.dataset.jobId;
