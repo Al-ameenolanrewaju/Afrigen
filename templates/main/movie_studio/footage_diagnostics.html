@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Footage Diagnostics — Afrigen Educational Studio{% endblock %}
+{% block content %}
+<style>
+.fd-wrap{max-width:900px;margin:0 auto;padding:24px 12px 48px}
+.fd-panel{background:#111b2a;border:1px solid #2b3b52;border-radius:16px;padding:22px;margin-bottom:16px;color:#e8eef7}
+.fd-muted{color:#9eacc0}.fd-input{background:#09111d!important;color:#fff!important;border-color:#3a4a61!important}
+.fd-check{padding:13px 0;border-bottom:1px solid #26364b}.fd-check:last-child{border:0}
+.fd-status{font-weight:800}.fd-pass{color:#55d69e}.fd-fail{color:#ff8585}
+</style>
+<div class="fd-wrap">
+  <div class="mb-4">
+    <span class="badge bg-warning text-dark">ADMIN ONLY</span>
+    <h1 class="text-white mt-3">Footage Diagnostics</h1>
+    <p class="fd-muted">Test real video discovery, licence metadata, downloading and FFmpeg processing without creating a lesson or spending credits.</p>
+    <a class="btn btn-sm btn-outline-light" href="{{ url_for('movie_studio.script_studio') }}">← Educational Studio</a>
+  </div>
+  <section class="fd-panel">
+    <form id="fd-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="form-label fw-semibold" for="fd-query">Test subject or scene</label>
+      <input id="fd-query" name="query" class="form-control fd-input" maxlength="180" required value="solar panels generating electricity" placeholder="e.g. plant photosynthesis">
+      <button id="fd-run" class="btn btn-warning fw-bold mt-3" type="submit">Run footage checks</button>
+      <p class="fd-muted small mt-3 mb-0">This performs a video-only search and downloads at most one sample file from the first three candidates. It does not call paid AI providers.</p>
+    </form>
+  </section>
+  <section class="fd-panel" id="fd-results" hidden aria-live="polite">
+    <h5 class="text-white mb-3">Diagnostic report</h5>
+    <div id="fd-summary" class="mb-2"></div>
+    <div id="fd-checks"></div>
+    <div id="fd-metadata" class="fd-muted small mt-3"></div>
+  </section>
+</div>
+<script>
+(() => {
+ const form=document.getElementById('fd-form'), button=document.getElementById('fd-run');
+ const results=document.getElementById('fd-results'), summary=document.getElementById('fd-summary');
+ const checks=document.getElementById('fd-checks'), metadata=document.getElementById('fd-metadata');
+ form.addEventListener('submit',async e=>{
+  e.preventDefault(); button.disabled=true; button.textContent='Checking video sources…';
+  results.hidden=false; summary.textContent='Running checks. This may take a little while…'; checks.innerHTML=''; metadata.textContent='';
+  try{
+   const response=await fetch('{{ url_for("movie_studio.script_studio_footage_diagnostics") }}',{
+    method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json','X-CSRFToken':form.querySelector('[name="csrf_token"]').value},
+    body:new URLSearchParams(new FormData(form))
+   });
+   const data=await response.json();
+   if(!response.ok||!data.checks) throw new Error(data.error||'Diagnostics failed.');
+   summary.innerHTML='<span class="fd-status '+(data.passed?'fd-pass':'fd-fail')+'">'+(data.passed?'ALL CHECKS PASSED':'SOME CHECKS FAILED')+'</span> <span class="fd-muted small">· '+data.video_results+' video result(s) · '+data.licensed_results+' with licence + source page · '+data.credits_used+' credits used</span>';
+   data.checks.forEach(item=>{
+    const row=document.createElement('div'); row.className='fd-check';
+    const title=document.createElement('div'); title.className=item.ok?'fd-pass':'fd-fail'; title.textContent=(item.ok?'✓ ':'✕ ')+item.name;
+    const detail=document.createElement('div'); detail.className='fd-muted small mt-1'; detail.textContent=item.detail||'';
+    row.append(title,detail); checks.appendChild(row);
+   });
+   const d=data.download||{};
+   if(d.source_page){const link=document.createElement('a');link.href=d.source_page;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open sample source page';link.className='text-warning';metadata.append(link);}
+   if(d.title){const title=document.createElement('div');title.textContent='Sample: '+d.title;metadata.prepend(title);}
+  }catch(err){summary.textContent=err.message||'Could not complete diagnostics.';}
+  finally{button.disabled=false;button.textContent='Run footage checks';}
+ });
+})();
+</script>
+{% endblock %}
