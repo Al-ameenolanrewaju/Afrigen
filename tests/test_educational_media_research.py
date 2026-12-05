@@ -1,0 +1,101 @@
+"""Unit tests for the licence-aware educational media research service."""
+import os
+import tempfile
+from unittest.mock import Mock
+
+import pytest
+
+from services.educational_media_research import (
+    MediaResearchError,
+    _normalise_result,
+    download_educational_asset,
+    search_educational_media,
+    search_openverse,
+    search_wikimedia,
+)
+
+
+def test_normalise_rejects_non_allowlisted_hosts():
+    assert _normalise_result({"url": "https://example.com/file.jpg"}, "test") is None
+
+
+def test_normalise_rejects_non_https():
+    assert _normalise_result({"url": "http://upload.wikimedia.org/file.jpg"}, "test") is None
+
+
+def test_search_wikimedia_maps_licence_metadata():
+    session = Mock()
+    session.get.return_value.json.return_value = {
+        "query": {"pages": {"1": {
+            "title": "File:Clipper diagram.jpg",
+            "imageinfo": [{
+                "url": "https://upload.wikimedia.org/wikipedia/commons/a/a1/clipper.jpg",
+                "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/clipper.jpg",
+                "extmetadata": {
+                    "Artist": {"value": "Example Creator"},
+                    "LicenseShortName": {"value": "CC BY-SA 4.0"},
+                    "LicenseUrl": {"value": "https://creativecommons.org/licenses/by-sa/4.0/"},
+                },
+            }],
+        }}}
+    }
+    results = search_wikimedia("clipper anatomy", session=session)
+    assert len(results) == 1
+    assert results[0]["license"] == "CC BY-SA 4.0"
+    assert results[0]["creator"] == "Example Creator"
+    assert results[0]["source"] == "wikimedia_commons"
+
+
+def test_openverse_maps_result_and_rejects_unknown_host():
+    session = Mock()
+    session.get.return_value.json.return_value = {"results": [
+        {"title": "Clipper parts", "url": "https://images.unsplash.com/photo.jpg",
+         "thumbnail": "https://images.unsplash.com/thumb.jpg", "creator": "Maker",
+         "license": "by", "license_url": "https://creativecommons.org/licenses/by/4.0/",
+         "foreign_landing_url": "https://openverse.org/item/1"},
+        {"title": "Bad", "url": "https://example.org/no.jpg"},
+    ]}
+    results = search_openverse("clipper", session=session)
+    assert len(results) == 1
+    assert results[0]["creator"] == "Maker"
+    assert results[0]["license"] == "by"
+
+
+def test_download_requires_licence_and_source_page():
+    with pytest.raises(MediaResearchError):
+        download_educational_asset({"download_url": "https://upload.wikimedia.org/a.jpg"}, "/tmp/a.jpg")
+
+
+def test_download_rejects_non_media_response():
+    session = Mock()
+    response = Mock()
+    response.headers = {"Content-Type": "text/html"}
+    session.get.return_value = response
+    response.raise_for_status.return_value = None
+    with pytest.raises(MediaResearchError):
+        download_educational_asset({
+            "download_url": "https://upload.wikimedia.org/a.jpg",
+            "license": "CC BY 4.0",
+            "source_page": "https://commons.wikimedia.org/wiki/File:A",
+        }, "/tmp/afrigen-media-test.jpg", session=session)
+
+
+def test_search_aggregator_deduplicates(monkeypatch):
+    import services.educational_media_research as research
+    base = {
+        "source": "test", "title": "clipper anatomy", "media_type": "image",
+        "preview_url": None, "download_url": "https://upload.wikimedia.org/a.jpg",
+        "creator": "Maker", "license": "CC BY 4.0", "license_url": "https://license.test",
+        "attribution": "", "source_page": "https://commons.wikimedia.org/wiki/File:A",
+    }
+    monkeypatch.setattr(research, "search_wikimedia", lambda *a, **k: [dict(base)])
+    monkeypatch.setattr(research, "search_openverse", lambda *a, **k: [dict(base)])
+    monkeypatch.setattr(research, "search_pixabay", lambda *a, **k: [])
+    results = search_educational_media("clipper anatomy", limit=5)
+    assert len(results) == 1
+    assert results[0]["relevance"] == 1.0
+
+
+def test_search_rejects_blank_query():
+    with pytest.raises(MediaResearchError):
+        search_educational_media("   ")
