@@ -156,7 +156,11 @@ def test_script_studio_endpoints_and_dual_language_render(monkeypatch):
     assert page.status_code == 200
     from bs4 import BeautifulSoup
     heading_soup = BeautifulSoup(page.data, "html.parser")
-    assert "Course & Script-to-Video Studio" in heading_soup.get_text(" ", strip=True)
+    page_text = heading_soup.get_text(" ", strip=True)
+    assert "Educational Studio" in page_text
+    assert heading_soup.select_one("#educationalPrompt") is not None
+    assert heading_soup.select_one("#educationalGenerateButton") is not None
+    assert heading_soup.select_one("#sceneEditor") is None
 
     parse_resp = client.post("/movie-studio/script-studio/parse", json={"script": EDUMINDS_SAMPLE_SCRIPT})
     assert parse_resp.status_code == 200
