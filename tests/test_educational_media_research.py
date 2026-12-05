@@ -4,6 +4,7 @@ import tempfile
 from unittest.mock import Mock
 
 import pytest
+import services.educational_media_research as media_research
 
 from services.educational_media_research import (
     MediaResearchError,
@@ -251,3 +252,23 @@ def test_pixabay_video_search_accepts_short_timeout(monkeypatch):
     search_pixabay("solar panels generating electricity", media_type="video",
                    session=session, timeout=(2, 4))
     assert session.get.call_args.kwargs["timeout"] == (2, 4)
+
+
+def test_multi_source_video_search_continues_after_provider_rate_limit(monkeypatch):
+    monkeypatch.setattr(media_research, 'search_wikimedia', lambda *a, **k: (_ for _ in ()).throw(RuntimeError('429 throttled')))
+    monkeypatch.setattr(media_research, 'search_pexels_videos', lambda *a, **k: [{
+        'source': 'pexels', 'title': 'Solar panel electricity generation',
+        'download_url': 'https://videos.pexels.com/video-files/sample.mp4',
+        'media_type': 'video', 'license': 'Pexels License',
+        'source_page': 'https://www.pexels.com/video/sample/',
+    }])
+    monkeypatch.setattr(media_research, 'search_pixabay', lambda *a, **k: [])
+    report = media_research.search_educational_videos('solar panels generating electricity', limit=2, timeout=(1, 2))
+    assert report['results']
+    assert report['results'][0]['source'] == 'pexels'
+    assert any(source['source'] == 'wikimedia_commons' and not source['ok'] for source in report['sources'])
+
+def test_video_search_expands_query_into_focused_variants():
+    variants = media_research._video_query_variants('solar panels generating electricity')
+    assert variants[0] == 'solar panels generating electricity'
+    assert 'solar panel generating' in variants or 'solar electricity' in variants
