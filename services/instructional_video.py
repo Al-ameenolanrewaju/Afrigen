@@ -648,6 +648,42 @@ def _create_clipper_anatomy_visual(output_path: str) -> str:
     return output_path
 
 
+def _research_free_scene_image(query: str, destination: str) -> Optional[Dict]:
+    """Find and validate one openly licensed still for a scene; return attribution."""
+    try:
+        from services.educational_media_research import search_educational_media, download_educational_asset
+        results = search_educational_media(query, media_type="image", limit=6)
+        for item in results:
+            if not item.get("license") or not item.get("source_page"):
+                continue
+            if float(item.get("relevance") or 0) < 0.15:
+                continue
+            candidate = destination + ".download"
+            try:
+                downloaded = download_educational_asset(item, candidate)
+                from PIL import Image
+                with Image.open(candidate) as source:
+                    source.convert("RGB").save(destination, format="JPEG", quality=92, optimize=True)
+                os.remove(candidate)
+                return {
+                    "source": item.get("source"), "title": item.get("title"),
+                    "creator": item.get("creator"), "license": item.get("license"),
+                    "license_url": item.get("license_url"), "source_page": item.get("source_page"),
+                    "attribution": item.get("attribution"), "bytes": downloaded.get("bytes"),
+                }
+            except Exception:
+                try:
+                    if os.path.exists(candidate):
+                        os.remove(candidate)
+                except OSError:
+                    pass
+                logger.warning("Skipping an unusable educational reference image", exc_info=True)
+        return None
+    except Exception:
+        logger.warning("Free educational media discovery failed; using the visual fallback", exc_info=True)
+        return None
+
+
 def produce_instructional_videos(
     user_id: int,
     parsed_script: Dict,
@@ -740,25 +776,32 @@ def produce_instructional_videos(
                 asset_path = _generate_16_9_scene_video(vis_prompt, master_prompt, duration="10")
                 is_video = True
             else:
-                asset_path = _generate_16_9_scene_image(vis_prompt, master_prompt)
-                is_video = False
+                query = " ".join(part for part in (course, lesson, sc.get("title") or "", vis_prompt) if part).strip()[:240]
+                researched_path = os.path.join(temp_dir, f"researched_scene_{s_num}.jpg")
+                attribution = _research_free_scene_image(query, researched_path)
+                if attribution:
+                    asset_path, is_video = researched_path, False
+                else:
+                    asset_path, is_video = _generate_16_9_scene_image(vis_prompt, master_prompt), False
 
             visual_assets[s_num] = (asset_path, is_video)
             asset_url = _persist_scene_asset(asset_path, s_num, is_video)
             if asset_url and job_content_id:
-                saved_assets[str(s_num)] = {"url": asset_url, "kind": "video" if is_video else "image"}
+                saved_assets[str(s_num)] = {
+                    "url": asset_url,
+                    "kind": "video" if is_video else "image",
+                    **({"attribution": attribution} if not is_video and attribution else {}),
+                }
                 _update_progress(
                     min(30, 10 + int((idx / max(1, len(scenes))) * 20)),
                     f"Scene {s_num} visual saved; continuing production...",
                     scene_assets=saved_assets,
+                    media_attributions={
+                        str(number): saved.get("attribution")
+                        for number, saved in saved_assets.items()
+                        if saved.get("attribution")
+                    },
                 )
-
-        # Scene 1 contained unrelated industrial rotor footage. Replace it with
-        # a purpose-built clipper anatomy teaching board; no FAL call is made.
-        if 1 in visual_assets:
-            clipper_board = os.path.join(temp_dir, "clipper_anatomy_board.png")
-            _create_clipper_anatomy_visual(clipper_board)
-            visual_assets[1] = (clipper_board, False)
 
         if job_content_id:
             _update_progress(
@@ -811,17 +854,6 @@ def produce_instructional_videos(
                 header_text = f"EDUMINDS | WEEK 3 | SCENE {s_num}"[:85]
                 callout_text = sc.get("callout") or ""
 
-                # The client's supplied brief uses "Display" and inline
-                # measurement instructions rather than explicit On-Screen
-                # Callout tags. Add concise, lesson-specific graphics so the
-                # visuals never render as an unlabelled slideshow.
-                required_scene_labels = {
-                    1: "ELECTROMAGNETIC MOTOR  |  7,200 SPM\\nHIGH-TORQUE ROTARY MOTOR",
-                    2: "MOVING BLADE: 0.3–0.5 mm BEHIND\\nKEEP BLADES PARALLEL  |  TIGHTEN ALTERNATELY",
-                    3: "TAPER: 0.5 mm CLOSED  →  2.4 mm OPEN\\nPOWER SCREW: CLOCKWISE TO CHATTER, BACK ¼ TURN",
-                }
-                if lang == "en":
-                    callout_text = required_scene_labels.get(s_num, callout_text) or callout_text
                 if idx == len(scenes) and sop and not callout_text:
                     callout_text = sop
 
