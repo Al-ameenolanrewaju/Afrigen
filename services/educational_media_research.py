@@ -259,7 +259,7 @@ def _video_query_variants(query: str) -> list[str]:
         variants.append(" ".join(terms[:4]))
     if len(terms) >= 3:
         variants.append(" ".join((terms[0], terms[-1])))
-    return list(dict.fromkeys(value for value in variants if value))[:3]
+    return list(dict.fromkeys(value for value in variants if value))[:2]
 
 
 def search_educational_videos(
