@@ -66,7 +66,7 @@ def _normalise_result(item: dict[str, Any], source: str) -> dict[str, Any] | Non
     }
 
 
-def search_wikimedia(query: str, limit: int = 8, session=requests, media_type: str = "all") -> list[dict[str, Any]]:
+def search_wikimedia(query: str, limit: int = 8, session=requests, media_type: str = "all", timeout=TIMEOUT) -> list[dict[str, Any]]:
     """Search Commons files and return direct URLs with licence metadata.
 
     Video searches use Commons' MIME filter so popular still images cannot crowd
@@ -203,7 +203,7 @@ def search_educational_media(query: str, media_type: str = "all", limit: int = 8
     return unique[: max(1, min(int(limit) * 3, 40))]
 
 
-def download_educational_asset(asset: dict[str, Any], destination: str, session=requests) -> dict[str, Any]:
+def download_educational_asset(asset: dict[str, Any], destination: str, session=requests, timeout=TIMEOUT, max_bytes: int = MAX_DOWNLOAD_BYTES) -> dict[str, Any]:
     """Download a selected search result with strict host, type and size checks."""
     url = str(asset.get("download_url") or "")
     parsed = urlparse(url)
@@ -222,7 +222,7 @@ def download_educational_asset(asset: dict[str, Any], destination: str, session=
             raise MediaResearchError("The download redirected to a host that is not approved.")
         response = session.get(
             current_url, headers={"User-Agent": USER_AGENT},
-            timeout=TIMEOUT, stream=True, allow_redirects=False,
+            timeout=timeout, stream=True, allow_redirects=False,
         )
         if response.status_code not in {301, 302, 303, 307, 308}:
             break
