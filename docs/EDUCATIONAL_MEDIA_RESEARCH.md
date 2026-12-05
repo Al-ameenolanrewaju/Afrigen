@@ -1,29 +1,34 @@
-# Educational Studio: Media Research (feature branch)
+# Educational Studio: prompt-to-video pipeline
 
-This branch adds a first isolated media-discovery layer for educational lessons.
+This feature is isolated on `feature/educational-studio-media-research` and is not merged or deployed.
 
-## Scope of this first increment
+## User experience
 
-- Wikimedia Commons search with creator and licence metadata.
-- Openverse image search with creator and licence metadata.
-- Optional Pixabay search when `PIXABAY_API_KEY` is configured.
-- URL host allowlisting, HTTPS-only downloads, content-type validation and an 80 MB cap.
-- Asset metadata is retained for attribution and audit.
+The Educational Studio asks for one thing only: a pasted learning prompt. Language, voice, scene planning, media discovery and rendering defaults are handled behind the scenes. The user does not have to write a production script or configure scenes.
 
-## Explicit non-goals
+## Pipeline
 
-- No production route or UI is wired in this increment.
-- No external media is automatically inserted into a rendered video.
-- No paid AI generation provider is called.
-- No database schema or production environment variables are changed.
+1. Validate the prompt and generate a structured lesson plan (4–7 scenes) using the configured text-generation integration.
+2. Validate the generated lesson against the existing Script Studio parser.
+3. Queue the existing recoverable instructional-video render job.
+4. For each scene, search Wikimedia Commons and Openverse for a relevant, openly licensed still.
+5. Download only candidates with licence and source-page metadata; validate the host, redirect chain, content type, file size and image decoding.
+6. If no candidate passes, use the existing generated-still fallback.
+7. Retain creator, licence, licence URL, source page and attribution alongside saved scene assets.
+8. Synthesize narration and render the existing 1080p instructional master.
 
-## Required follow-up before user-facing integration
+The user-facing form exposes only the prompt. The current first implementation renders English narration and storyboard-style visuals automatically.
 
-1. Run unit tests and dependency/security checks.
-2. Add authenticated Director-only research and download endpoints.
-3. Add per-scene visual intent and review/approval in the Studio UI.
-4. Persist approved media and attribution metadata to configured durable storage.
-5. Integrate selected assets with the existing instructional-video renderer.
-6. Run full rendering and regression tests on the isolated deployment.
+## Safety and limitations
 
-Every asset must retain its source page, creator and licence. Search results are suggestions, not proof that a particular use is permitted; the final licence terms must be reviewed before publication.
+- Director-tier authentication remains required.
+- Prompt length is capped at 4,000 characters; generated scripts must contain 4–7 complete scenes.
+- Search results are not treated as licensed unless a licence and source page are present.
+- Media downloads remain HTTPS-only, host-allowlisted, redirect-validated and capped at 80 MB.
+- External media discovery is best-effort; a failed search does not abort an otherwise valid lesson.
+- The existing final video storage configuration is still required for durable output.
+- This branch has not been deployed, and no production service or database configuration has been changed.
+
+## Configuration
+
+The lesson planner uses the existing `GROQ_API_KEY` application environment variable. The optional `EDUCATIONAL_SCRIPT_MODEL` variable can override the default model. No new secret is committed to the repository.
