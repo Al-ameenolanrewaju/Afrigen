@@ -731,7 +731,7 @@ def _compact_scene_video_query(scene: Dict, fallback: str = "") -> str:
                 keywords.append(word)
             if len(keywords) == 6:
                 break
-    return " ".join(keywords) or str(fallback or "nature science").split()[:4].__str__().strip("[]'") 
+    return " ".join(keywords) or " ".join(str(fallback or "nature science").split()[:4]) 
 
 
 def _research_free_scene_video(query: str, destination: str, ffmpeg_exe: str) -> Optional[Dict]:
