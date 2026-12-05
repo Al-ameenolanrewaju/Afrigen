@@ -371,9 +371,12 @@ def test_research_free_scene_video_downloads_and_normalizes_clip(monkeypatch, tm
         "license_url": "https://creativecommons.org/licenses/by/4.0/",
         "attribution": "Creator, CC BY 4.0", "relevance": 1.0,
     }])
-    monkeypatch.setattr(research, "download_educational_asset", lambda item, target: (
-        open(target, "wb").write(b"source-video") or {"bytes": 12}
-    ))
+    def fake_download(item, target):
+        with open(target, "wb") as output:
+            output.write(b"source-video")
+        return {"bytes": 12}
+
+    monkeypatch.setattr(research, "download_educational_asset", fake_download)
     monkeypatch.setattr(instructional_video, "probe_media_duration", lambda *a, **k: 8.0)
 
     def fake_ffmpeg(command, **kwargs):
