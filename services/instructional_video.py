@@ -740,9 +740,9 @@ def _research_free_scene_video(query: str, destination: str, ffmpeg_exe: str) ->
     """Find openly licensed moving footage and normalize it to a compact MP4 clip."""
     try:
         from services.educational_media_research import (
-            search_educational_media, download_educational_asset, is_relevant_media_result,
+            search_educational_videos, download_educational_asset, is_relevant_media_result,
         )
-        results = search_educational_media(query, media_type="video", limit=12)
+        results = search_educational_videos(query, limit=12)["results"]
         for item in results:
             if item.get("media_type") != "video" or not item.get("license") or not item.get("source_page"):
                 continue

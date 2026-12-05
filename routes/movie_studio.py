@@ -867,7 +867,7 @@ def script_studio_footage_diagnostics():
         return jsonify({"ok": False, "error": "Enter a search phrase between 1 and 180 characters."}), 400
 
     from services.educational_media_research import (
-        MediaResearchError, search_wikimedia, search_pixabay,
+        MediaResearchError, search_educational_videos,
         download_educational_asset, is_relevant_media_result,
     )
 
@@ -878,50 +878,21 @@ def script_studio_footage_diagnostics():
     }
     temp_dir = tempfile.mkdtemp(prefix="afrigen-footage-diagnostic-")
     try:
-        # Keep this diagnostic deliberately narrow: one provider, short network
-        # deadlines and a small result set. The production aggregator is untouched.
-        try:
-            results = search_wikimedia(query, limit=2, media_type="video", timeout=(2, 4))
-        except Exception as exc:
-            results = []
-            report["checks"].append({
-                "name": "Video-only search", "ok": False,
-                "detail": f"Video search unavailable: {str(exc)[:160]}",
-            })
-        videos = [item for item in results if item.get("media_type") == "video"]
+        # Provider failures are isolated; one 429 must not stop other sources.
+        discovery = search_educational_videos(query, limit=4, timeout=(2, 4))
+        videos = discovery['results']
         relevant_videos = [item for item in videos if is_relevant_media_result(query, item)]
-        pixabay_error = None
-        if not relevant_videos:
-            try:
-                fallback = search_pixabay(query, media_type="video", limit=3, timeout=(2, 4))
-                relevant_videos.extend(
-                    item for item in fallback
-                    if item.get("media_type") == "video" and is_relevant_media_result(query, item)
-                )
-            except Exception as exc:
-                pixabay_error = str(exc)[:140]
-        report["video_results"] = len(videos)
-        report["relevant_video_results"] = len(relevant_videos)
-        report["licensed_results"] = sum(
-            bool(item.get("license") and item.get("source_page")) for item in videos
-        )
-        if not any(item.get("name") == "Video-only search" for item in report["checks"]):
-            report["checks"].append({
-                "name": "Video-only search", "ok": bool(videos),
-                "detail": f"{len(videos)} video result(s) returned from Wikimedia Commons.",
-            })
-        report["checks"].append({
-            "name": "Subject relevance",
-            "ok": bool(relevant_videos),
-            "detail": (
-                f"{len(relevant_videos)} result(s) match the requested subject."
-                if relevant_videos else
-                ("No relevant video title found. " + (f"Fallback search: {pixabay_error}" if pixabay_error else "Unrelated results were rejected."))
-            ),
-        })
+        report['sources'] = discovery['sources']
+        report['queries_tried'] = discovery['queries']
+        report['video_results'] = len(videos)
+        report['relevant_video_results'] = len(relevant_videos)
+        report['licensed_results'] = sum(bool(item.get('license') and item.get('source_page')) for item in videos)
+        source_count = len({item.get('source') for item in videos})
+        report['checks'].append({'name': 'Multi-source video search', 'ok': bool(videos), 'detail': f'{len(videos)} candidate(s) from {source_count} source(s).' if videos else 'No video candidates returned by configured sources.'})
+        report['checks'].append({'name': 'Subject relevance', 'ok': bool(relevant_videos), 'detail': f'{len(relevant_videos)} result(s) match the requested subject.' if relevant_videos else 'No relevant video title found; unrelated results were rejected.'})
         report["checks"].append({
             "name": "Attribution metadata",
-            "ok": bool(videos) and report["licensed_results"] > 0,
+            "ok": bool(relevant_videos) and any(item.get("license") and item.get("source_page") for item in relevant_videos),
             "detail": f"{report['licensed_results']} result(s) include licence and source-page metadata.",
         })
 
@@ -980,7 +951,7 @@ def script_studio_footage_diagnostics():
             "detail": (
                 f"Readable video; {report['ffprobe']['duration_seconds']} seconds."
                 if (report.get("ffprobe") or {}).get("ok")
-                else "FFprobe unavailable or the sample could not be inspected within 3 seconds."
+                else ("Skipped: no relevant sample was downloaded." if not downloaded else "FFprobe unavailable or the sample could not be inspected within 3 seconds.")
             ),
         })
 
@@ -1010,7 +981,7 @@ def script_studio_footage_diagnostics():
             "detail": (
                 f"3-second sample normalized ({report['ffmpeg']['output_bytes']} bytes)."
                 if (report.get("ffmpeg") or {}).get("ok")
-                else "FFmpeg unavailable or the short normalization test failed."
+                else ("Skipped: no valid sample was available." if not downloaded else "FFmpeg unavailable or the short normalization test failed.")
             ),
         })
         report["passed"] = bool(report["checks"]) and all(item["ok"] for item in report["checks"])
