@@ -1292,6 +1292,75 @@ def history():
     return render_template('main/history.html', generations=generations)
 
 
+@main.route('/admin/studio-generation-monitor')
+@admin_required
+def studio_generation_monitor():
+    """Read-only monitor for video jobs submitted through the main Afrigen Studio."""
+    from sqlalchemy import or_
+
+    status_filter = (request.args.get("status") or "").strip().lower()
+    search = (request.args.get("q") or "").strip()[:120]
+    page = max(1, request.args.get("page", 1, type=int))
+
+    # Main Studio text-to-video jobs use the default "text" type. Its
+    # image-to-video path uses type="image" but records an estimated video
+    # cost; ordinary image generations have no video cost and are excluded.
+    video_job_scope = or_(
+        Generation.generation_type == "text",
+        (Generation.generation_type == "image") & (Generation.fal_cost_usd > 0),
+    )
+    base_query = Generation.query.filter(video_job_scope)
+    total = base_query.count()
+    completed = base_query.filter(Generation.status == "completed").count()
+    failed = base_query.filter(Generation.status == "failed").count()
+    active = base_query.filter(
+        Generation.status.in_(("pending", "queued", "processing", "running"))
+    ).count()
+
+    query = base_query
+    if status_filter in {"pending", "queued", "processing", "running", "completed", "failed"}:
+        query = query.filter(Generation.status == status_filter)
+    if search:
+        query = query.join(User, Generation.user_id == User.id).filter(
+            or_(
+                User.username.ilike(f"%{search}%"),
+                User.email.ilike(f"%{search}%"),
+                Generation.original_prompt.ilike(f"%{search}%"),
+                Generation.refined_prompt.ilike(f"%{search}%"),
+            )
+        )
+
+    jobs = query.order_by(Generation.created_at.desc()).paginate(
+        page=page, per_page=25, error_out=False
+    )
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    rows = []
+    for generation in jobs.items:
+        created = generation.created_at
+        if created and created.tzinfo:
+            created = created.replace(tzinfo=None)
+        elapsed = max(0, int((now - created).total_seconds())) if created else None
+        rows.append({
+            "generation": generation,
+            "username": generation.user.username if generation.user else "Unknown user",
+            "email": generation.user.email if generation.user else "",
+            "elapsed_seconds": elapsed,
+            "is_image_to_video": generation.generation_type == "image",
+        })
+
+    return render_template(
+        "main/studio_generation_monitor.html",
+        jobs=rows,
+        pagination=jobs,
+        total=total,
+        completed=completed,
+        failed=failed,
+        active=active,
+        status_filter=status_filter,
+        search=search,
+    )
+
+
 @main.route('/admin/command-centre')
 @admin_required
 def admin_command_centre():
