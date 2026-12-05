@@ -18,6 +18,7 @@ def _lesson_payload():
                 "visual_direction": f"An accurate educational diagram of water cycle stage {index}.",
                 "callout": f"Stage {index}",
                 "vo_en": f"Explain water cycle stage {index} clearly and accurately.",
+                "vo_pcm": f"Make I explain water cycle stage {index} clearly.",
             }
             for index in range(1, 5)
         ],
@@ -45,6 +46,7 @@ def test_prompt_planner_returns_parser_compatible_script():
     assert result["lesson"] == "The Water Cycle"
     assert "SCENE 1" in result["script"]
     assert "[Voiceover - English (EN)]:" in result["script"]
+    assert "[Voiceover - Nigerian Pidgin (PCM)]:" in result["script"]
     assert adapter.messages[1]["content"] == "Explain the water cycle"
 
 
