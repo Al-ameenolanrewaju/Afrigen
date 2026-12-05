@@ -24,7 +24,7 @@ ALLOWED_HOSTS = {
     "media.openverse.org",
     "cdn.pixabay.com",
     "videos.pexels.com",
-    "player.vimeo.com",
+    "player.vimeo.com",\n    "videos.pexels.com",
 }
 VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov", ".ogv"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
@@ -208,6 +208,103 @@ def is_relevant_media_result(query: str, item: dict[str, Any], minimum_matches: 
     required = min(max(1, minimum_matches), len(query_terms))
     return matched >= required and (matched / len(query_terms)) >= 0.5
 
+
+
+
+def search_pexels_videos(query: str, limit: int = 8, session=requests, timeout=TIMEOUT) -> list[dict[str, Any]]:
+    """Search Pexels videos when a Pexels API key is configured."""
+    api_key = (os.environ.get("PEXELS_API_KEY") or "").strip()
+    if not api_key:
+        return []
+    query = _clean_query(query)
+    response = session.get(
+        "https://api.pexels.com/videos/search",
+        params={"query": query, "per_page": max(1, min(int(limit), 15))},
+        headers={"Authorization": api_key, "User-Agent": USER_AGENT},
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    results = []
+    for item in response.json().get("videos", []):
+        files = item.get("video_files") or []
+        files = sorted(
+            (entry for entry in files if entry.get("link")),
+            key=lambda entry: (entry.get("width") or 0) * (entry.get("height") or 0),
+            reverse=True,
+        )
+        if not files:
+            continue
+        normalised = _normalise_result({
+            "title": item.get("url") or item.get("id") or "Pexels video",
+            "url": files[0].get("link"),
+            "thumbnail": item.get("image"),
+            "creator": (item.get("user") or {}).get("name"),
+            "license": "Pexels License",
+            "license_url": "https://www.pexels.com/license/",
+            "source_page": item.get("url"),
+            "media_type": "video",
+        }, "pexels")
+        if normalised:
+            results.append(normalised)
+    return results
+
+
+def _video_query_variants(query: str) -> list[str]:
+    """Create a few concise, subject-focused alternatives without changing the topic."""
+    clean = _clean_query(query)
+    terms = [word for word in re.findall(r"[A-Za-z0-9]+", clean.lower())
+             if len(word) > 2 and word not in _RELEVANCE_STOP_WORDS]
+    variants = [clean]
+    if len(terms) >= 2:
+        variants.append(" ".join(terms[:4]))
+    if len(terms) >= 3:
+        variants.append(" ".join((terms[0], terms[-1])))
+    return list(dict.fromkeys(value for value in variants if value))[:3]
+
+
+def search_educational_videos(
+    query: str, limit: int = 8, timeout=(4, 8),
+) -> dict[str, Any]:
+    """Search multiple video providers and focused query variants independently.
+
+    Provider failures are isolated: a Wikimedia 429 must not prevent a configured
+    Pexels or Pixabay source from returning results.
+    """
+    sources = []
+    results = []
+    seen = set()
+    providers = (
+        ("wikimedia_commons", lambda q: search_wikimedia(q, limit=limit, media_type="video", timeout=timeout)),
+        ("pexels", lambda q: search_pexels_videos(q, limit=limit, timeout=timeout)),
+        ("pixabay", lambda q: search_pixabay(q, media_type="video", limit=limit, timeout=timeout)),
+    )
+    for query_variant in _video_query_variants(query):
+        for source_name, search in providers:
+            try:
+                found = search(query_variant)
+                sources.append({"source": source_name, "query": query_variant,
+                                "ok": True, "results": len(found)})
+                for item in found:
+                    url = item.get("download_url")
+                    if not url or url in seen:
+                        continue
+                    seen.add(url)
+                    item["matched_query"] = query_variant
+                    item["relevance_matches"] = len(
+                        _relevance_terms(query) & _relevance_terms(item.get("title") or "")
+                    )
+                    item["relevance_terms"] = len(_relevance_terms(query))
+                    item["relevance"] = round(
+                        item["relevance_matches"] / max(1, item["relevance_terms"]), 2
+                    )
+                    results.append(item)
+            except Exception as exc:
+                sources.append({"source": source_name, "query": query_variant,
+                                "ok": False, "results": 0, "error": str(exc)[:160]})
+    results.sort(key=lambda item: (is_relevant_media_result(query, item),
+                                   item.get("relevance", 0), bool(item.get("license")),))
+    return {"results": results[:max(1, min(int(limit) * 4, 32))],
+            "sources": sources, "queries": _video_query_variants(query)}
 
 def search_educational_media(query: str, media_type: str = "all", limit: int = 8) -> list[dict[str, Any]]:
     """Aggregate free sources, deduplicate URLs and rank exact title matches first."""
