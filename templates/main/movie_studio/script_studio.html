@@ -25,7 +25,7 @@
   <section class="edu-hero">
     <span class="badge-director"><i class="fa-solid fa-graduation-cap me-1"></i> EDUCATIONAL STUDIO</span>
     <h1 class="mt-3">Turn a prompt into a <span>lesson video.</span></h1>
-    <p>Describe what you want to teach. Afrigen researches moving footage, builds the lesson, adds narration and supporting diagrams, and produces the finished educational video.</p>
+    <p>Describe what you want to teach. Afrigen plans the lesson, prepares the narration and visuals, and creates the finished video.</p>
     <div class="mt-3"><a href="{{ url_for('movie_studio.index') }}" class="btn btn-sm btn-outline-light">← Studio dashboard</a></div>
   </section>
 
@@ -44,7 +44,12 @@
             <option value="pcm">Nigerian Pidgin only</option>
           </select>
         </div>
-        <input type="hidden" id="educationalVisualMode" name="visual_mode" value="footage_first">
+        <div class="col-md-3">
+          <label for="educationalVisualMode" class="form-label text-white fw-semibold">Visual engine</label>
+          <select id="educationalVisualMode" name="visual_mode" class="form-select">
+            <option value="storyboard" selected>16:9 Macro Stills + Motion (Fast)</option>
+          </select>
+        </div>
         <div class="col-md-3">
           <label for="educationalDuration" class="form-label text-white fw-semibold">Video duration</label>
           <select id="educationalDuration" name="target_duration_minutes" class="form-select">
@@ -83,7 +88,7 @@
       {% for item in jobs %}
         {% set row = item.record %}
         {% set meta = item.meta %}
-        <article class="edu-job" data-job-id="{{ row.id }}" data-job-status="{{ row.status }}" data-status-url="{{ url_for('movie_studio.script_studio_job_status', job_id=row.id) }}">
+        <article class="edu-job" data-job-id="{{ row.id }}">
           <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
             <div>
               <div class="text-white fw-semibold">{{ row.title }}</div>
@@ -163,19 +168,10 @@
   });
 
   document.querySelectorAll('.edu-job[data-job-id]').forEach(card => {
-    // Completed and failed jobs are static history; only active jobs need polling.
-    if (!['queued', 'processing'].includes(card.dataset.jobStatus)) return;
-
-    let stopped = false;
-    let timer = null;
+    const id = card.dataset.jobId;
     const poll = async () => {
-      if (stopped || document.hidden) return;
       try {
-        const response = await fetch(card.dataset.statusUrl, {
-          headers: {'Accept':'application/json'},
-          cache: 'no-store'
-        });
-        // A transient rate limit/network response must never trigger a page reload.
+        const response = await fetch('/script-studio/jobs/' + id, {headers:{'Accept':'application/json'}});
         if (!response.ok) return;
         const job = await response.json();
         const bar = card.querySelector('.edu-job-progress');
@@ -188,17 +184,11 @@
           if (percent) percent.textContent = value + '%';
         }
         if (stage && job.stage) stage.textContent = job.stage;
-        if (job.status === 'ready' || job.status === 'failed') {
-          stopped = true;
-          if (timer) window.clearInterval(timer);
-          window.location.reload();
-        }
-      } catch (_) {
-        // Keep the current page and retry on the next interval.
-      }
+        if (job.status === 'ready' || job.status === 'failed') window.location.reload();
+      } catch (_) {}
     };
     poll();
-    timer = window.setInterval(poll, 15000);
+    window.setInterval(poll, 4000);
   });
   form.addEventListener('submit', async event => {
     event.preventDefault();
