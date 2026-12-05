@@ -485,7 +485,7 @@ def render_broadcast_scene_segment(
         "-profile:v", "high",
         "-level:v", "4.1",
         "-preset", "ultrafast",
-        "-tune", "stillimage",
+        *(["-tune", "stillimage"] if not is_video_visual else []),
         "-crf", "26",
         "-r", "30",
         "-threads", "1",
@@ -699,13 +699,66 @@ def _create_clipper_anatomy_visual(output_path: str) -> str:
     return output_path
 
 
+def _media_attribution(item: Dict, downloaded: Dict) -> Dict:
+    return {
+        "source": item.get("source"), "title": item.get("title"),
+        "creator": item.get("creator"), "license": item.get("license"),
+        "license_url": item.get("license_url"), "source_page": item.get("source_page"),
+        "attribution": item.get("attribution"), "bytes": downloaded.get("bytes"),
+    }
+
+
+def _research_free_scene_video(query: str, destination: str, ffmpeg_exe: str) -> Optional[Dict]:
+    """Find openly licensed moving footage and normalize it to a compact MP4 clip."""
+    try:
+        from services.educational_media_research import search_educational_media, download_educational_asset
+        results = search_educational_media(query, media_type="video", limit=12)
+        for item in results:
+            if item.get("media_type") != "video" or not item.get("license") or not item.get("source_page"):
+                continue
+            if float(item.get("relevance") or 0) < 0.15:
+                continue
+            source_path = destination + ".source"
+            try:
+                downloaded = download_educational_asset(item, source_path)
+                source_duration = probe_media_duration(source_path, ffmpeg_exe=ffmpeg_exe)
+                if source_duration < 2.0:
+                    raise RuntimeError("The selected footage is too short to teach from.")
+                command = [
+                    ffmpeg_exe, "-y", "-i", source_path,
+                    "-map", "0:v:0", "-an",
+                    "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=24,format=yuv420p",
+                    "-t", "12", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+                    "-movflags", "+faststart", "-threads", "1", destination,
+                ]
+                proc = subprocess.run(command, capture_output=True, text=True, timeout=240)
+                if proc.returncode != 0 or not os.path.isfile(destination) or os.path.getsize(destination) < 2048:
+                    raise RuntimeError(f"Could not normalize source footage: {(proc.stderr or '')[-500:]}")
+                attribution = _media_attribution(item, downloaded)
+                attribution["source_duration_seconds"] = round(source_duration, 2)
+                attribution["clip_duration_seconds"] = round(probe_media_duration(destination, ffmpeg_exe=ffmpeg_exe), 2)
+                return attribution
+            except Exception:
+                logger.warning("Skipping unusable openly licensed educational footage", exc_info=True)
+                for path in (source_path, destination):
+                    try:
+                        if os.path.exists(path):
+                            os.remove(path)
+                    except OSError:
+                        pass
+        return None
+    except Exception:
+        logger.warning("Free educational video discovery failed", exc_info=True)
+        return None
+
+
 def _research_free_scene_image(query: str, destination: str) -> Optional[Dict]:
-    """Find and validate one openly licensed still for a scene; return attribution."""
+    """Find and validate one openly licensed still for a supporting scene; return attribution."""
     try:
         from services.educational_media_research import search_educational_media, download_educational_asset
         results = search_educational_media(query, media_type="image", limit=6)
         for item in results:
-            if not item.get("license") or not item.get("source_page"):
+            if item.get("media_type") != "image" or not item.get("license") or not item.get("source_page"):
                 continue
             if float(item.get("relevance") or 0) < 0.15:
                 continue
@@ -716,12 +769,7 @@ def _research_free_scene_image(query: str, destination: str) -> Optional[Dict]:
                 with Image.open(candidate) as source:
                     source.convert("RGB").save(destination, format="JPEG", quality=92, optimize=True)
                 os.remove(candidate)
-                return {
-                    "source": item.get("source"), "title": item.get("title"),
-                    "creator": item.get("creator"), "license": item.get("license"),
-                    "license_url": item.get("license_url"), "source_page": item.get("source_page"),
-                    "attribution": item.get("attribution"), "bytes": downloaded.get("bytes"),
-                }
+                return _media_attribution(item, downloaded)
             except Exception:
                 try:
                     if os.path.exists(candidate):
@@ -731,7 +779,7 @@ def _research_free_scene_image(query: str, destination: str) -> Optional[Dict]:
                 logger.warning("Skipping an unusable educational reference image", exc_info=True)
         return None
     except Exception:
-        logger.warning("Free educational media discovery failed; using the visual fallback", exc_info=True)
+        logger.warning("Free educational image discovery failed", exc_info=True)
         return None
 
 
@@ -793,20 +841,28 @@ def produce_instructional_videos(
         # Restore completed visuals from durable storage before calling any paid provider.
         saved_assets = _read_job_meta().get("scene_assets") or {}
         visual_assets: Dict[int, Tuple[str, bool]] = {}
+        researched_video_count = 0
         for idx, sc in enumerate(scenes, start=1):
             s_num = int(sc.get("scene_number") or idx)
             if s_num in overrides:
                 visual_assets[s_num] = overrides[s_num]
+                if overrides[s_num][1]:
+                    researched_video_count += 1
                 continue
 
             saved = saved_assets.get(str(s_num)) or {}
             force_regenerate = bool(_read_job_meta().get("force_regenerate_scene_assets"))
-            if not force_regenerate and saved.get("url") and saved.get("kind") in ("video", "image"):
+            reusable_saved_asset = saved.get("kind") == "video" or (
+                visual_mode == "ai_video" and saved.get("kind") == "image"
+            )
+            if not force_regenerate and reusable_saved_asset and saved.get("url"):
                 suffix = ".mp4" if saved["kind"] == "video" else ".jpg"
                 restored_path = os.path.join(temp_dir, f"restored_scene_{s_num}{suffix}")
                 try:
                     _download_scene_asset(saved["url"], restored_path)
                     visual_assets[s_num] = (restored_path, saved["kind"] == "video")
+                    if saved["kind"] == "video":
+                        researched_video_count += 1
                     continue
                 except Exception as restore_err:
                     # This zero-generation recovery path must never silently
@@ -834,12 +890,18 @@ def produce_instructional_videos(
                 is_video = True
             else:
                 query = " ".join(part for part in (course, lesson, sc.get("title") or "", vis_prompt) if part).strip()[:240]
-                researched_path = os.path.join(temp_dir, f"researched_scene_{s_num}.jpg")
-                attribution = _research_free_scene_image(query, researched_path)
+                researched_video_path = os.path.join(temp_dir, f"researched_scene_{s_num}.mp4")
+                attribution = _research_free_scene_video(query, researched_video_path, ffmpeg_exe)
                 if attribution:
-                    asset_path, is_video = researched_path, False
+                    asset_path, is_video = researched_video_path, True
+                    researched_video_count += 1
                 else:
-                    asset_path, is_video = _generate_16_9_scene_image(vis_prompt, master_prompt), False
+                    researched_path = os.path.join(temp_dir, f"researched_scene_{s_num}.jpg")
+                    attribution = _research_free_scene_image(query, researched_path)
+                    if attribution:
+                        asset_path, is_video = researched_path, False
+                    else:
+                        asset_path, is_video = _generate_16_9_scene_image(vis_prompt, master_prompt), False
 
             visual_assets[s_num] = (asset_path, is_video)
             asset_url = _persist_scene_asset(asset_path, s_num, is_video)
@@ -847,7 +909,7 @@ def produce_instructional_videos(
                 saved_assets[str(s_num)] = {
                     "url": asset_url,
                     "kind": "video" if is_video else "image",
-                    **({"attribution": attribution} if not is_video and attribution else {}),
+                    **({"attribution": attribution} if attribution else {}),
                 }
                 _update_progress(
                     min(30, 10 + int((idx / max(1, len(scenes))) * 20)),
@@ -860,10 +922,19 @@ def produce_instructional_videos(
                     },
                 )
 
+        if visual_mode != "ai_video":
+            minimum_video_scenes = max(1, (len(scenes) * 3 + 4) // 5)
+            if researched_video_count < minimum_video_scenes:
+                raise RuntimeError(
+                    f"Only {researched_video_count} of {len(scenes)} scenes have verified moving footage. "
+                    f"At least {minimum_video_scenes} moving-video scenes are required; refusing to publish a photo-led slideshow. "
+                    "Try a topic with more openly licensed footage or add an approved video source."
+                )
+
         if job_content_id:
             _update_progress(
                 30,
-                "Clipper-specific teaching visual prepared — voiceover and mastering",
+                f"Moving footage prepared for {researched_video_count} of {len(scenes)} scenes — voiceover and mastering",
                 force_regenerate_scene_assets=False,
                 scene_assets=saved_assets,
             )

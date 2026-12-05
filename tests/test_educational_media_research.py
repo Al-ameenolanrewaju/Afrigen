@@ -142,3 +142,39 @@ def test_normalise_strips_html_from_creator_and_title():
     }, "test")
     assert result["title"] == "Clipper"
     assert result["creator"] == "Artist"
+
+
+
+def test_wikimedia_ogv_is_classified_as_video():
+    session = Mock()
+    session.get.return_value.json.return_value = {
+        "query": {"pages": {"2": {
+            "title": "File:Heart beating.ogv",
+            "imageinfo": [{
+                "url": "https://upload.wikimedia.org/wikipedia/commons/a/a1/heart_beating.ogv",
+                "extmetadata": {
+                    "LicenseShortName": {"value": "CC BY 4.0"},
+                    "LicenseUrl": {"value": "https://creativecommons.org/licenses/by/4.0/"},
+                },
+            }],
+        }}}
+    }
+    results = search_wikimedia("heart beating", session=session)
+    assert len(results) == 1
+    assert results[0]["media_type"] == "video"
+
+
+def test_video_search_does_not_mix_in_stills_or_openverse_images(monkeypatch):
+    import services.educational_media_research as research
+    video = {
+        "source": "wikimedia_commons", "title": "heart beating", "media_type": "video",
+        "preview_url": None, "download_url": "https://upload.wikimedia.org/a.ogv",
+        "creator": "Maker", "license": "CC BY 4.0", "license_url": "https://license.test",
+        "attribution": "", "source_page": "https://commons.wikimedia.org/wiki/File:A",
+    }
+    monkeypatch.setattr(research, "search_wikimedia", lambda *a, **k: [dict(video)])
+    monkeypatch.setattr(research, "search_openverse", lambda *a, **k: pytest.fail("Openverse image search must not run for video"))
+    monkeypatch.setattr(research, "search_pixabay", lambda *a, **k: [])
+    results = search_educational_media("heart beating", media_type="video", limit=5)
+    assert len(results) == 1
+    assert results[0]["media_type"] == "video"
