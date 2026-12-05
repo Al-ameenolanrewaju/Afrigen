@@ -11,14 +11,13 @@ The Educational Studio asks for one thing only: a pasted learning prompt. Langua
 1. Validate the prompt and generate a structured lesson plan (4–7 scenes) using the configured text-generation integration.
 2. Validate the generated lesson against the existing Script Studio parser.
 3. Queue the existing recoverable instructional-video render job.
-4. For each scene, search Wikimedia Commons for relevant openly licensed moving footage first; optional Pixabay video search is used only when its API key is configured.
-5. Download only candidates with licence and source-page metadata; validate the host, redirect chain, content type, file size and media duration.
-6. Normalize accepted footage into compact H.264 MP4 clips for predictable FFmpeg rendering. Use a relevant still only as a supporting fallback for an individual scene.
-7. Require verified moving footage in at least 60% of scenes before mastering. If that threshold is not met, fail the job and refund its generation charge rather than publish a photo-only slideshow.
-8. Retain creator, licence, licence URL, source page and attribution alongside saved scene assets.
-9. Synthesize narration and render the existing 1080p instructional master.
+4. For each scene, search Wikimedia Commons and Openverse for a relevant, openly licensed still.
+5. Download only candidates with licence and source-page metadata; validate the host, redirect chain, content type, file size and image decoding.
+6. If no candidate passes, use the existing generated-still fallback.
+7. Retain creator, licence, licence URL, source page and attribution alongside saved scene assets.
+8. Synthesize narration and render the existing 1080p instructional master.
 
-The user-facing form exposes only the prompt. The default workflow is footage-first; stills and diagrams remain supporting visuals, not the primary video experience.
+The user-facing form exposes only the prompt. The current first implementation renders English narration and storyboard-style visuals automatically.
 
 ## Safety and limitations
 

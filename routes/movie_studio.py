@@ -435,7 +435,7 @@ def script_studio_generate():
         return jsonify({"ok": False, "error": prompt}), 400
 
     language_mode = payload.get("language_mode", "both")
-    visual_mode = "footage_first"
+    visual_mode = payload.get("visual_mode", "storyboard")
     voice_id = payload.get("voice_id", "en-NG-AbeoNeural")
     try:
         target_duration_minutes = int(payload.get("target_duration_minutes", 3))
@@ -534,12 +534,12 @@ def script_studio_render():
 
     ok_script, raw_script = validate_clean_text(request.form.get("script"), field_name="Script", required=True, max_length=50000)
     language_mode = request.form.get("language_mode", "both")
-    visual_mode = "footage_first"
+    visual_mode = request.form.get("visual_mode", "storyboard")
     voice_id = request.form.get("voice_id", "en-NG-AbeoNeural")
     if language_mode not in {"both", "en", "pidgin", "english", "nigerian_pidgin"}:
         language_mode = "both"
-    if visual_mode not in {"footage_first", "storyboard"}:
-        visual_mode = "footage_first"
+    if visual_mode != "storyboard":
+        return jsonify({"ok": False, "error": "Only Macro Stills + Motion (Fast) is currently available."}), 400
     if voice_id not in {"en-NG-AbeoNeural", "en-NG-EzinneNeural"}:
         voice_id = "en-NG-AbeoNeural"
 
@@ -852,148 +852,6 @@ def recover_script_studio_71():
             "message": "Recovery stopped safely. No new video generation was submitted. Check server logs for the retrieval or storage error.",
             "recovered_scenes": recovered,
         }), 500
-
-
-@movie_studio_bp.route('/script-studio/footage-diagnostics', methods=['GET', 'POST'])
-@login_required
-@admin_required
-def script_studio_footage_diagnostics():
-    """Admin-only, bounded, credit-free verification of moving footage."""
-    if request.method == 'GET':
-        return render_template('main/movie_studio/footage_diagnostics.html')
-
-    query = (request.form.get('query') or '').strip()
-    if not query or len(query) > 180:
-        return jsonify({"ok": False, "error": "Enter a search phrase between 1 and 180 characters."}), 400
-
-    from services.educational_media_research import (
-        MediaResearchError, search_educational_videos,
-        download_educational_asset, is_relevant_media_result,
-    )
-
-    report = {
-        "query": query, "checks": [], "video_results": 0,
-        "licensed_results": 0, "download": None, "ffprobe": None,
-        "ffmpeg": None, "credits_used": 0,
-    }
-    temp_dir = tempfile.mkdtemp(prefix="afrigen-footage-diagnostic-")
-    try:
-        # Provider failures are isolated; one 429 must not stop other sources.
-        discovery = search_educational_videos(query, limit=4, timeout=(2, 4))
-        videos = discovery['results']
-        relevant_videos = [item for item in videos if is_relevant_media_result(query, item)]
-        report['sources'] = discovery['sources']
-        report['queries_tried'] = discovery['queries']
-        report['video_results'] = len(videos)
-        report['relevant_video_results'] = len(relevant_videos)
-        report['licensed_results'] = sum(bool(item.get('license') and item.get('source_page')) for item in videos)
-        source_count = len({item.get('source') for item in videos})
-        report['checks'].append({'name': 'Multi-source video search', 'ok': bool(videos), 'detail': f'{len(videos)} candidate(s) from {source_count} source(s).' if videos else 'No video candidates returned by configured sources.'})
-        report['checks'].append({'name': 'Subject relevance', 'ok': bool(relevant_videos), 'detail': f'{len(relevant_videos)} result(s) match the requested subject.' if relevant_videos else 'No relevant video title found; unrelated results were rejected.'})
-        report["checks"].append({
-            "name": "Attribution metadata",
-            "ok": bool(relevant_videos) and any(item.get("license") and item.get("source_page") for item in relevant_videos),
-            "detail": f"{report['licensed_results']} result(s) include licence and source-page metadata.",
-        })
-
-        downloaded_path = os.path.join(temp_dir, "sample_video")
-        downloaded = None
-        download_error = "No licensed video candidates were found."
-        for candidate in relevant_videos[:2]:
-            if not candidate.get("license") or not candidate.get("source_page"):
-                continue
-            try:
-                downloaded = download_educational_asset(
-                    candidate, downloaded_path, timeout=(2, 5), max_bytes=10 * 1024 * 1024,
-                )
-                if not str(downloaded.get("content_type") or "").startswith("video/"):
-                    raise MediaResearchError("The downloaded sample was not a video.")
-                report["download"] = {
-                    "ok": True, "title": candidate.get("title"),
-                    "bytes": downloaded.get("bytes"),
-                    "content_type": downloaded.get("content_type"),
-                    "license": downloaded.get("license"),
-                    "source_page": downloaded.get("source_page"),
-                }
-                break
-            except Exception as exc:
-                download_error = str(exc)[:180]
-                downloaded = None
-                if os.path.exists(downloaded_path):
-                    os.remove(downloaded_path)
-
-        report["checks"].append({
-            "name": "Bounded sample download and file-type validation",
-            "ok": bool(downloaded),
-            "detail": f"Downloaded {downloaded.get('bytes')} bytes." if downloaded else download_error,
-        })
-
-        ffprobe = shutil.which("ffprobe")
-        ffmpeg = shutil.which("ffmpeg")
-        if downloaded and ffprobe:
-            try:
-                probe = subprocess.run(
-                    [ffprobe, "-v", "error", "-show_entries", "format=duration,format_name",
-                     "-of", "json", downloaded_path],
-                    capture_output=True, text=True, timeout=3, check=True,
-                )
-                fmt = (json.loads(probe.stdout or "{}").get("format") or {})
-                duration = float(fmt.get("duration") or 0)
-                report["ffprobe"] = {
-                    "ok": duration > 0, "duration_seconds": round(duration, 2),
-                    "format": fmt.get("format_name", ""),
-                }
-            except Exception as exc:
-                report["ffprobe"] = {"ok": False, "error": str(exc)[:160]}
-        report["checks"].append({
-            "name": "FFprobe video validation",
-            "ok": bool((report.get("ffprobe") or {}).get("ok")),
-            "detail": (
-                f"Readable video; {report['ffprobe']['duration_seconds']} seconds."
-                if (report.get("ffprobe") or {}).get("ok")
-                else ("Skipped: no relevant sample was downloaded." if not downloaded else "FFprobe unavailable or the sample could not be inspected within 3 seconds.")
-            ),
-        })
-
-        if downloaded and ffmpeg and (report.get("ffprobe") or {}).get("ok"):
-            normalized_path = os.path.join(temp_dir, "normalized.mp4")
-            try:
-                converted = subprocess.run(
-                    [ffmpeg, "-y", "-v", "error", "-threads", "1", "-i", downloaded_path,
-                     "-t", "3", "-vf",
-                     "scale=640:360:force_original_aspect_ratio=decrease,"
-                     "pad=640:360:(ow-iw)/2:(oh-ih)/2",
-                     "-an", "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast",
-                     "-pix_fmt", "yuv420p", "-movflags", "+faststart", normalized_path],
-                    capture_output=True, text=True, timeout=8,
-                )
-                normalized_bytes = os.path.getsize(normalized_path) if os.path.exists(normalized_path) else 0
-                report["ffmpeg"] = {
-                    "ok": converted.returncode == 0 and normalized_bytes > 0,
-                    "output_bytes": normalized_bytes,
-                    "error": (converted.stderr or "")[-300:] if converted.returncode else "",
-                }
-            except Exception as exc:
-                report["ffmpeg"] = {"ok": False, "error": str(exc)[:160]}
-        report["checks"].append({
-            "name": "FFmpeg normalization",
-            "ok": bool((report.get("ffmpeg") or {}).get("ok")),
-            "detail": (
-                f"3-second sample normalized ({report['ffmpeg']['output_bytes']} bytes)."
-                if (report.get("ffmpeg") or {}).get("ok")
-                else ("Skipped: no valid sample was available." if not downloaded else "FFmpeg unavailable or the short normalization test failed.")
-            ),
-        })
-        report["passed"] = bool(report["checks"]) and all(item["ok"] for item in report["checks"])
-        return jsonify(report)
-    except Exception:
-        logger.exception("Educational Studio footage diagnostics failed")
-        return jsonify({
-            "ok": False, "error": "Diagnostics failed safely. Check application logs.",
-            "checks": report["checks"], "credits_used": 0,
-        }), 200
-    finally:
-        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 @movie_studio_bp.route('/script-studio/media-search', methods=['GET'])
