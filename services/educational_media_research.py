@@ -176,6 +176,39 @@ def search_pixabay(query: str, media_type: str = "all", limit: int = 8, session=
     return results
 
 
+_RELEVANCE_STOP_WORDS = {
+    "a", "an", "and", "are", "at", "by", "close", "comparison", "demonstration",
+    "demonstrates", "for", "from", "in", "into", "is", "it", "of", "on", "or",
+    "show", "showing", "the", "to", "using", "with", "video", "footage", "shot",
+    "camera", "scene", "visual", "direction", "macro", "side", "view", "overview",
+    "professional", "high", "definition", "real", "time", "making", "process",
+}
+
+
+def _relevance_terms(value: str) -> set[str]:
+    """Return meaningful, lightly normalized words for conservative title matching."""
+    terms = set()
+    for word in re.findall(r"[a-z0-9]+", str(value or "").lower()):
+        if len(word) < 3 or word in _RELEVANCE_STOP_WORDS:
+            continue
+        # Normalize simple English plurals so 'panel' and 'panels' can match.
+        if len(word) > 4 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+            word = word[:-1]
+        terms.add(word)
+    return terms
+
+
+def is_relevant_media_result(query: str, item: dict[str, Any], minimum_matches: int = 2) -> bool:
+    """Reject technically valid media whose title does not describe the requested subject."""
+    query_terms = _relevance_terms(query)
+    title_terms = _relevance_terms(item.get("title") or "")
+    if not query_terms or not title_terms:
+        return False
+    matched = len(query_terms & title_terms)
+    required = min(max(1, minimum_matches), len(query_terms))
+    return matched >= required and (matched / len(query_terms)) >= 0.5
+
+
 def search_educational_media(query: str, media_type: str = "all", limit: int = 8) -> list[dict[str, Any]]:
     """Aggregate free sources, deduplicate URLs and rank exact title matches first."""
     query = _clean_query(query)
@@ -190,14 +223,17 @@ def search_educational_media(query: str, media_type: str = "all", limit: int = 8
 
     seen = set()
     unique = []
-    terms = set(query.lower().split())
+    terms = _relevance_terms(query)
     for item in results:
         url = item["download_url"]
         if url in seen:
             continue
         seen.add(url)
-        title_terms = set(item["title"].lower().split())
-        item["relevance"] = round(len(terms & title_terms) / max(1, len(terms)), 2)
+        title_terms = _relevance_terms(item.get("title") or "")
+        matched = sorted(terms & title_terms)
+        item["relevance_matches"] = len(matched)
+        item["relevance_terms"] = len(terms)
+        item["relevance"] = round(len(matched) / max(1, len(terms)), 2)
         unique.append(item)
     unique.sort(key=lambda item: (item["relevance"], bool(item["license"])), reverse=True)
     return unique[: max(1, min(int(limit) * 3, 40))]

@@ -10,6 +10,7 @@ from services.educational_media_research import (
     _normalise_result,
     download_educational_asset,
     search_educational_media,
+    is_relevant_media_result,
     search_openverse,
     search_wikimedia,
 )
@@ -224,3 +225,19 @@ def test_download_enforces_caller_supplied_size_limit():
                 "source_page": "https://commons.wikimedia.org/wiki/File:Sample",
             }, target, session=session, max_bytes=1024)
         assert not os.path.exists(target)
+
+
+
+def test_relevance_filter_rejects_unrelated_video_title():
+    item = {"title": "Flash Talk Roman Spacecraft Overview"}
+    assert is_relevant_media_result("solar panels generating electricity", item) is False
+
+
+def test_relevance_filter_accepts_subject_matching_video_title():
+    item = {"title": "Solar panel installation and electricity generation"}
+    assert is_relevant_media_result("solar panels generating electricity", item) is True
+
+
+def test_relevance_filter_requires_two_matches_for_multiword_queries():
+    item = {"title": "Electricity generation from spacecraft systems"}
+    assert is_relevant_media_result("solar panels generating electricity", item) is False
