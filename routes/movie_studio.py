@@ -898,6 +898,13 @@ def script_studio_footage_diagnostics():
         for candidate in videos[:3]:
             try:
                 downloaded = download_educational_asset(candidate, downloaded_path)
+                if not str(downloaded.get("content_type") or "").startswith("video/"):
+                    try:
+                        os.remove(downloaded_path)
+                    except OSError:
+                        pass
+                    downloaded = None
+                    raise MediaResearchError("The selected video result did not download as a video file.")
                 report["download"] = {
                     "ok": True, "title": candidate.get("title"),
                     "bytes": downloaded.get("bytes"),
