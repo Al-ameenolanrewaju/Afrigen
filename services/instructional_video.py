@@ -1210,7 +1210,8 @@ def run_pending_instructional_video_jobs() -> bool:
 def start_instructional_production_job(
     app_obj, user_id: int, raw_script: str,
     language_mode: str = "both", visual_mode: str = "storyboard",
-    voice_id: str = "en-NG-AbeoNeural", sync: bool = False,
+    voice_id: str = "en-NG-AbeoNeural", target_duration_minutes: int = 3,
+    sync: bool = False,
 ) -> Tuple[bool, Dict]:
     """Persist a Script Studio job; production runs through the recoverable DB queue."""
     parsed = parse_production_script(raw_script)
@@ -1229,7 +1230,8 @@ def start_instructional_production_job(
             "progress": 5 if sync else 0,
             "stage": "Starting synchronous test render..." if sync else "Queued for 1080p production...",
             "language_mode": language_mode, "visual_mode": visual_mode,
-            "voice_id": voice_id, "scenes_count": len(parsed["scenes"]), "outputs": {},
+            "voice_id": voice_id, "scenes_count": len(parsed["scenes"]),
+            "target_duration_minutes": int(target_duration_minutes), "outputs": {},
         }),
     )
     db.session.add(record)
