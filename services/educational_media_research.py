@@ -7,6 +7,7 @@ are metadata only; downloads are explicit, size-limited and host-allowlisted.
 from __future__ import annotations
 
 import mimetypes
+import html
 import os
 import re
 from typing import Any
@@ -50,17 +51,17 @@ def _normalise_result(item: dict[str, Any], source: str) -> dict[str, Any] | Non
 
     license_name = item.get("license") or item.get("license_name") or ""
     license_url = item.get("license_url") or item.get("license_version") or ""
-    title = re.sub(r"<[^>]*>", "", str(item.get("title") or "Untitled media")).strip()
+    title = html.unescape(re.sub(r"<[^>]*>", "", str(item.get("title") or "Untitled media"))).strip()
     return {
         "source": source,
         "title": title[:240],
         "media_type": item.get("media_type") or item.get("type") or "image",
         "preview_url": item.get("thumbnail") or item.get("thumbnail_url") or item.get("preview_url"),
         "download_url": url,
-        "creator": str(item.get("creator") or item.get("author") or "")[:160],
+        "creator": html.unescape(re.sub(r"<[^>]*>", "", str(item.get("creator") or item.get("author") or "")))[:160],
         "license": str(license_name)[:100],
         "license_url": str(license_url)[:500],
-        "attribution": str(item.get("attribution") or "")[:500],
+        "attribution": html.unescape(re.sub(r"<[^>]*>", "", str(item.get("attribution") or "")))[:500],
         "source_page": str(item.get("foreign_landing_url") or item.get("page_url") or "")[:1000],
     }
 
@@ -204,12 +205,34 @@ def download_educational_asset(asset: dict[str, Any], destination: str, session=
     if not asset.get("license") or not asset.get("source_page"):
         raise MediaResearchError("The asset is missing required licence or source information.")
 
-    response = session.get(url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT, stream=True)
+    # Validate every redirect target to prevent an allowlisted URL from redirecting
+    # downloads to an arbitrary host or private network endpoint.
+    current_url = url
+    response = None
+    for _ in range(4):
+        parsed_current = urlparse(current_url)
+        if parsed_current.scheme != "https" or parsed_current.hostname not in ALLOWED_HOSTS:
+            raise MediaResearchError("The download redirected to a host that is not approved.")
+        response = session.get(
+            current_url, headers={"User-Agent": USER_AGENT},
+            timeout=TIMEOUT, stream=True, allow_redirects=False,
+        )
+        if response.status_code not in {301, 302, 303, 307, 308}:
+            break
+        next_url = response.headers.get("Location")
+        if not next_url:
+            raise MediaResearchError("The media source returned an invalid redirect.")
+        from urllib.parse import urljoin
+        current_url = urljoin(current_url, next_url)
+    else:
+        raise MediaResearchError("The media source exceeded the redirect limit.")
+    if response is None:
+        raise MediaResearchError("The media source returned no response.")
     response.raise_for_status()
     content_type = (response.headers.get("Content-Type") or "").split(";")[0].lower()
     if not (content_type.startswith("image/") or content_type.startswith("video/")):
         raise MediaResearchError("The source did not return an image or video file.")
-    suffix = os.path.splitext(parsed.path)[1].lower()
+    suffix = os.path.splitext(urlparse(current_url).path)[1].lower()
     allowed_extensions = VIDEO_EXTENSIONS if content_type.startswith("video/") else IMAGE_EXTENSIONS
     if suffix and suffix not in allowed_extensions:
         raise MediaResearchError("The downloaded file extension does not match its media type.")
