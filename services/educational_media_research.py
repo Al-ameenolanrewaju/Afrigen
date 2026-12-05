@@ -62,7 +62,7 @@ def _normalise_result(item: dict[str, Any], source: str) -> dict[str, Any] | Non
         "license": str(license_name)[:100],
         "license_url": str(license_url)[:500],
         "attribution": html.unescape(re.sub(r"<[^>]*>", "", str(item.get("attribution") or "")))[:500],
-        "source_page": str(item.get("foreign_landing_url") or item.get("page_url") or "")[:1000],
+        "source_page": str(item.get("source_page") or item.get("foreign_landing_url") or item.get("page_url") or "")[:1000],
     }
 
 
