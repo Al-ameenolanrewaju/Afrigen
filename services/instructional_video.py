@@ -714,7 +714,7 @@ def _compact_scene_video_query(scene: Dict, fallback: str = "") -> str:
     stop_words = {
         "a", "an", "and", "are", "at", "by", "close", "closeup", "close-up",
         "for", "from", "in", "into", "is", "it", "of", "on", "or", "show",
-        "showing", "the", "to", "using", "with", "video", "footage", "shot",
+        "showing", "the", "to", "under", "using", "with", "video", "footage", "shot",
         "camera", "scene", "visual", "direction", "demonstration", "demonstrates",
         "open", "chassis", "comparison", "macro", "side", "teardown", "shot",
         "technician", "mat", "housing", "extreme", "closeup", "lens", "show",
