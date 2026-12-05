@@ -37,6 +37,31 @@ from models import Notification, UserContent, db
 
 logger = logging.getLogger(__name__)
 
+
+def _refund_script_studio_job(row, meta, reason="Educational Studio generation refund"):
+    """Refund a charged Script Studio job once; metadata makes retries idempotent."""
+    if not isinstance(meta, dict):
+        meta = {}
+    try:
+        cost = int(meta.get("credit_cost") or 0)
+        if cost <= 0 or not meta.get("credit_charged") or meta.get("credit_refunded"):
+            return False
+        from models import CreditLedger, User
+        user = db.session.get(User, row.user_id)
+        if not user:
+            logger.error("Cannot refund Script Studio job %s: user %s missing", row.id, row.user_id)
+            return False
+        user.credits = int(user.credits or 0) + cost
+        db.session.add(CreditLedger(user_id=user.id, delta=cost, reason=f"{reason} (job {row.id})"))
+        meta["credit_refunded"] = True
+        meta["credit_refund_reason"] = reason
+        row.content_metadata = json.dumps(meta)
+        return True
+    except Exception:
+        logger.exception("Script Studio credit refund failed for job %s", getattr(row, "id", None))
+        raise
+
+
 OUTPUT_DIR = os.path.join("static", "uploads", "instructional_videos")
 
 
@@ -87,7 +112,7 @@ def parse_production_script(raw_text: str) -> Dict:
             block,
         )
         vo_en_m = re.search(
-            r"(?ims)(?:\[Voiceover\s*-\s*English[^\]]*\]\s*:|^Narration\s*:?)\s*[“\"]?(.+?)[”\"]?\s*(?=\n(?:SCENE\s+\d+|OPENING|CONCLUSION|[-=]{4,})|\Z)",
+            r"(?ims)(?:\[Voiceover\s*-\s*English[^\]]*\]\s*:|^Narration\s*:?)\s*[“\"]?(.+?)[”\"]?\s*(?=\n(?:\[Voiceover|SCENE\s+\d+|OPENING|CONCLUSION|[-=]{4,})|\Z)",
             block,
         )
         vo_pcm_m = re.search(
@@ -197,8 +222,9 @@ def _generate_16_9_scene_image(prompt: str, master_context: str = "") -> str:
     """Generate a scene still with Cloudflare Workers AI only; never call paid providers."""
     full_prompt = (
         f"{prompt}. {master_context[:180]}. "
-        "Wide landscape 16:9 instructional barbering workshop image, realistic high-detail "
-        "clipper components, accurate blade geometry, professional studio lighting, no text."
+        "Wide landscape 16:9 educational visual that accurately illustrates the supplied scene, "
+        "with subject-specific objects, realistic proportions, clear composition, professional "
+        "studio lighting, and no text or invented labels."
     ).strip()
 
     from services.cloudflare_ai import generate_cloudflare_image
@@ -348,8 +374,9 @@ def render_broadcast_scene_segment(
     ffmpeg_exe: str,
     temp_dir: str,
     scene_index: int = 1,
+    subtitle_text: str = "",
 ) -> None:
-    """Render one 1920x1080 @ 30fps scene segment with Pillow overlays and synced audio."""
+    """Render one 1920x1080 @ 30fps scene with timed burned-in subtitles."""
     duration_seconds = max(3.0, float(duration_seconds))
     total_frames = max(90, int(round(duration_seconds * 30)))
     filters = []
@@ -362,12 +389,13 @@ def render_broadcast_scene_segment(
         )
     else:
         cmd_inputs = ["-loop", "1", "-framerate", "30", "-i", visual_path]
-        # Keep storyboard stills static during encoding. The previous
-        # per-frame zoompan + upscale filter exceeded the Render worker's
-        # 360-second limit on 45-second 1080p scenes.
+        # Restrained Ken Burns movement prevents frozen storyboard slides.
+        # This render runs on the GitHub Actions worker, not the web service.
         filters.append(
-            "scale=1920:1080:force_original_aspect_ratio=increase,"
-            "crop=1920:1080,setsar=1"
+            "scale=2048:1152:force_original_aspect_ratio=increase,"
+            "crop=2048:1152,zoompan=z='min(zoom+0.00045,1.12)':"
+            f"d={total_frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            "s=1920x1080:fps=30,setsar=1"
         )
 
     overlay_path = None
@@ -392,6 +420,29 @@ def render_broadcast_scene_segment(
             overlay_path = None
         else:
             cmd_inputs.extend(["-loop", "1", "-framerate", "30", "-i", overlay_path])
+
+    # Build short, word-timed captions from the exact narration text.
+    if subtitle_text and subtitle_text.strip():
+        words = subtitle_text.split()
+        chunks = [" ".join(words[i:i + 8]) for i in range(0, len(words), 8)]
+        srt_path = os.path.join(temp_dir, "captions_{}.srt".format(scene_index))
+        total_time = max(1.0, duration_seconds - 0.15)
+        weights = [max(1, len(chunk)) for chunk in chunks]
+        weight_total = sum(weights) or 1
+        cursor = 0.0
+        def srt_time(seconds):
+            millis = int(round(seconds * 1000))
+            hours, millis = divmod(millis, 3600000)
+            minutes, millis = divmod(millis, 60000)
+            secs, millis = divmod(millis, 1000)
+            return "{:02}:{:02}:{:02},{:03}".format(hours, minutes, secs, millis)
+        with open(srt_path, "w", encoding="utf-8") as caption_file:
+            for number, (chunk, weight) in enumerate(zip(chunks, weights), start=1):
+                end = min(total_time, cursor + total_time * weight / weight_total)
+                caption_file.write("{}\n{} --> {}\n{}\n\n".format(number, srt_time(cursor), srt_time(end), chunk))
+                cursor = end
+        safe_srt = srt_path.replace("\\", "\\\\").replace(":", "\\:")
+        filters.append("subtitles='{}':force_style='FontName=DejaVu Sans,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=48'".format(safe_srt))
 
     filters.append("format=yuv420p")
     vf_chain = ",".join(filters)
@@ -648,6 +699,42 @@ def _create_clipper_anatomy_visual(output_path: str) -> str:
     return output_path
 
 
+def _research_free_scene_image(query: str, destination: str) -> Optional[Dict]:
+    """Find and validate one openly licensed still for a scene; return attribution."""
+    try:
+        from services.educational_media_research import search_educational_media, download_educational_asset
+        results = search_educational_media(query, media_type="image", limit=6)
+        for item in results:
+            if not item.get("license") or not item.get("source_page"):
+                continue
+            if float(item.get("relevance") or 0) < 0.15:
+                continue
+            candidate = destination + ".download"
+            try:
+                downloaded = download_educational_asset(item, candidate)
+                from PIL import Image
+                with Image.open(candidate) as source:
+                    source.convert("RGB").save(destination, format="JPEG", quality=92, optimize=True)
+                os.remove(candidate)
+                return {
+                    "source": item.get("source"), "title": item.get("title"),
+                    "creator": item.get("creator"), "license": item.get("license"),
+                    "license_url": item.get("license_url"), "source_page": item.get("source_page"),
+                    "attribution": item.get("attribution"), "bytes": downloaded.get("bytes"),
+                }
+            except Exception:
+                try:
+                    if os.path.exists(candidate):
+                        os.remove(candidate)
+                except OSError:
+                    pass
+                logger.warning("Skipping an unusable educational reference image", exc_info=True)
+        return None
+    except Exception:
+        logger.warning("Free educational media discovery failed; using the visual fallback", exc_info=True)
+        return None
+
+
 def produce_instructional_videos(
     user_id: int,
     parsed_script: Dict,
@@ -656,6 +743,7 @@ def produce_instructional_videos(
     voice_id: str = "en-NG-AbeoNeural",
     scene_media_overrides: Optional[Dict[int, Tuple[str, bool]]] = None,
     job_content_id: Optional[int] = None,
+    target_duration_minutes: int = 3,
 ) -> Dict:
     """Produce broadcast-spec 1080p30 instructional video(s) for EN and/or Pidgin."""
     import imageio_ffmpeg
@@ -733,6 +821,11 @@ def produce_instructional_videos(
 
             vis_prompt = sc.get("visual_direction") or sc.get("title") or master_prompt
             asset_path, is_video = None, False
+            attribution = None
+            _update_progress(
+                min(29, 10 + int(((idx - 1) / max(1, len(scenes))) * 19)),
+                "Generating visual for scene {}/{}...".format(idx, len(scenes)),
+            )
             if visual_mode == "ai_video":
                 # User explicitly approved exactly three FAL scene generations.
                 # Never silently replace a failed paid video with a still image.
@@ -740,25 +833,32 @@ def produce_instructional_videos(
                 asset_path = _generate_16_9_scene_video(vis_prompt, master_prompt, duration="10")
                 is_video = True
             else:
-                asset_path = _generate_16_9_scene_image(vis_prompt, master_prompt)
-                is_video = False
+                query = " ".join(part for part in (course, lesson, sc.get("title") or "", vis_prompt) if part).strip()[:240]
+                researched_path = os.path.join(temp_dir, f"researched_scene_{s_num}.jpg")
+                attribution = _research_free_scene_image(query, researched_path)
+                if attribution:
+                    asset_path, is_video = researched_path, False
+                else:
+                    asset_path, is_video = _generate_16_9_scene_image(vis_prompt, master_prompt), False
 
             visual_assets[s_num] = (asset_path, is_video)
             asset_url = _persist_scene_asset(asset_path, s_num, is_video)
             if asset_url and job_content_id:
-                saved_assets[str(s_num)] = {"url": asset_url, "kind": "video" if is_video else "image"}
+                saved_assets[str(s_num)] = {
+                    "url": asset_url,
+                    "kind": "video" if is_video else "image",
+                    **({"attribution": attribution} if not is_video and attribution else {}),
+                }
                 _update_progress(
                     min(30, 10 + int((idx / max(1, len(scenes))) * 20)),
                     f"Scene {s_num} visual saved; continuing production...",
                     scene_assets=saved_assets,
+                    media_attributions={
+                        str(number): saved.get("attribution")
+                        for number, saved in saved_assets.items()
+                        if saved.get("attribution")
+                    },
                 )
-
-        # Scene 1 contained unrelated industrial rotor footage. Replace it with
-        # a purpose-built clipper anatomy teaching board; no FAL call is made.
-        if 1 in visual_assets:
-            clipper_board = os.path.join(temp_dir, "clipper_anatomy_board.png")
-            _create_clipper_anatomy_visual(clipper_board)
-            visual_assets[1] = (clipper_board, False)
 
         if job_content_id:
             _update_progress(
@@ -783,10 +883,11 @@ def produce_instructional_videos(
                 first_visual, first_is_video = visual_assets[int(scenes[0].get("scene_number") or 1)]
                 render_broadcast_scene_segment(
                     visual_path=first_visual, audio_path=opening_audio, is_video_visual=first_is_video,
-                    callout_text="CLIPPER ANATOMY  |  MOTOR TYPES  |  CALIBRATION",
-                    header_badge="EDUMINDS VOCATIONAL TRAINING | WEEK 3",
+                    callout_text="",
+                    header_badge=lesson[:85],
                     duration_seconds=opening_duration, output_segment_path=opening_path,
                     ffmpeg_exe=ffmpeg_exe, temp_dir=temp_dir, scene_index=90 + lang_idx,
+                    subtitle_text=parsed_script["opening_vo"],
                 )
                 segment_paths.append(opening_path)
             for idx, sc in enumerate(scenes, start=1):
@@ -808,20 +909,9 @@ def produce_instructional_videos(
                 else:
                     duration = max(3.0, float(sc.get("planned_duration") or 8.0))
 
-                header_text = f"EDUMINDS | WEEK 3 | SCENE {s_num}"[:85]
+                header_text = f"{lesson} | SCENE {s_num}"[:85]
                 callout_text = sc.get("callout") or ""
 
-                # The client's supplied brief uses "Display" and inline
-                # measurement instructions rather than explicit On-Screen
-                # Callout tags. Add concise, lesson-specific graphics so the
-                # visuals never render as an unlabelled slideshow.
-                required_scene_labels = {
-                    1: "ELECTROMAGNETIC MOTOR  |  7,200 SPM\\nHIGH-TORQUE ROTARY MOTOR",
-                    2: "MOVING BLADE: 0.3–0.5 mm BEHIND\\nKEEP BLADES PARALLEL  |  TIGHTEN ALTERNATELY",
-                    3: "TAPER: 0.5 mm CLOSED  →  2.4 mm OPEN\\nPOWER SCREW: CLOCKWISE TO CHATTER, BACK ¼ TURN",
-                }
-                if lang == "en":
-                    callout_text = required_scene_labels.get(s_num, callout_text) or callout_text
                 if idx == len(scenes) and sop and not callout_text:
                     callout_text = sop
 
@@ -837,6 +927,7 @@ def produce_instructional_videos(
                     ffmpeg_exe=ffmpeg_exe,
                     temp_dir=temp_dir,
                     scene_index=idx * 10 + lang_idx,
+                    subtitle_text=vo_text,
                 )
                 segment_paths.append(seg_path)
                 # Persist a heartbeat after each expensive render so the queue's
@@ -853,16 +944,26 @@ def produce_instructional_videos(
                 last_visual, last_is_video = visual_assets[int(scenes[-1].get("scene_number") or len(scenes))]
                 render_broadcast_scene_segment(
                     visual_path=last_visual, audio_path=conclusion_audio, is_video_visual=last_is_video,
-                    callout_text="Motor anatomy  |  Blade alignment  |  Taper adjustment  |  Power calibration",
-                    header_badge="LESSON SUMMARY", duration_seconds=conclusion_duration,
+                    callout_text="",
+                    header_badge=f"{lesson} | SUMMARY"[:85], duration_seconds=conclusion_duration,
                     output_segment_path=conclusion_path, ffmpeg_exe=ffmpeg_exe,
                     temp_dir=temp_dir, scene_index=99 + lang_idx,
+                    subtitle_text=parsed_script["conclusion_vo"],
                 )
                 segment_paths.append(conclusion_path)
                 _update_progress(min(92, base_pct + 52), f"{lang_label}: conclusion rendered; assembling master...")
 
             master_local = os.path.join(temp_dir, f"master_{lang}_{uuid.uuid4().hex[:8]}.mp4")
             master_broadcast_mp4(segment_paths, master_local, ffmpeg_exe=ffmpeg_exe, temp_dir=temp_dir)
+            target_seconds = max(1, int(target_duration_minutes or 3)) * 60
+            actual_seconds = probe_media_duration(master_local, ffmpeg_exe=ffmpeg_exe)
+            # Never publish a materially under-length master as complete.
+            if actual_seconds < target_seconds - 1.0:
+                raise RuntimeError(
+                    f"{lang_label} render is too short: {actual_seconds:.1f}s; "
+                    f"selected duration requires at least {target_seconds - 1:.0f}s. "
+                    "The job will be marked failed and its credits refunded."
+                )
             saved_url = _save_output_asset(master_local, f"afrigen_edu_{lang}_{uuid.uuid4().hex[:8]}.mp4")
             outputs[lang] = saved_url
 
@@ -874,6 +975,8 @@ def produce_instructional_videos(
                     "progress": 100,
                     "stage": "Broadcast master ready",
                     "outputs": outputs,
+                    "actual_duration_seconds": {lang: round(probe_media_duration(path, ffmpeg_exe=ffmpeg_exe), 2) for lang, path in outputs.items() if path},
+                    "target_duration_minutes": int(target_duration_minutes or 3),
                     "spec": "1920x1080 @ 30fps | H.264 High@4.1 (+faststart) | AAC 48kHz -14 LUFS",
                 })
                 row.status = "ready"
@@ -899,6 +1002,7 @@ def produce_instructional_videos(
                 if row:
                     meta = json.loads(row.content_metadata or "{}")
                     meta.update({"progress": 0, "stage": f"Failed: {exc}", "error": str(exc)})
+                    _refund_script_studio_job(row, meta, "Educational Studio failed duration validation or rendering")
                     row.status = "failed"
                     row.content_metadata = json.dumps(meta)
                     db.session.commit()
@@ -1067,6 +1171,7 @@ def run_pending_instructional_video_jobs() -> bool:
                     "safe_to_retry": complete_saved_video_set,
                 })
                 stale_row.status = "failed"
+                _refund_script_studio_job(stale_row, stale_meta, "Educational Studio interrupted job refund")
             stale_row.content_metadata = json.dumps(stale_meta)
             stale_row.updated_at = now
         if stale_rows:
@@ -1098,6 +1203,7 @@ def run_pending_instructional_video_jobs() -> bool:
             visual_mode=meta.get("visual_mode", "storyboard"),
             voice_id=meta.get("voice_id", "en-NG-AbeoNeural"),
             job_content_id=job_id,
+            target_duration_minutes=int(meta.get("target_duration_minutes") or 3),
         )
         return True
     except Exception as exc:
@@ -1144,7 +1250,8 @@ def run_pending_instructional_video_jobs() -> bool:
 def start_instructional_production_job(
     app_obj, user_id: int, raw_script: str,
     language_mode: str = "both", visual_mode: str = "storyboard",
-    voice_id: str = "en-NG-AbeoNeural", sync: bool = False,
+    voice_id: str = "en-NG-AbeoNeural", target_duration_minutes: int = 3,
+    credit_cost: int = 0, sync: bool = False,
 ) -> Tuple[bool, Dict]:
     """Persist a Script Studio job; production runs through the recoverable DB queue."""
     parsed = parse_production_script(raw_script)
@@ -1163,7 +1270,12 @@ def start_instructional_production_job(
             "progress": 5 if sync else 0,
             "stage": "Starting synchronous test render..." if sync else "Queued for 1080p production...",
             "language_mode": language_mode, "visual_mode": visual_mode,
-            "voice_id": voice_id, "scenes_count": len(parsed["scenes"]), "outputs": {},
+            "voice_id": voice_id, "scenes_count": len(parsed["scenes"]),
+            "target_duration_minutes": int(target_duration_minutes),
+            "credit_cost": max(0, int(credit_cost)),
+            "credit_charged": int(credit_cost) > 0,
+            "credit_refunded": False,
+            "outputs": {},
         }),
     )
     db.session.add(record)
@@ -1175,6 +1287,7 @@ def start_instructional_production_job(
             result = produce_instructional_videos(
                 user_id=user_id, parsed_script=parsed, language_mode=language_mode,
                 visual_mode=visual_mode, voice_id=voice_id, job_content_id=record_id,
+                target_duration_minutes=target_duration_minutes,
             )
             return True, {"job_id": record_id, **result}
         except Exception as exc:

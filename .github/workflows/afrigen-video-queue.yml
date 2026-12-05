@@ -1,12 +1,11 @@
 name: Afrigen video queue
-# Queue workers must never run from feature or audit branches.
-# Recovery retry trigger: queue dispatches on worker-code changes on main only.
+# Educational Studio test worker: feature branch only. Never merge or deploy main.
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - main
+      - feature/educational-studio-media-research
     paths:
       - ".github/workflows/afrigen-video-queue.yml"
       - "services/instructional_video.py"

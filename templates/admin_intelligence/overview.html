@@ -7,6 +7,7 @@
     <div class="ai-brand"><span class="ai-mark">A</span><div><strong>AFRIGEN</strong><small>ADMIN INTELLIGENCE</small></div></div>
     <div class="ai-nav-label">WORKSPACE</div>
     <a class="ai-nav active" href="{{ url_for('admin_intelligence.overview') }}"><i class="fa-solid fa-chart-pie"></i> Executive overview</a>
+<a class="ai-nav" href="{{ url_for('admin_intelligence.educational_studio') }}"><i class="fa-solid fa-clapperboard"></i> Educational Studio monitoring</a>
     <div class="ai-nav-label">INTELLIGENCE</div>
     {% for endpoint, label, icon in [
       ('users','User intelligence','fa-users'),('finance','Financial intelligence','fa-wallet'),

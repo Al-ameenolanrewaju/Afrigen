@@ -275,3 +275,72 @@ def settings():
     data = _dashboard_data(days, start, end, previous_start)
     return render_template("admin_intelligence/department.html",
         department="Administration & Settings", active="settings", intelligence=data, period=str(days))
+
+
+@admin_intelligence.route("/educational-studio")
+@admin_required
+def educational_studio():
+    """Read-only operational view of Educational Studio jobs and their saved outputs."""
+    import json
+    from models import UserContent, User
+
+    status_filter = (request.args.get("status") or "").strip().lower()
+    query = UserContent.query.filter(
+        UserContent.source.in_(("script_studio", "educational_studio"))
+    )
+    if status_filter in {"ready", "failed", "processing", "pending", "queued"}:
+        query = query.filter(func.lower(UserContent.status) == status_filter)
+    jobs = query.order_by(UserContent.created_at.desc()).limit(250).all()
+
+    rows = []
+    for item in jobs:
+        try:
+            meta = json.loads(item.content_metadata or "{}")
+            if not isinstance(meta, dict):
+                meta = {}
+        except (TypeError, ValueError):
+            meta = {}
+        user = db.session.get(User, item.user_id)
+        outputs = meta.get("outputs") if isinstance(meta.get("outputs"), dict) else {}
+        durations = meta.get("actual_duration_seconds") if isinstance(meta.get("actual_duration_seconds"), dict) else {}
+        credit_cost = int(meta.get("credit_cost") or meta.get("credit_cost_charged") or 0)
+        charged = bool(meta.get("credit_charged"))
+        refunded = bool(meta.get("credit_refunded"))
+        rows.append({
+            "id": item.id,
+            "user_id": item.user_id,
+            "username": getattr(user, "username", None) or "Unknown user",
+            "email": getattr(user, "email", None) or "",
+            "title": item.title or "Educational Studio generation",
+            "prompt": item.body or item.summary or "",
+            "status": (item.status or "unknown").lower(),
+            "created_at": item.created_at,
+            "updated_at": item.updated_at,
+            "language_mode": meta.get("language_mode") or "—",
+            "visual_mode": meta.get("visual_mode") or "—",
+            "target_minutes": meta.get("target_duration_minutes"),
+            "stage": meta.get("stage") or meta.get("progress_message") or "",
+            "progress": meta.get("progress"),
+            "credit_cost": credit_cost,
+            "credit_charged": charged,
+            "credit_refunded": refunded,
+            "outputs": outputs,
+            "durations": durations,
+            "file_url": item.file_url,
+            "error": meta.get("error") or meta.get("error_message") or "",
+            "metadata": meta,
+        })
+
+    all_jobs = UserContent.query.filter(
+        UserContent.source.in_(("script_studio", "educational_studio"))
+    )
+    total = all_jobs.count()
+    ready = all_jobs.filter(func.lower(UserContent.status).in_(("ready", "completed"))).count()
+    failed = all_jobs.filter(func.lower(UserContent.status) == "failed").count()
+    active = all_jobs.filter(func.lower(UserContent.status).in_(("pending", "queued", "processing", "generating"))).count()
+    charged_credits = sum(row["credit_cost"] for row in rows if row["credit_charged"] and not row["credit_refunded"])
+    return render_template(
+        "admin_intelligence/educational_studio.html",
+        jobs=rows, total=total, ready=ready, failed=failed, active=active,
+        charged_credits=charged_credits, status_filter=status_filter,
+    )

@@ -1,0 +1,80 @@
+{% extends "admin_base.html" %}
+{% block title %}Educational Studio Monitoring{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin-intelligence.css') }}">
+<style>
+.es-monitor{max-width:1500px;margin:0 auto;padding:28px 24px;color:var(--text,#172033)}
+.es-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+.es-head h1{margin:4px 0;font-size:clamp(25px,4vw,36px)}
+.es-muted{color:var(--muted,#778196);font-size:13px}
+.es-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:20px 0}
+.es-kpi,.es-job{background:var(--panel,#fff);border:1px solid var(--line,#e6eaf0);border-radius:14px;padding:17px}
+.es-kpi span{display:block;color:var(--muted,#778196);font-size:12px}.es-kpi strong{display:block;font-size:27px;margin-top:5px}
+.es-filter{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:20px 0}
+.es-filter select,.es-filter button{padding:10px 13px;border:1px solid var(--line,#dce2ea);border-radius:9px;background:var(--panel,#fff);color:inherit}
+.es-job{margin:14px 0}.es-job summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:15px;align-items:center;flex-wrap:wrap}
+.es-job summary::-webkit-details-marker{display:none}.es-job-title{font-weight:700}.es-pill{display:inline-block;border-radius:20px;padding:5px 10px;font-size:11px;font-weight:700;background:#eef2f7}
+.es-pill.ready,.es-pill.completed{background:#e7f7ed;color:#176b38}.es-pill.failed{background:#ffeded;color:#a12b2b}.es-pill.processing,.es-pill.pending,.es-pill.queued{background:#fff4df;color:#875400}
+.es-details{border-top:1px solid var(--line,#e6eaf0);margin-top:15px;padding-top:15px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.es-field{min-width:0}.es-field label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted,#778196);margin-bottom:5px}.es-field p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+.es-media{display:flex;gap:12px;flex-wrap:wrap}.es-media video{width:min(100%,420px);max-height:240px;background:#111;border-radius:10px}.es-media a{display:inline-block;margin:7px 10px 0 0;font-size:13px}
+.es-wide{grid-column:1/-1}.es-error{color:#a12b2b;background:#fff1f1;padding:10px;border-radius:8px}
+@media(max-width:760px){.es-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.es-details{grid-template-columns:1fr}.es-monitor{padding:18px 12px}}
+</style>
+<div class="es-monitor">
+  <div class="es-head">
+    <div><span class="es-muted">AFRIGEN / ADMIN INTELLIGENCE / STUDIO</span><h1>Educational Studio Monitoring</h1><div class="es-muted">Live records from saved Studio jobs. This page is read-only.</div></div>
+    <a href="{{ url_for('admin_intelligence.overview') }}">← Back to Admin Intelligence</a>
+  </div>
+  <section class="es-kpis">
+    <article class="es-kpi"><span>Total Studio jobs</span><strong>{{ total }}</strong></article>
+    <article class="es-kpi"><span>Completed / ready</span><strong>{{ ready }}</strong></article>
+    <article class="es-kpi"><span>Failed jobs</span><strong>{{ failed }}</strong></article>
+    <article class="es-kpi"><span>Active jobs</span><strong>{{ active }}</strong></article>
+  </section>
+  <div class="es-muted">Credits charged on the latest 250 listed records (excluding recorded refunds): <strong>{{ charged_credits }}</strong>. This is not a lifetime ledger reconciliation.</div>
+  <form class="es-filter" method="get">
+    <label for="status">Filter by status</label>
+    <select name="status" id="status">
+      <option value="" {% if not status_filter %}selected{% endif %}>All statuses</option>
+      {% for state in ['ready','processing','pending','queued','failed'] %}<option value="{{ state }}" {% if status_filter==state %}selected{% endif %}>{{ state|title }}</option>{% endfor %}
+    </select>
+    <button type="submit">Apply filter</button>
+    <a href="{{ url_for('admin_intelligence.educational_studio') }}">Clear</a>
+  </form>
+  {% for job in jobs %}
+  <details class="es-job">
+    <summary>
+      <span><span class="es-job-title">#{{ job.id }} · {{ job.title }}</span><br><span class="es-muted">{{ job.username }} · {{ job.email }} · {{ job.created_at.strftime('%d %b %Y, %H:%M') if job.created_at else 'Date unavailable' }}</span></span>
+      <span class="es-pill {{ job.status }}">{{ job.status|title }}</span>
+    </summary>
+    <div class="es-details">
+      <div class="es-field"><label>Owner</label><p>{{ job.username }} (user #{{ job.user_id }})<br>{{ job.email }}</p></div>
+      <div class="es-field"><label>Job configuration</label><p>Target: {{ job.target_minutes or '—' }} minute(s)<br>Languages: {{ job.language_mode }}<br>Visual mode: {{ job.visual_mode }}</p></div>
+      <div class="es-field"><label>Current stage / progress</label><p>{{ job.stage or 'No stage recorded' }}{% if job.progress is not none %} · {{ job.progress }}%{% endif %}</p></div>
+      <div class="es-field"><label>Credits</label><p>{{ job.credit_cost }} credits · Charged: {{ 'Yes' if job.credit_charged else 'No' }} · Refunded: {{ 'Yes' if job.credit_refunded else 'No' }}</p></div>
+      <div class="es-field es-wide"><label>Original request / prompt</label><p>{{ job.prompt or 'No prompt stored on this record.' }}</p></div>
+      <div class="es-field es-wide"><label>Generated videos</label>
+        <div class="es-media">
+          {% for lang, url in job.outputs.items() if url %}
+          <div><strong>{{ 'English' if lang in ['en','english'] else 'Nigerian Pidgin' if lang in ['pcm','pidgin'] else lang|title }}</strong>
+            {% if job.durations.get(lang) %}<span class="es-muted"> · {{ '%.1f'|format(job.durations.get(lang)|float) }} sec</span>{% endif %}
+            <video controls preload="metadata" src="{{ url }}"></video><a href="{{ url }}" target="_blank" rel="noopener">Open video</a><a href="{{ url }}" download>Download</a>
+          </div>
+          {% endfor %}
+          {% if not job.outputs and job.file_url %}<div><video controls preload="metadata" src="{{ job.file_url }}"></video><a href="{{ job.file_url }}" target="_blank" rel="noopener">Open / download saved output</a></div>{% endif %}
+          {% if not job.outputs and not job.file_url %}<p class="es-muted">No output URL recorded for this job.</p>{% endif %}
+        </div>
+      </div>
+      {% if job.error %}<div class="es-field es-wide"><label>Recorded error</label><p class="es-error">{{ job.error }}</p></div>{% endif %}
+      <div class="es-field"><label>Last updated</label><p>{{ job.updated_at.strftime('%d %b %Y, %H:%M:%S') if job.updated_at else '—' }}</p></div>
+      <div class="es-field"><label>Job record ID</label><p>{{ job.id }}</p></div>
+      <div class="es-field es-wide"><label>Stored job metadata</label><p>{{ job.metadata|tojson(indent=2) }}</p></div>
+    </div>
+  </details>
+  {% else %}
+  <article class="es-job"><p>No Educational Studio jobs matched this filter.</p></article>
+  {% endfor %}
+  <div class="es-muted">Showing up to 250 most recent Studio jobs. Worker execution logs and external queue events are not shown unless they are persisted in the job metadata.</div>
+</div>
+{% endblock %}
