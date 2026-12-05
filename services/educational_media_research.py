@@ -24,7 +24,7 @@ ALLOWED_HOSTS = {
     "media.openverse.org",
     "cdn.pixabay.com",
     "videos.pexels.com",
-    "player.vimeo.com",\n    "videos.pexels.com",
+    "player.vimeo.com",
 }
 VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov", ".ogv"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
