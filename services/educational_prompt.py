@@ -22,7 +22,7 @@ MAX_SCRIPT_LENGTH = 50000
 TIMEOUT = (10, 90)
 
 
-def generate_educational_script(prompt: str, adapter=None) -> dict:
+def generate_educational_script(prompt: str, adapter=None, language_mode: str = "both") -> dict:
     prompt = re.sub(r"\s+", " ", str(prompt or "")).strip()
     if not prompt:
         raise EducationalPromptError("Paste a topic or learning prompt to continue.")
@@ -53,20 +53,50 @@ def generate_educational_script(prompt: str, adapter=None) -> dict:
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": prompt},
     ]
-    try:
-        raw = adapter.generate(
-            messages,
-            model=model or None,
-            temperature=0.35,
-            max_tokens=6500,
-            response_format={"type": "json_object"},
-        )
-    except Exception as exc:
-        raise EducationalPromptError("The lesson planner is temporarily unavailable. Please try again.") from exc
-    try:
-        lesson = json.loads(raw)
-    except (TypeError, ValueError) as exc:
-        raise EducationalPromptError("The lesson could not be prepared. Please try a more specific prompt.") from exc
+    lesson = None
+    last_error = None
+    # Models occasionally omit one required scene field. Repair once before
+    # validation so a recoverable formatting omission never becomes a user error.
+    for attempt in range(2):
+        try:
+            raw = adapter.generate(
+                messages,
+                model=model or None,
+                temperature=0.25 if attempt else 0.35,
+                max_tokens=6500,
+                response_format={"type": "json_object"},
+            )
+            candidate = json.loads(raw)
+            scenes_candidate = candidate.get("scenes") if isinstance(candidate, dict) else None
+            complete = isinstance(scenes_candidate, list) and 4 <= len(scenes_candidate) <= 7
+            if complete:
+                for item in scenes_candidate:
+                    if not isinstance(item, dict) or not str(item.get("visual_direction") or "").strip() or not str(item.get("vo_en") or "").strip():
+                        complete = False
+                        break
+                    if language_mode in {"both", "pcm"} and not str(item.get("vo_pcm") or "").strip():
+                        complete = False
+                        break
+            if complete:
+                lesson = candidate
+                break
+            last_error = "incomplete scene fields"
+            messages = [
+                {"role": "system", "content": system_prompt + " IMPORTANT: Every scene MUST contain non-empty visual_direction and vo_en. When the requested output includes Nigerian Pidgin, every scene MUST also contain non-empty vo_pcm. Do not omit any required field. Return only complete JSON."},
+                {"role": "user", "content": prompt},
+                {"role": "assistant", "content": raw if isinstance(raw, str) else json.dumps(candidate)},
+                {"role": "user", "content": "Repair the JSON. Keep all useful content, fill every missing required field, and return the complete JSON object only."},
+            ]
+        except (TypeError, ValueError) as exc:
+            last_error = exc
+            messages = [
+                {"role": "system", "content": system_prompt + " Return valid JSON only. Ensure every scene has complete required fields."},
+                {"role": "user", "content": prompt},
+            ]
+        except Exception as exc:
+            raise EducationalPromptError("The lesson planner is temporarily unavailable. Please try again.") from exc
+    if lesson is None:
+        raise EducationalPromptError("We couldn't complete the lesson plan this time. Please try Generate again; your prompt and settings are still saved.")
 
     scenes = lesson.get("scenes")
     if not isinstance(scenes, list) or not 4 <= len(scenes) <= 7:
@@ -88,8 +118,10 @@ def generate_educational_script(prompt: str, adapter=None) -> dict:
         callout = str(scene.get("callout") or "")[:260]
         narration = str(scene.get("vo_en") or "")[:2600]
         pidgin_narration = str(scene.get("vo_pcm") or "")[:2600]
-        if not visual.strip() or not narration.strip() or not pidgin_narration.strip():
-            raise EducationalPromptError("The lesson planner returned a scene without visuals or narration.")
+        if not visual.strip() or not narration.strip():
+            raise EducationalPromptError("We couldn't complete one of the lesson scenes. Please try Generate again; your prompt and settings are still saved.")
+        if language_mode in {"both", "pcm"} and not pidgin_narration.strip():
+            raise EducationalPromptError("We couldn't prepare the Nigerian Pidgin narration. Please try Generate again; your prompt and settings are still saved.")
         lines.extend([
             f"SCENE {index} — {title}",
             f"Visual Direction: {visual}",
