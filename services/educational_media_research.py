@@ -83,7 +83,7 @@ def search_wikimedia(query: str, limit: int = 8, session=requests, media_type: s
     }
     response = session.get(
         "https://commons.wikimedia.org/w/api.php", params=params,
-        headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT,
+        headers={"User-Agent": USER_AGENT}, timeout=timeout,
     )
     response.raise_for_status()
     payload = response.json()
@@ -252,8 +252,8 @@ def download_educational_asset(asset: dict[str, Any], destination: str, session=
                 if not chunk:
                     continue
                 total += len(chunk)
-                if total > MAX_DOWNLOAD_BYTES:
-                    raise MediaResearchError("Asset exceeds the 80 MB download limit.")
+                if total > max_bytes:
+                    raise MediaResearchError(f"Asset exceeds the {max_bytes // (1024 * 1024)} MB download limit.")
                 output.write(chunk)
         if total == 0:
             raise MediaResearchError("The source returned an empty file.")
