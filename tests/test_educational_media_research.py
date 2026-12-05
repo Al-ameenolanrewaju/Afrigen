@@ -200,3 +200,27 @@ def test_video_search_does_not_mix_in_stills_or_openverse_images(monkeypatch):
     results = search_educational_media("heart beating", media_type="video", limit=5)
     assert len(results) == 1
     assert results[0]["media_type"] == "video"
+
+
+
+def test_wikimedia_search_accepts_short_timeout():
+    session = Mock()
+    session.get.return_value.json.return_value = {"query": {"pages": {}}}
+    search_wikimedia("solar panels", session=session, media_type="video", timeout=(2, 4))
+    assert session.get.call_args.kwargs["timeout"] == (2, 4)
+
+
+def test_download_enforces_caller_supplied_size_limit():
+    session = Mock()
+    response = Mock(status_code=200, headers={"Content-Type": "video/mp4"})
+    response.iter_content.return_value = [b"x" * 1024, b"y" * 1024]
+    session.get.return_value = response
+    with tempfile.TemporaryDirectory() as folder:
+        target = os.path.join(folder, "sample.mp4")
+        with pytest.raises(MediaResearchError, match="1 MB download limit"):
+            download_educational_asset({
+                "download_url": "https://upload.wikimedia.org/sample.mp4",
+                "license": "CC BY 4.0",
+                "source_page": "https://commons.wikimedia.org/wiki/File:Sample",
+            }, target, session=session, max_bytes=1024)
+        assert not os.path.exists(target)
