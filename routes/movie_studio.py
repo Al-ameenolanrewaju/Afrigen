@@ -416,6 +416,53 @@ def script_studio():
     return render_template('main/movie_studio/script_studio.html', jobs=jobs)
 
 
+@movie_studio_bp.route('/script-studio/generate', methods=['POST'])
+@login_required
+@limiter.exempt
+def script_studio_generate():
+    """Accept one learner prompt and handle lesson planning + queueing server-side."""
+    if not can_access_movie_studio(current_user):
+        return jsonify({"ok": False, "error": "Director tier required."}), 403
+
+    payload = request.get_json(silent=True) or {}
+    ok_prompt, prompt = validate_clean_text(
+        payload.get("prompt"), field_name="Prompt", required=True, max_length=4000
+    )
+    if not ok_prompt:
+        return jsonify({"ok": False, "error": prompt}), 400
+
+    try:
+        from services.educational_prompt import generate_educational_script, EducationalPromptError
+        from services.instructional_video import start_instructional_production_job
+
+        lesson = generate_educational_script(prompt)
+        ok, info = start_instructional_production_job(
+            app_obj=current_app._get_current_object(),
+            user_id=current_user.id,
+            raw_script=lesson["script"],
+            language_mode="en",
+            visual_mode="storyboard",
+            voice_id="en-NG-AbeoNeural",
+            sync=False,
+        )
+        if not ok:
+            return jsonify({"ok": False, "error": info.get("error", "Could not queue this lesson.")}), 400
+        return jsonify({
+            "ok": True,
+            "job_id": info.get("job_id"),
+            "status": "queued",
+            "message": "Your lesson is being prepared and rendered.",
+        }), 202
+    except EducationalPromptError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    except requests.RequestException:
+        logger.exception("Educational prompt planning request failed")
+        return jsonify({"ok": False, "error": "The lesson planner is temporarily unavailable. Please try again."}), 503
+    except Exception:
+        logger.exception("Could not start prompt-only Educational Studio production")
+        return jsonify({"ok": False, "error": "We couldn't start this video. Please try again."}), 500
+
+
 @movie_studio_bp.route('/script-studio/parse', methods=['POST'])
 @login_required
 @limiter.exempt
