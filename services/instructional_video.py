@@ -363,12 +363,13 @@ def render_broadcast_scene_segment(
         )
     else:
         cmd_inputs = ["-loop", "1", "-framerate", "30", "-i", visual_path]
-        # Keep storyboard stills static during encoding. The previous
-        # per-frame zoompan + upscale filter exceeded the Render worker's
-        # 360-second limit on 45-second 1080p scenes.
+        # Restrained Ken Burns movement prevents frozen storyboard slides.
+        # This render runs on the GitHub Actions worker, not the web service.
         filters.append(
-            "scale=1920:1080:force_original_aspect_ratio=increase,"
-            "crop=1920:1080,setsar=1"
+            "scale=2048:1152:force_original_aspect_ratio=increase,"
+            "crop=2048:1152,zoompan=z='min(zoom+0.00045,1.12)':"
+            f"d={total_frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            "s=1920x1080:fps=30,setsar=1"
         )
 
     overlay_path = None
@@ -828,8 +829,8 @@ def produce_instructional_videos(
                 first_visual, first_is_video = visual_assets[int(scenes[0].get("scene_number") or 1)]
                 render_broadcast_scene_segment(
                     visual_path=first_visual, audio_path=opening_audio, is_video_visual=first_is_video,
-                    callout_text="CLIPPER ANATOMY  |  MOTOR TYPES  |  CALIBRATION",
-                    header_badge="EDUMINDS VOCATIONAL TRAINING | WEEK 3",
+                    callout_text="",
+                    header_badge=lesson[:85],
                     duration_seconds=opening_duration, output_segment_path=opening_path,
                     ffmpeg_exe=ffmpeg_exe, temp_dir=temp_dir, scene_index=90 + lang_idx,
                 )
@@ -853,7 +854,7 @@ def produce_instructional_videos(
                 else:
                     duration = max(3.0, float(sc.get("planned_duration") or 8.0))
 
-                header_text = f"EDUMINDS | WEEK 3 | SCENE {s_num}"[:85]
+                header_text = f"{lesson} | SCENE {s_num}"[:85]
                 callout_text = sc.get("callout") or ""
 
                 if idx == len(scenes) and sop and not callout_text:
@@ -887,8 +888,8 @@ def produce_instructional_videos(
                 last_visual, last_is_video = visual_assets[int(scenes[-1].get("scene_number") or len(scenes))]
                 render_broadcast_scene_segment(
                     visual_path=last_visual, audio_path=conclusion_audio, is_video_visual=last_is_video,
-                    callout_text="Motor anatomy  |  Blade alignment  |  Taper adjustment  |  Power calibration",
-                    header_badge="LESSON SUMMARY", duration_seconds=conclusion_duration,
+                    callout_text="",
+                    header_badge=f"{lesson} | SUMMARY"[:85], duration_seconds=conclusion_duration,
                     output_segment_path=conclusion_path, ffmpeg_exe=ffmpeg_exe,
                     temp_dir=temp_dir, scene_index=99 + lang_idx,
                 )
