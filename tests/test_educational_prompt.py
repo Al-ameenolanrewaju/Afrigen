@@ -4,10 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from services.educational_prompt import (
-    EducationalPromptError,
-    generate_educational_script,
-)
+from services.educational_prompt import EducationalPromptError, generate_educational_script
 
 
 def _lesson_payload():
@@ -28,48 +25,45 @@ def _lesson_payload():
     }
 
 
-def test_prompt_planner_returns_parser_compatible_script(monkeypatch):
-    monkeypatch.setenv("GROQ_API_KEY", "test-key")
-    session = Mock()
-    response = Mock()
-    response.json.return_value = {
-        "choices": [{"message": {"content": json.dumps(_lesson_payload())}}]
-    }
-    session.post.return_value = response
+class FakeGroqAdapter:
+    is_enabled = True
 
-    result = generate_educational_script("Explain the water cycle", session=session)
+    def __init__(self, payload=None):
+        self.payload = payload or _lesson_payload()
+        self.messages = None
+
+    def generate(self, messages, **kwargs):
+        self.messages = messages
+        return json.dumps(self.payload)
+
+
+def test_prompt_planner_returns_parser_compatible_script():
+    adapter = FakeGroqAdapter()
+    result = generate_educational_script("Explain the water cycle", adapter=adapter)
 
     assert result["scenes"] == 4
     assert result["lesson"] == "The Water Cycle"
     assert "SCENE 1" in result["script"]
     assert "[Voiceover - English (EN)]:" in result["script"]
-    response.raise_for_status.assert_called_once()
+    assert adapter.messages[1]["content"] == "Explain the water cycle"
 
 
-def test_prompt_planner_requires_api_configuration(monkeypatch):
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+def test_prompt_planner_requires_provider_configuration():
+    adapter = Mock()
+    adapter.is_enabled = False
     with pytest.raises(EducationalPromptError, match="temporarily unavailable"):
-        generate_educational_script("Explain photosynthesis")
+        generate_educational_script("Explain photosynthesis", adapter=adapter)
 
 
-def test_prompt_planner_rejects_empty_and_oversized_prompts(monkeypatch):
-    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+def test_prompt_planner_rejects_empty_and_oversized_prompts():
     with pytest.raises(EducationalPromptError):
-        generate_educational_script("   ")
+        generate_educational_script("   ", adapter=FakeGroqAdapter())
     with pytest.raises(EducationalPromptError):
-        generate_educational_script("x" * 4001)
+        generate_educational_script("x" * 4001, adapter=FakeGroqAdapter())
 
 
-def test_prompt_planner_rejects_incomplete_scene_plan(monkeypatch):
-    monkeypatch.setenv("GROQ_API_KEY", "test-key")
-    session = Mock()
-    response = Mock()
+def test_prompt_planner_rejects_incomplete_scene_plan():
     payload = _lesson_payload()
     payload["scenes"] = payload["scenes"][:2]
-    response.json.return_value = {
-        "choices": [{"message": {"content": json.dumps(payload)}}]
-    }
-    session.post.return_value = response
-
     with pytest.raises(EducationalPromptError, match="incomplete scene plan"):
-        generate_educational_script("Explain photosynthesis", session=session)
+        generate_educational_script("Explain photosynthesis", adapter=FakeGroqAdapter(payload))
