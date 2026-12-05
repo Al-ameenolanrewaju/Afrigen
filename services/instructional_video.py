@@ -197,8 +197,9 @@ def _generate_16_9_scene_image(prompt: str, master_context: str = "") -> str:
     """Generate a scene still with Cloudflare Workers AI only; never call paid providers."""
     full_prompt = (
         f"{prompt}. {master_context[:180]}. "
-        "Wide landscape 16:9 instructional barbering workshop image, realistic high-detail "
-        "clipper components, accurate blade geometry, professional studio lighting, no text."
+        "Wide landscape 16:9 educational visual that accurately illustrates the supplied scene, "
+        "with subject-specific objects, realistic proportions, clear composition, professional "
+        "studio lighting, and no text or invented labels."
     ).strip()
 
     from services.cloudflare_ai import generate_cloudflare_image
