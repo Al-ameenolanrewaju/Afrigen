@@ -44,8 +44,17 @@
     method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json','X-CSRFToken':form.querySelector('[name="csrf_token"]').value},
     body:new URLSearchParams(new FormData(form))
    });
-   const data=await response.json();
-   if(!response.ok||!data.checks) throw new Error(data.error||'Diagnostics failed.');
+   const raw=await response.text();
+   let data={};
+   if(raw.trim()){
+    try{data=JSON.parse(raw);}catch(parseError){
+     const detail=raw.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,220);
+     throw new Error('Server returned an unreadable response (HTTP '+response.status+'). '+(detail||'Please check the application logs.'));
+    }
+   }else{
+    throw new Error('Server returned an empty response (HTTP '+response.status+'). The diagnostic may have timed out; no lesson was generated.');
+   }
+   if(!response.ok||!Array.isArray(data.checks)) throw new Error(data.error||('Diagnostics failed (HTTP '+response.status+').'));
    summary.innerHTML='<span class="fd-status '+(data.passed?'fd-pass':'fd-fail')+'">'+(data.passed?'ALL CHECKS PASSED':'SOME CHECKS FAILED')+'</span> <span class="fd-muted small">· '+data.video_results+' video result(s) · '+data.licensed_results+' with licence + source page · '+data.credits_used+' credits used</span>';
    data.checks.forEach(item=>{
     const row=document.createElement('div'); row.className='fd-check';
