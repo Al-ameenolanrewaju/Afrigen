@@ -37,6 +37,31 @@ from models import Notification, UserContent, db
 
 logger = logging.getLogger(__name__)
 
+
+def _refund_script_studio_job(row, meta, reason="Educational Studio generation refund"):
+    """Refund a charged Script Studio job once; metadata makes retries idempotent."""
+    if not isinstance(meta, dict):
+        meta = {}
+    try:
+        cost = int(meta.get("credit_cost") or 0)
+        if cost <= 0 or not meta.get("credit_charged") or meta.get("credit_refunded"):
+            return False
+        from models import CreditLedger, User
+        user = db.session.get(User, row.user_id)
+        if not user:
+            logger.error("Cannot refund Script Studio job %s: user %s missing", row.id, row.user_id)
+            return False
+        user.credits = int(user.credits or 0) + cost
+        db.session.add(CreditLedger(user_id=user.id, delta=cost, reason=f"{reason} (job {row.id})"))
+        meta["credit_refunded"] = True
+        meta["credit_refund_reason"] = reason
+        row.content_metadata = json.dumps(meta)
+        return True
+    except Exception:
+        logger.exception("Script Studio credit refund failed for job %s", getattr(row, "id", None))
+        raise
+
+
 OUTPUT_DIR = os.path.join("static", "uploads", "instructional_videos")
 
 
