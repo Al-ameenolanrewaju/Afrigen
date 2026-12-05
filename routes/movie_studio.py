@@ -17,7 +17,7 @@ from models import (
     StoryboardFrame, MovieAudioTrack, MovieTimeline, MovieRenderJob, UserContent
 )
 from services.entitlements import can_access_movie_studio, get_user_entitlements
-from routes.main import admin_required
+from routes.main import admin_required, is_admin_user
 from utils.validation import validate_clean_text
 from services.movie_studio import (
     generate_screenplay_treatment, generate_character_portrait_asset,
@@ -76,7 +76,8 @@ def index():
         'main/movie_studio/index.html',
         projects=projects,
         recent_jobs=recent_jobs,
-        entitlements=entitlements
+        entitlements=entitlements,
+        is_admin=is_admin_user(current_user)
     )
 
 
@@ -389,6 +390,52 @@ def movie_media(asset_type, asset_id):
     if not url:
         abort(404)
     return _movie_media_response(url, asset_type, asset_id)
+
+
+
+# ---------- Focused Educational + Movie Studio generation monitor ----------
+
+@movie_studio_bp.route('/generation-monitor')
+@login_required
+@admin_required
+def generation_monitor():
+    """Admin-only monitor for Educational Studio and Movie Studio video jobs."""
+    from models import MovieShot
+
+    educational_rows = (
+        UserContent.query
+        .filter_by(source="script_studio", content_type="video")
+        .order_by(UserContent.created_at.desc())
+        .limit(100)
+        .all()
+    )
+    educational_jobs = []
+    for row in educational_rows:
+        try:
+            meta = json.loads(row.content_metadata or "{}")
+        except (TypeError, ValueError):
+            meta = {}
+        educational_jobs.append({"record": row, "meta": meta})
+
+    movie_shots = (
+        MovieShot.query
+        .join(MovieProject, MovieShot.project_id == MovieProject.id)
+        .order_by(MovieShot.created_at.desc())
+        .limit(100)
+        .all()
+    )
+    movie_render_jobs = (
+        MovieRenderJob.query
+        .order_by(MovieRenderJob.created_at.desc())
+        .limit(100)
+        .all()
+    )
+    return render_template(
+        "main/movie_studio/generation_monitor.html",
+        educational_jobs=educational_jobs,
+        movie_shots=movie_shots,
+        movie_render_jobs=movie_render_jobs,
+    )
 
 
 # ---------- Instructional / Script-to-Video Studio (1080p Broadcast Mastering) ----------
