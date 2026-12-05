@@ -414,7 +414,7 @@ def render_broadcast_scene_segment(
         with open(srt_path, "w", encoding="utf-8") as caption_file:
             for number, (chunk, weight) in enumerate(zip(chunks, weights), start=1):
                 end = min(total_time, cursor + total_time * weight / weight_total)
-                caption_file.write("{}\\n{} --> {}\\n{}\\n\\n".format(number, srt_time(cursor), srt_time(end), chunk))
+                caption_file.write("{}\n{} --> {}\n{}\n\n".format(number, srt_time(cursor), srt_time(end), chunk))
                 cursor = end
         safe_srt = srt_path.replace("\\", "\\\\").replace(":", "\\:")
         filters.append("subtitles='{}':force_style='FontName=DejaVu Sans,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=48'".format(safe_srt))
