@@ -41,7 +41,7 @@ class MediaResearchError(ValueError):
 def _is_allowed_media_host(host: str | None) -> bool:
     if host in ALLOWED_HOSTS:
         return True
-    return bool(host and re.fullmatch(r"ia\\d+\\.us\\.archive\\.org", host))
+    return bool(host and re.fullmatch(r"ia\d+\.us\.archive\.org", host))
 
 
 def _clean_query(value: str) -> str:
@@ -275,7 +275,7 @@ def search_nasa_videos(query: str, limit: int = 6, session=requests, timeout=TIM
         video_urls = [
             url for url in manifest if isinstance(url, str)
             and urlparse(url).hostname == "images-assets.nasa.gov"
-            and re.search(r"\\.(mp4|mov|webm)(?:$|[?#])", url, re.I)
+            and re.search(r"\.(mp4|mov|webm)(?:$|[?#])", url, re.I)
         ]
         if not video_urls:
             continue
