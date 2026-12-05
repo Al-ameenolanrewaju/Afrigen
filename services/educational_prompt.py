@@ -22,13 +22,22 @@ MAX_SCRIPT_LENGTH = 50000
 TIMEOUT = (10, 90)
 
 
-def generate_educational_script(prompt: str, adapter=None, language_mode: str = "both") -> dict:
+def generate_educational_script(prompt: str, adapter=None, language_mode: str = "both", target_duration_minutes: int = 3) -> dict:
     prompt = re.sub(r"\s+", " ", str(prompt or "")).strip()
     if not prompt:
         raise EducationalPromptError("Paste a topic or learning prompt to continue.")
     if len(prompt) > MAX_PROMPT_LENGTH:
         raise EducationalPromptError("Keep your prompt under 4,000 characters.")
 
+    allowed_durations = {1, 2, 3, 5, 10}
+    try:
+        target_duration_minutes = int(target_duration_minutes)
+    except (TypeError, ValueError):
+        target_duration_minutes = 3
+    if target_duration_minutes not in allowed_durations:
+        raise EducationalPromptError("Choose a video duration between 1 and 10 minutes.")
+
+    target_words = target_duration_minutes * 135
     from services.provider_manager import GroqAdapter
 
     adapter = adapter or GroqAdapter()
@@ -47,7 +56,12 @@ def generate_educational_script(prompt: str, adapter=None, language_mode: str = 
         "Visual directions must describe specific, relevant educational imagery, "
         "diagrams, demonstrations or real-world footage. Do not request text inside "
         "generated images. Do not invent statistics, citations, quotations or facts. "
-        "If the topic is ambiguous, make a reasonable introductory lesson."
+        "If the topic is ambiguous, make a reasonable introductory lesson. "
+        f"TARGET VIDEO LENGTH: {target_duration_minutes} minute(s). Write enough spoken "
+        f"narration across opening_vo, every scene vo_en/vo_pcm, and conclusion_vo "
+        f"for approximately {target_words} English words total (about 135 spoken words "
+        "per minute). Keep the requested duration; do not pad with silence or repeat "
+        "sentences. Distribute narration evenly across scenes."
     )
     messages = [
         {"role": "system", "content": system_prompt},
@@ -148,4 +162,5 @@ def generate_educational_script(prompt: str, adapter=None, language_mode: str = 
         "course": parsed.get("course"),
         "lesson": parsed.get("lesson"),
         "scenes": len(parsed["scenes"]),
+        "target_duration_minutes": target_duration_minutes,
     }
