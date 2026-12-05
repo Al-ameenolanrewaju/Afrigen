@@ -349,8 +349,9 @@ def render_broadcast_scene_segment(
     ffmpeg_exe: str,
     temp_dir: str,
     scene_index: int = 1,
+    subtitle_text: str = "",
 ) -> None:
-    """Render one 1920x1080 @ 30fps scene segment with Pillow overlays and synced audio."""
+    """Render one 1920x1080 @ 30fps scene with timed burned-in subtitles."""
     duration_seconds = max(3.0, float(duration_seconds))
     total_frames = max(90, int(round(duration_seconds * 30)))
     filters = []
@@ -394,6 +395,29 @@ def render_broadcast_scene_segment(
             overlay_path = None
         else:
             cmd_inputs.extend(["-loop", "1", "-framerate", "30", "-i", overlay_path])
+
+    # Build short, word-timed captions from the exact narration text.
+    if subtitle_text and subtitle_text.strip():
+        words = subtitle_text.split()
+        chunks = [" ".join(words[i:i + 8]) for i in range(0, len(words), 8)]
+        srt_path = os.path.join(temp_dir, "captions_{}.srt".format(scene_index))
+        total_time = max(1.0, duration_seconds - 0.15)
+        weights = [max(1, len(chunk)) for chunk in chunks]
+        weight_total = sum(weights) or 1
+        cursor = 0.0
+        def srt_time(seconds):
+            millis = int(round(seconds * 1000))
+            hours, millis = divmod(millis, 3600000)
+            minutes, millis = divmod(millis, 60000)
+            secs, millis = divmod(millis, 1000)
+            return "{:02}:{:02}:{:02},{:03}".format(hours, minutes, secs, millis)
+        with open(srt_path, "w", encoding="utf-8") as caption_file:
+            for number, (chunk, weight) in enumerate(zip(chunks, weights), start=1):
+                end = min(total_time, cursor + total_time * weight / weight_total)
+                caption_file.write("{}\\n{} --> {}\\n{}\\n\\n".format(number, srt_time(cursor), srt_time(end), chunk))
+                cursor = end
+        safe_srt = srt_path.replace("\\", "\\\\").replace(":", "\\:")
+        filters.append("subtitles='{}':force_style='FontName=DejaVu Sans,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=48'".format(safe_srt))
 
     filters.append("format=yuv420p")
     vf_chain = ",".join(filters)
@@ -772,6 +796,10 @@ def produce_instructional_videos(
             vis_prompt = sc.get("visual_direction") or sc.get("title") or master_prompt
             asset_path, is_video = None, False
             attribution = None
+            _update_progress(
+                min(29, 10 + int(((idx - 1) / max(1, len(scenes))) * 19)),
+                "Generating visual for scene {}/{}...".format(idx, len(scenes)),
+            )
             if visual_mode == "ai_video":
                 # User explicitly approved exactly three FAL scene generations.
                 # Never silently replace a failed paid video with a still image.
@@ -833,6 +861,7 @@ def produce_instructional_videos(
                     header_badge=lesson[:85],
                     duration_seconds=opening_duration, output_segment_path=opening_path,
                     ffmpeg_exe=ffmpeg_exe, temp_dir=temp_dir, scene_index=90 + lang_idx,
+                    subtitle_text=parsed_script["opening_vo"],
                 )
                 segment_paths.append(opening_path)
             for idx, sc in enumerate(scenes, start=1):
@@ -872,6 +901,7 @@ def produce_instructional_videos(
                     ffmpeg_exe=ffmpeg_exe,
                     temp_dir=temp_dir,
                     scene_index=idx * 10 + lang_idx,
+                    subtitle_text=vo_text,
                 )
                 segment_paths.append(seg_path)
                 # Persist a heartbeat after each expensive render so the queue's
@@ -892,6 +922,7 @@ def produce_instructional_videos(
                     header_badge=f"{lesson} | SUMMARY"[:85], duration_seconds=conclusion_duration,
                     output_segment_path=conclusion_path, ffmpeg_exe=ffmpeg_exe,
                     temp_dir=temp_dir, scene_index=99 + lang_idx,
+                    subtitle_text=parsed_script["conclusion_vo"],
                 )
                 segment_paths.append(conclusion_path)
                 _update_progress(min(92, base_pct + 52), f"{lang_label}: conclusion rendered; assembling master...")
