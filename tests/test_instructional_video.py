@@ -352,3 +352,54 @@ def test_script_studio_queue_worker_processes_queued_job_without_provider_calls(
             title="Instructional Video Mastered (1080p)",
         ).one()
         assert notification.type == "success"
+
+
+def test_script_studio_only_marks_active_jobs_for_status_polling():
+    import json
+
+    with app.app_context():
+        director = User(
+            username="reload_loop_director",
+            email="reload-loop-director@afrigen.com",
+            password="x",
+            plan="director",
+        )
+        db.session.add(director)
+        db.session.commit()
+        db.session.add_all([
+            UserContent(
+                user_id=director.id,
+                content_type="video",
+                title="Completed lesson",
+                body="Completed lesson",
+                source="script_studio",
+                status="ready",
+                content_metadata=json.dumps({"outputs": {"en": "https://storage.example.test/ready.mp4"}}),
+            ),
+            UserContent(
+                user_id=director.id,
+                content_type="video",
+                title="Queued lesson",
+                body="Queued lesson",
+                source="script_studio",
+                status="queued",
+                content_metadata=json.dumps({"progress": 0, "stage": "Queued"}),
+            ),
+        ])
+        db.session.commit()
+        director_id = director.id
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(director_id)
+        sess["_fresh"] = True
+
+    response = client.get("/movie-studio/script-studio")
+    assert response.status_code == 200
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(response.data, "html.parser")
+    cards = {card.get("data-job-status"): card for card in soup.select(".edu-job[data-job-id]")}
+    assert cards["ready"] is not None
+    assert cards["queued"] is not None
+    script = soup.find("script").string or soup.find("script").get_text()
+    assert "if (!['queued', 'processing'].includes(card.dataset.jobStatus)) return;" in script
