@@ -541,7 +541,7 @@ def script_studio_render():
     if language_mode not in {"both", "en", "pidgin", "english", "nigerian_pidgin"}:
         language_mode = "both"
     if visual_mode != "storyboard":
-        return jsonify({"ok": False, "error": "Only Macro Stills + Motion (Fast) is currently available."}), 400
+        return jsonify({"ok": False, "error": "Only Image Motion (existing still images with cinematic movement) is currently available."}), 400
     if voice_id not in {"en-NG-AbeoNeural", "en-NG-EzinneNeural"}:
         voice_id = "en-NG-AbeoNeural"
 
