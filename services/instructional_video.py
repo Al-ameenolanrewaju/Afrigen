@@ -706,6 +706,7 @@ def produce_instructional_videos(
 
             vis_prompt = sc.get("visual_direction") or sc.get("title") or master_prompt
             asset_path, is_video = None, False
+            attribution = None
             if visual_mode == "ai_video":
                 # User explicitly approved exactly three FAL scene generations.
                 # Never silently replace a failed paid video with a still image.
