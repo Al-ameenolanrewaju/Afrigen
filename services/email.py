@@ -730,3 +730,66 @@ def send_newsletter_email(to_email, subject, html_body, unsubscribe_url=None, pr
     except Exception as exc:
         logger.warning("Newsletter email failed: %s", redact_sensitive_data(str(exc)))
         return False, str(exc)
+
+def send_subscription_upgrade_email(
+    user_email,
+    username,
+    plan,
+    billing_interval,
+    credits_granted,
+    payment_reference,
+):
+    """Send a personalised confirmation for any paid Afrigen package."""
+    try:
+        safe_username = html.escape((username or "").strip() or "creator")
+        safe_plan = html.escape(str(plan or "subscription").replace("_", " ").title())
+        safe_interval = html.escape(str(billing_interval or "monthly").title())
+        safe_credits = html.escape(str(int(credits_granted or 0)))
+        safe_reference = html.escape(str(payment_reference or "—"))
+        dashboard_url = html.escape(BASE_URL.rstrip("/") + "/dashboard", quote=True)
+        content = f"""
+        <h2 style="color:#FFFFFF;font-size:24px;font-weight:600;margin:0 0 20px;letter-spacing:-0.5px;">
+            Welcome to {safe_plan}.
+        </h2>
+        <p style="color:#A1A1AA;font-size:15px;line-height:1.7;margin:0 0 20px;">
+            Hi <strong style="color:#FFFFFF;">{safe_username}</strong>, your payment has been confirmed
+            and your Afrigen subscription is now active.
+        </p>
+        <table width="100%" border="0" cellspacing="0" cellpadding="0"
+               style="background:#111111;border:1px solid #292929;border-radius:10px;margin:0 0 24px;">
+            <tr><td style="padding:18px 20px;">
+                <p style="color:#A1A1AA;font-size:12px;margin:0 0 6px;">YOUR PACKAGE</p>
+                <p style="color:#FFFFFF;font-size:20px;font-weight:600;margin:0 0 16px;">{safe_plan}</p>
+                <p style="color:#A1A1AA;font-size:12px;margin:0 0 5px;">BILLING</p>
+                <p style="color:#FFFFFF;font-size:14px;margin:0 0 16px;">{safe_interval}</p>
+                <p style="color:#A1A1AA;font-size:12px;margin:0 0 5px;">CREDITS ADDED</p>
+                <p style="color:#FFFFFF;font-size:14px;margin:0 0 16px;">{safe_credits}</p>
+                <p style="color:#A1A1AA;font-size:12px;margin:0 0 5px;">PAYMENT REFERENCE</p>
+                <p style="color:#FFFFFF;font-size:13px;margin:0;word-break:break-all;">{safe_reference}</p>
+            </td></tr>
+        </table>
+        <p style="color:#A1A1AA;font-size:14px;line-height:1.7;margin:0 0 24px;">
+            Your upgraded access is ready. Visit your dashboard to explore the features and tools
+            included with your package.
+        </p>
+        <table border="0" cellspacing="0" cellpadding="0">
+            <tr><td align="center" style="background:#EDEDED;border-radius:6px;">
+                <a href="{dashboard_url}" target="_blank"
+                   style="display:inline-block;padding:11px 24px;font-weight:600;font-size:14px;color:#000000;text-decoration:none;border-radius:6px;">
+                   Open Afrigen Dashboard
+                </a>
+            </td></tr>
+        </table>
+        """
+        resend.Emails.send({
+            "from": FROM_EMAIL,
+            "to": user_email,
+            "subject": f"Your {safe_plan} package is now active",
+            "html": get_base_email_html(content),
+        })
+        logger.info("Subscription confirmation email sent for reference %s", safe_reference)
+        return True
+    except Exception:
+        logger.exception("Subscription confirmation email failed for reference %s", payment_reference)
+        return False
+
