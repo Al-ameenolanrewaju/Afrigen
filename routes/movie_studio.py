@@ -535,6 +535,12 @@ def script_studio_generate():
                 "error": info.get("error", "Could not queue this lesson. Your credits were refunded."),
             }), 400
 
+        # Prompt-first generation must dispatch the same queue worker as the
+        # manual script-render endpoint. The queue row is committed before this
+        # best-effort notification; scheduled recovery remains a fallback.
+        from services.github_actions import dispatch_script_studio_queue
+        dispatch_script_studio_queue()
+
         return jsonify({
             "ok": True,
             "job_id": info.get("job_id"),
