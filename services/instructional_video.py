@@ -389,12 +389,22 @@ def render_broadcast_scene_segment(
         )
     else:
         cmd_inputs = ["-loop", "1", "-framerate", "30", "-i", visual_path]
-        # Restrained Ken Burns movement prevents frozen storyboard slides.
-        # This render runs on the GitHub Actions worker, not the web service.
+        # Apply a restrained, scene-varying Ken Burns move so the lesson feels
+        # like a documentary edit rather than a static slide deck. No AI video
+        # generation or additional media provider is involved.
+        move = int(scene_index or 1) % 4
+        if move == 1:
+            x_expr, y_expr = "(iw-iw/zoom)*(on/{})".format(total_frames), "ih/2-(ih/zoom/2)"
+        elif move == 2:
+            x_expr, y_expr = "(iw-iw/zoom)*(1-on/{})".format(total_frames), "ih/2-(ih/zoom/2)"
+        elif move == 3:
+            x_expr, y_expr = "iw/2-(iw/zoom/2)", "(ih-ih/zoom)*(on/{})".format(total_frames)
+        else:
+            x_expr, y_expr = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
         filters.append(
             "scale=2048:1152:force_original_aspect_ratio=increase,"
-            "crop=2048:1152,zoompan=z='min(zoom+0.00045,1.12)':"
-            f"d={total_frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            "crop=2048:1152,zoompan=z='min(zoom+0.00035,1.10)':"
+            f"d={total_frames}:x='{x_expr}':y='{y_expr}':"
             "s=1920x1080:fps=30,setsar=1"
         )
 
@@ -839,7 +849,27 @@ def produce_instructional_videos(
                 if attribution:
                     asset_path, is_video = researched_path, False
                 else:
-                    asset_path, is_video = _generate_16_9_scene_image(vis_prompt, master_prompt), False
+                    # Reuse an already available still from this lesson rather
+                    # than calling a paid image-generation provider. A single
+                    # suitable visual can support multiple scenes through
+                    # scene-specific motion, callouts and narration.
+                    reusable = next(
+                        ((number, path_and_kind[0]) for number, path_and_kind in visual_assets.items()
+                         if not path_and_kind[1] and os.path.isfile(path_and_kind[0])),
+                        None,
+                    )
+                    if not reusable:
+                        raise RuntimeError(
+                            f"No usable still image is available for scene {s_num}. "
+                            "Add or restore a lesson image before generating; no paid image provider was called."
+                        )
+                    source_scene, asset_path = reusable
+                    is_video = False
+                    attribution = {
+                        "source": "reused_lesson_image",
+                        "title": f"Reused visual from scene {source_scene}",
+                        "reused_from_scene": source_scene,
+                    }
 
             visual_assets[s_num] = (asset_path, is_video)
             asset_url = _persist_scene_asset(asset_path, s_num, is_video)
