@@ -762,6 +762,7 @@ def produce_instructional_videos(
     temp_dir = tempfile.mkdtemp(prefix="afrigen_edu_")
     overrides = scene_media_overrides or {}
     outputs: Dict[str, str] = {}
+    actual_durations: Dict[str, float] = {}
 
     def _read_job_meta() -> Dict:
         if not job_content_id:
@@ -957,13 +958,17 @@ def produce_instructional_videos(
             master_broadcast_mp4(segment_paths, master_local, ffmpeg_exe=ffmpeg_exe, temp_dir=temp_dir)
             target_seconds = max(1, int(target_duration_minutes or 3)) * 60
             actual_seconds = probe_media_duration(master_local, ffmpeg_exe=ffmpeg_exe)
-            # Never publish a materially under-length master as complete.
-            if actual_seconds < target_seconds - 1.0:
+            # Treat the selected duration as a minimum content target with a
+            # small tolerance. A normal finished lesson should be about 20–40s
+            # longer than the selection; never trim narration to force a cap.
+            minimum_seconds = target_seconds + 15.0
+            if actual_seconds < minimum_seconds:
                 raise RuntimeError(
                     f"{lang_label} render is too short: {actual_seconds:.1f}s; "
-                    f"selected duration requires at least {target_seconds - 1:.0f}s. "
+                    f"selected duration requires approximately {target_seconds + 20:.0f}–{target_seconds + 40:.0f}s. "
                     "The job will be marked failed and its credits refunded."
                 )
+            actual_durations[lang] = round(actual_seconds, 2)
             saved_url = _save_output_asset(master_local, f"afrigen_edu_{lang}_{uuid.uuid4().hex[:8]}.mp4")
             outputs[lang] = saved_url
 
@@ -975,7 +980,7 @@ def produce_instructional_videos(
                     "progress": 100,
                     "stage": "Broadcast master ready",
                     "outputs": outputs,
-                    "actual_duration_seconds": {lang: round(probe_media_duration(path, ffmpeg_exe=ffmpeg_exe), 2) for lang, path in outputs.items() if path},
+                    "actual_duration_seconds": actual_durations,
                     "target_duration_minutes": int(target_duration_minutes or 3),
                     "spec": "1920x1080 @ 30fps | H.264 High@4.1 (+faststart) | AAC 48kHz -14 LUFS",
                 })
