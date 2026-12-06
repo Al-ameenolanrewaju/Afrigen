@@ -346,7 +346,6 @@ def generate():
     if style not in {'cinematic', 'realistic', 'anime', 'african', 'social', 'movie'}:
         style = 'cinematic'
     action = request.form.get('action', 'generate')
-    add_voiceover = request.form.get('add_voiceover')
     aspect_ratio = request.form.get('aspect_ratio', '16:9')
     if aspect_ratio not in {'16:9', '9:16', '1:1'}:
         aspect_ratio = '16:9'
@@ -418,7 +417,9 @@ def generate():
 
         print(f"GENERATION request_id={request_id} status=submitted fal_request_id={result['request_id']}")
 
-        wants_voiceover = (add_voiceover == '1' and current_user.plan == 'pro')
+        # Voiceover is now the default for every subscription tier, including Free.
+        # Keep this server-side so clients cannot accidentally submit silent videos.
+        wants_voiceover = True
         generation = Generation(
             user_id=current_user.id,
             original_prompt=prompt,
