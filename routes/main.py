@@ -2306,75 +2306,63 @@ def initialize_payment_director_annual():
 
 
 @main.route('/payment/callback')
-@login_required
 def payment_callback():
-    reference = request.args.get('reference')
+    """Verify the return reference with Paystack and fulfil without a login session."""
+    reference = (request.args.get('reference') or '').strip()
     if not reference:
         flash('Payment reference not found!', 'danger')
         return redirect(url_for('main.upgrade'))
 
-    headers = {"Authorization": f"Bearer {os.environ.get('PAYSTACK_SECRET_KEY')}"}
-    response = http_requests.get(
-        f"https://api.paystack.co/transaction/verify/{reference}",
-        headers=headers, timeout=10
-    )
-    result = response.json()
-    data = result.get('data', {}) if result.get('status') else {}
-    amount = data.get('amount')
+    try:
+        headers = {"Authorization": f"Bearer {os.environ.get('PAYSTACK_SECRET_KEY')}"}
+        response = http_requests.get(
+            f"https://api.paystack.co/transaction/verify/{reference}",
+            headers=headers,
+            timeout=15,
+        )
+        result = response.json()
+        transaction = result.get('data') if result.get('status') else None
+        if (
+            not isinstance(transaction, dict)
+            or str(transaction.get('reference') or '') != reference
+        ):
+            flash('We could not verify this payment yet. Please contact support if you were charged.', 'warning')
+            return redirect(url_for('main.upgrade'))
 
-    # Verify payment status, payer email, metadata user_id, AND that the amount
-    # is one we actually charge (so the tier can't be downgraded by paying less).
-    from services.pricing import get_subscription_payment_details
-    payment_details = get_subscription_payment_details(amount)
-    verified = (
-        result.get('status')
-        and data.get('status') == 'success'
-        and data.get('currency') == 'NGN'
-        and data.get('customer', {}).get('email', '').strip().lower() == current_user.email.strip().lower()
-        and str((data.get('metadata') or {}).get('user_id')) == str(current_user.id)
-        and payment_details is not None
-    )
-
-    if not verified:
-        flash('Payment verification failed!', 'danger')
+        from services.paystack_fulfillment import apply_verified_paystack_payment
+        fulfillment = apply_verified_paystack_payment(transaction)
+    except Exception:
+        db.session.rollback()
+        logger.exception("Paystack callback verification/fulfilment failed")
+        flash('Your payment is being checked. Please contact support if your account is not upgraded shortly.', 'warning')
         return redirect(url_for('main.upgrade'))
 
-    # Idempotency: each Paystack reference may grant credits exactly once.
-    # Without this, revisiting an old successful callback URL would refill
-    # credits for free (Paystack keeps returning "success" for the reference).
-    if Payment.query.filter_by(reference=reference).first():
+    if not fulfillment.get('ok'):
+        logger.warning(
+            "Paystack callback not applied reference=%s outcome=%s",
+            reference,
+            fulfillment.get('outcome'),
+        )
+        flash('Payment verification needs attention. Please contact support; do not pay again.', 'warning')
+        return redirect(url_for('main.upgrade'))
+
+    if fulfillment.get('outcome') == 'payment_applied':
+        try:
+            from services.email import send_pro_upgrade_email
+            user = db.session.get(User, fulfillment['user_id'])
+            if user:
+                send_pro_upgrade_email(user.email, user.username)
+        except Exception:
+            logger.exception("Paystack upgrade email failed reference=%s", reference)
+
+    if fulfillment.get('outcome') == 'duplicate_payment':
         flash('This payment has already been applied. ⭐', 'info')
+    else:
+        flash(f"Payment successful! Welcome to {fulfillment.get('plan', 'your new plan').title()}! ⭐", 'success')
+
+    if current_user.is_authenticated:
         return redirect(url_for('main.dashboard'))
-
-    # Tier and credits are resolved from the same configurable price table
-    # used by checkout and the public pricing pages.
-    new_plan, grant, is_annual = payment_details
-    current_user.plan = new_plan
-    current_user.credits = (current_user.credits or 0) + grant
-    from models import CreditLedger
-    db.session.add(CreditLedger(user_id=current_user.id, delta=grant, reason=f'Paystack {new_plan} {"annual" if is_annual else "monthly"} grant'))
-    db.session.add(Payment(
-        user_id=current_user.id,
-        reference=reference,
-        amount=amount,
-        plan='annual' if is_annual else 'monthly'
-    ))
-
-    try:
-        db.session.commit()
-    except IntegrityError:
-        # Reference was recorded concurrently (e.g. the webhook beat us to it).
-        db.session.rollback()
-        flash('This payment has already been applied. ⭐', 'info')
-        return redirect(url_for('main.dashboard'))
-
-    try:
-        from services.email import send_pro_upgrade_email
-        send_pro_upgrade_email(current_user.email, current_user.username)
-    except Exception as e:
-        print(f"Email error: {e}")
-    flash(f'Payment successful! Welcome to {new_plan.title()}! ⭐', 'success')
-    return redirect(url_for('main.dashboard'))
+    return redirect(url_for('auth.login', next=url_for('main.dashboard')))
 
 
 # ---------- Downloads with ad gate ----------
@@ -2905,9 +2893,7 @@ def payment_webhook():
     from services.webhook_tasks import enqueue_webhook_task, write_paystack_log
 
     def queue_log(outcome, verified):
-        enqueue_webhook_task(
-            lambda: write_paystack_log(raw_body, verified, outcome)
-        )
+        enqueue_webhook_task(lambda: write_paystack_log(raw_body, verified, outcome))
 
     if not paystack_secret or not signature:
         queue_log('signature_failed', False)
@@ -2916,78 +2902,46 @@ def payment_webhook():
     expected = hmac.new(
         paystack_secret.encode('utf-8'),
         body,
-        hashlib.sha512
+        hashlib.sha512,
     ).hexdigest()
-
     if not hmac.compare_digest(signature, expected):
         queue_log('signature_failed', False)
-        enqueue_webhook_task(
-            lambda: alert_once(
-                'paystack-signature',
-                'Paystack webhook signature failure',
-                'A Paystack webhook was rejected because its signature did not verify.',
-            )
-        )
+        enqueue_webhook_task(lambda: alert_once(
+            'paystack-signature',
+            'Paystack webhook signature failure',
+            'A Paystack webhook was rejected because its signature did not verify.',
+        ))
         return '', 400
 
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
         queue_log('invalid_payload', True)
         return '', 400
 
     enqueue_webhook_task(lambda: clear_alert('paystack-signature'))
-    from services.pricing import get_subscription_payment_details
     outcome = 'ignored'
     try:
-        if data.get('event') == 'charge.success':
-            charge = data.get('data', {})
-            reference = charge.get('reference')
-            user_id = (charge.get('metadata') or {}).get('user_id')
-            amount = charge.get('amount')
-            customer_email = (charge.get('customer') or {}).get('email') or ''
-            user = User.query.get(user_id) if user_id else None
+        if payload.get('event') == 'charge.success':
+            transaction = payload.get('data')
+            from services.paystack_fulfillment import apply_verified_paystack_payment
+            fulfillment = apply_verified_paystack_payment(transaction)
+            outcome = fulfillment.get('outcome', 'processing_error')
 
-            if (
-                user
-                and reference
-                and charge.get('status') == 'success'
-                and charge.get('currency') == 'NGN'
-                and customer_email.strip().lower() == user.email.strip().lower()
-                and get_subscription_payment_details(amount) is not None
-                and not Payment.query.filter_by(reference=reference).first()
-            ):
-                new_plan, grant, is_annual = get_subscription_payment_details(amount)
-                user.plan = new_plan
-                user.credits = (user.credits or 0) + grant
-                from models import CreditLedger
-                db.session.add(CreditLedger(
-                    user_id=user.id,
-                    delta=grant,
-                    reason=f'Paystack webhook {new_plan} {"annual" if is_annual else "monthly"} grant',
-                ))
-                db.session.add(Payment(
-                    user_id=user.id,
-                    reference=reference,
-                    amount=amount,
-                    plan='annual' if is_annual else 'monthly'
-                ))
+            if fulfillment.get('ok') and outcome == 'payment_applied':
                 try:
-                    db.session.commit()
-                except IntegrityError:
-                    db.session.rollback()
-                    outcome = 'duplicate_payment'
-                else:
-                    outcome = 'payment_applied'
-                    try:
+                    user = db.session.get(User, fulfillment['user_id'])
+                    if user:
                         from services.email import send_pro_upgrade_email
                         send_pro_upgrade_email(user.email, user.username)
-                    except Exception as e:
-                        print(f"Email error: {e}")
-    except Exception as exc:
+                except Exception:
+                    logger.exception(
+                        "Paystack upgrade email failed reference=%s",
+                        fulfillment.get('reference'),
+                    )
+    except Exception:
         db.session.rollback()
-        print(f"Paystack webhook processing error: {exc}")
-        outcome = 'processing_error'
-        queue_log(outcome, True)
+        logger.exception("Paystack webhook processing failed")
+        queue_log('processing_error', True)
         return '', 500
 
     queue_log(outcome, True)
