@@ -463,6 +463,119 @@ def script_studio():
     return render_template('main/movie_studio/script_studio.html', jobs=jobs)
 
 
+
+@movie_studio_bp.route('/script-studio/generate', methods=['POST'])
+@login_required
+@limiter.exempt
+def script_studio_generate():
+    """Plan a lesson from one prompt, charge credits once, and queue storyboard rendering."""
+    if not can_access_movie_studio(current_user):
+        return jsonify({"ok": False, "error": "Director tier required."}), 403
+
+    payload = request.get_json(silent=True) or {}
+    ok_prompt, prompt = validate_clean_text(
+        payload.get("prompt"), field_name="Prompt", required=True, max_length=4000
+    )
+    if not ok_prompt:
+        return jsonify({"ok": False, "error": prompt}), 400
+
+    language_mode = payload.get("language_mode", "en")
+    visual_mode = payload.get("visual_mode", "storyboard")
+    voice_id = payload.get("voice_id", "en-NG-AbeoNeural")
+    try:
+        duration = int(payload.get("target_duration_minutes", 3))
+    except (TypeError, ValueError):
+        duration = 3
+    if duration not in {1, 2, 3, 5, 10}:
+        return jsonify({"ok": False, "error": "Choose a video duration of 1, 2, 3, 5 or 10 minutes."}), 400
+    if language_mode not in {"both", "en", "pcm"}:
+        language_mode = "en"
+    if visual_mode != "storyboard":
+        return jsonify({"ok": False, "error": "Only the storyboard visual engine is currently available."}), 400
+    if voice_id not in {"en-NG-AbeoNeural", "en-NG-EzinneNeural"}:
+        voice_id = "en-NG-AbeoNeural"
+
+    from services.educational_prompt import generate_educational_script, EducationalPromptError
+    from services.credits import deduct_credits_atomic, refund_video
+    credit_cost = 10 + ((duration - 1) * 5)
+    charged = False
+    try:
+        lesson = generate_educational_script(
+            prompt, language_mode=language_mode, target_duration_minutes=duration
+        )
+        charged, charge_error = deduct_credits_atomic(
+            current_user.id, credit_cost,
+            reason=f"Educational Studio video ({duration} min)",
+        )
+        if not charged:
+            db.session.rollback()
+            return jsonify({
+                "ok": False,
+                "error": f"This video needs {credit_cost} credits. Please top up your balance and try again.",
+                "credit_cost": credit_cost,
+            }), 402
+        db.session.commit()
+
+        from services.instructional_video import start_instructional_production_job
+        ok, info = start_instructional_production_job(
+            app_obj=current_app._get_current_object(),
+            user_id=current_user.id,
+            raw_script=lesson["script"],
+            language_mode=language_mode,
+            visual_mode="storyboard",
+            voice_id=voice_id,
+            sync=bool(current_app.config.get("TESTING")),
+        )
+        if not ok:
+            refund_video(current_user, credit_cost, reason="Educational Studio queue-start refund")
+            db.session.commit()
+            charged = False
+            return jsonify({
+                "ok": False,
+                "error": info.get("error", "Could not queue this lesson. Your credits were refunded."),
+            }), 400
+
+        return jsonify({
+            "ok": True,
+            "job_id": info.get("job_id"),
+            "credit_cost": credit_cost,
+            "status": info.get("status", "queued"),
+            "message": "Your lesson is being prepared and rendered.",
+        }), 202
+    except EducationalPromptError as exc:
+        db.session.rollback()
+        if charged:
+            refund_video(current_user, credit_cost, reason="Educational Studio planning failure refund")
+            db.session.commit()
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    except Exception:
+        db.session.rollback()
+        if charged:
+            refund_video(current_user, credit_cost, reason="Educational Studio startup failure refund")
+            db.session.commit()
+        logger.exception("Could not start prompt-only Educational Studio production")
+        return jsonify({"ok": False, "error": "We couldn't start this video. Please try again."}), 500
+
+
+@movie_studio_bp.route('/script-studio/jobs/<int:job_id>/delete', methods=['POST'])
+@login_required
+def script_studio_delete_job(job_id):
+    """Delete only an owned completed/failed job record; never delete stored media."""
+    row = db.session.get(UserContent, job_id)
+    if not row or row.user_id != current_user.id or row.source != "script_studio":
+        return jsonify({"ok": False, "error": "Video not found."}), 404
+    if row.status not in {"ready", "failed"}:
+        return jsonify({"ok": False, "error": "Only completed or failed videos can be deleted."}), 409
+    try:
+        db.session.delete(row)
+        db.session.commit()
+        return jsonify({"ok": True})
+    except Exception:
+        db.session.rollback()
+        logger.exception("Could not delete Educational Studio job %s", job_id)
+        return jsonify({"ok": False, "error": "Could not delete this video. Please try again."}), 500
+
+
 @movie_studio_bp.route('/script-studio/parse', methods=['POST'])
 @login_required
 @limiter.exempt
