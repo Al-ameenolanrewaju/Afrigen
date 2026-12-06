@@ -2348,10 +2348,17 @@ def payment_callback():
 
     if fulfillment.get('outcome') == 'payment_applied':
         try:
-            from services.email import send_pro_upgrade_email
+            from services.email import send_subscription_upgrade_email
             user = db.session.get(User, fulfillment['user_id'])
             if user:
-                send_pro_upgrade_email(user.email, user.username)
+                send_subscription_upgrade_email(
+                    user.email,
+                    user.username,
+                    fulfillment['plan'],
+                    fulfillment['billing_interval'],
+                    fulfillment['credits_granted'],
+                    fulfillment['reference'],
+                )
         except Exception:
             logger.exception("Paystack upgrade email failed reference=%s", reference)
 
@@ -2931,8 +2938,15 @@ def payment_webhook():
                 try:
                     user = db.session.get(User, fulfillment['user_id'])
                     if user:
-                        from services.email import send_pro_upgrade_email
-                        send_pro_upgrade_email(user.email, user.username)
+                        from services.email import send_subscription_upgrade_email
+                        send_subscription_upgrade_email(
+                            user.email,
+                            user.username,
+                            fulfillment['plan'],
+                            fulfillment['billing_interval'],
+                            fulfillment['credits_granted'],
+                            fulfillment['reference'],
+                        )
                 except Exception:
                     logger.exception(
                         "Paystack upgrade email failed reference=%s",
