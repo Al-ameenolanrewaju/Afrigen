@@ -401,5 +401,5 @@ def test_script_studio_only_marks_active_jobs_for_status_polling():
     cards = {card.get("data-job-status"): card for card in soup.select(".edu-job[data-job-id]")}
     assert cards["ready"] is not None
     assert cards["queued"] is not None
-    script = soup.find("script").string or soup.find("script").get_text()
-    assert "if (!['queued', 'processing'].includes(card.dataset.jobStatus)) return;" in script
+    scripts = "\n".join(tag.get_text() for tag in soup.find_all("script"))
+    assert "if (!['queued', 'processing'].includes(card.dataset.jobStatus)) return;" in scripts
