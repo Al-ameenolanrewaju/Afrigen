@@ -422,7 +422,7 @@ def test_educational_visual_pipeline_stays_topic_agnostic():
     assert "barbering workshop" not in image_source.lower()
     assert "clipper components" not in image_source.lower()
     assert "subject-specific details" in image_source
-    assert "scenes[0].get(\"callout\")" in render_source
+    assert 'header_text = f"{lesson} | SCENE {s_num}"' in render_source
 
 
 
