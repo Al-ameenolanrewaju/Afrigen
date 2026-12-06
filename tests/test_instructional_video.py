@@ -429,3 +429,37 @@ def test_missing_still_fails_safely_without_calling_image_provider(monkeypatch):
     except RuntimeError as exc:
         assert "no usable still image" in str(exc).lower()
     assert provider_calls == []
+
+
+def test_script_studio_rejects_paid_video_mode_before_credit_charge():
+    with app.app_context():
+        director = User(
+            username="image_motion_only_director",
+            email="image-motion-only@afrigen.com",
+            password="x",
+            plan="director",
+        )
+        db.session.add(director)
+        db.session.commit()
+        user_id = director.id
+        credits_before = int(director.credits or 0)
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(user_id)
+        sess["_fresh"] = True
+
+    response = client.post(
+        "/movie-studio/script-studio/generate",
+        json={
+            "prompt": "Explain how solar panels generate electricity.",
+            "visual_mode": "ai_video",
+            "language_mode": "en",
+            "target_duration_minutes": 1,
+        },
+        headers={"Accept": "application/json"},
+    )
+    assert response.status_code == 400
+    with app.app_context():
+        director = db.session.get(User, user_id)
+        assert int(director.credits or 0) == credits_before
