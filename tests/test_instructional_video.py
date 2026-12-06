@@ -110,6 +110,7 @@ def test_ffmpeg_1080p_broadcast_mastering_real_binary():
             ffmpeg_exe=ffmpeg_exe,
             temp_dir=tmp,
             scene_index=1,
+            subtitle_text="The leaf absorbs sunlight and releases oxygen during photosynthesis.",
         )
         assert os.path.exists(seg_path)
 
@@ -421,7 +422,7 @@ def test_educational_visual_pipeline_stays_topic_agnostic():
     assert "barbering workshop" not in image_source.lower()
     assert "clipper components" not in image_source.lower()
     assert "subject-specific details" in image_source
-    assert "scenes[0].get(\"callout\")" in render_source
+    assert 'header_text = f"{lesson} | SCENE {s_num}"' in render_source
 
 
 
@@ -434,3 +435,23 @@ def test_prompt_first_educational_generation_dispatches_queue_worker():
     assert "dispatch_script_studio_queue()" in source
     assert source.index("start_instructional_production_job(") < source.index("dispatch_script_studio_queue()")
     assert source.index("dispatch_script_studio_queue()") < source.index('"Your lesson is being prepared and rendered."')
+
+
+
+def test_educational_video_uses_lesson_callouts_and_narration_subtitles():
+    """Prevent unrelated hardcoded lesson text and keep captions tied to each VO."""
+    import inspect
+    from services import instructional_video
+
+    source = inspect.getsource(instructional_video.produce_instructional_videos)
+    renderer = inspect.getsource(instructional_video.render_broadcast_scene_segment)
+
+    assert 'header_text = f"{lesson} | SCENE {s_num}"' in source
+    assert 'required_scene_labels' not in source
+    assert 'ELECTROMAGNETIC MOTOR  |  7,200 SPM' not in source
+    assert 'Motor anatomy  |  Blade alignment' not in source
+    assert 'subtitle_text=vo_text' in source
+    assert 'subtitle_text=parsed_script["opening_vo"]' in source
+    assert 'subtitle_text=parsed_script["conclusion_vo"]' in source
+    assert 'captions_{}.srt' in renderer
+    assert 'subtitles=' in renderer

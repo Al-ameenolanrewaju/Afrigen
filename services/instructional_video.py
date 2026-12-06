@@ -348,8 +348,9 @@ def render_broadcast_scene_segment(
     ffmpeg_exe: str,
     temp_dir: str,
     scene_index: int = 1,
+    subtitle_text: str = "",
 ) -> None:
-    """Render one 1920x1080 @ 30fps scene segment with Pillow overlays and synced audio."""
+    """Render one 1920x1080 @ 30fps scene segment with timed burned-in subtitles."""
     duration_seconds = max(3.0, float(duration_seconds))
     total_frames = max(90, int(round(duration_seconds * 30)))
     filters = []
@@ -392,6 +393,39 @@ def render_broadcast_scene_segment(
             overlay_path = None
         else:
             cmd_inputs.extend(["-loop", "1", "-framerate", "30", "-i", overlay_path])
+
+    # Burn in timed captions from the exact narration paired with this scene.
+    # This keeps on-screen words synchronized with the audio instead of showing
+    # a generic or unrelated lesson label as a substitute for subtitles.
+    if subtitle_text and subtitle_text.strip():
+        words = subtitle_text.split()
+        chunks = [" ".join(words[i:i + 8]) for i in range(0, len(words), 8)]
+        srt_path = os.path.join(temp_dir, "captions_{}.srt".format(scene_index))
+        total_time = max(1.0, duration_seconds - 0.15)
+        weights = [max(1, len(chunk)) for chunk in chunks]
+        weight_total = sum(weights) or 1
+        cursor = 0.0
+
+        def srt_time(seconds):
+            millis = int(round(seconds * 1000))
+            hours, millis = divmod(millis, 3600000)
+            minutes, millis = divmod(millis, 60000)
+            secs, millis = divmod(millis, 1000)
+            return "{:02}:{:02}:{:02},{:03}".format(hours, minutes, secs, millis)
+
+        with open(srt_path, "w", encoding="utf-8") as caption_file:
+            for number, (chunk, weight) in enumerate(zip(chunks, weights), start=1):
+                end = min(total_time, cursor + total_time * weight / weight_total)
+                caption_file.write("{}\n{} --> {}\n{}\n\n".format(
+                    number, srt_time(cursor), srt_time(end), chunk
+                ))
+                cursor = end
+        safe_srt = srt_path.replace("\\", "\\\\").replace(":", "\\:")
+        filters.append(
+            "subtitles='{}':force_style='FontName=DejaVu Sans,FontSize=22,"
+            "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,"
+            "Outline=2,Shadow=1,Alignment=2,MarginV=48'".format(safe_srt)
+        )
 
     filters.append("format=yuv420p")
     vf_chain = ",".join(filters)
@@ -769,10 +803,11 @@ def produce_instructional_videos(
                 first_visual, first_is_video = visual_assets[int(scenes[0].get("scene_number") or 1)]
                 render_broadcast_scene_segment(
                     visual_path=first_visual, audio_path=opening_audio, is_video_visual=first_is_video,
-                    callout_text=(scenes[0].get("callout") or scenes[0].get("title") or lesson)[:220],
-                    header_badge="EDUCATIONAL STUDIO | " + (course or "LESSON")[:70],
+                    callout_text="",
+                    header_badge=lesson[:85],
                     duration_seconds=opening_duration, output_segment_path=opening_path,
                     ffmpeg_exe=ffmpeg_exe, temp_dir=temp_dir, scene_index=90 + lang_idx,
+                    subtitle_text=parsed_script["opening_vo"],
                 )
                 segment_paths.append(opening_path)
             for idx, sc in enumerate(scenes, start=1):
@@ -794,20 +829,8 @@ def produce_instructional_videos(
                 else:
                     duration = max(3.0, float(sc.get("planned_duration") or 8.0))
 
-                header_text = f"EDUMINDS | WEEK 3 | SCENE {s_num}"[:85]
+                header_text = f"{lesson} | SCENE {s_num}"[:85]
                 callout_text = sc.get("callout") or ""
-
-                # The client's supplied brief uses "Display" and inline
-                # measurement instructions rather than explicit On-Screen
-                # Callout tags. Add concise, lesson-specific graphics so the
-                # visuals never render as an unlabelled slideshow.
-                required_scene_labels = {
-                    1: "ELECTROMAGNETIC MOTOR  |  7,200 SPM\\nHIGH-TORQUE ROTARY MOTOR",
-                    2: "MOVING BLADE: 0.3–0.5 mm BEHIND\\nKEEP BLADES PARALLEL  |  TIGHTEN ALTERNATELY",
-                    3: "TAPER: 0.5 mm CLOSED  →  2.4 mm OPEN\\nPOWER SCREW: CLOCKWISE TO CHATTER, BACK ¼ TURN",
-                }
-                if lang == "en":
-                    callout_text = required_scene_labels.get(s_num, callout_text) or callout_text
                 if idx == len(scenes) and sop and not callout_text:
                     callout_text = sop
 
@@ -823,6 +846,7 @@ def produce_instructional_videos(
                     ffmpeg_exe=ffmpeg_exe,
                     temp_dir=temp_dir,
                     scene_index=idx * 10 + lang_idx,
+                    subtitle_text=vo_text,
                 )
                 segment_paths.append(seg_path)
                 # Persist a heartbeat after each expensive render so the queue's
@@ -839,10 +863,11 @@ def produce_instructional_videos(
                 last_visual, last_is_video = visual_assets[int(scenes[-1].get("scene_number") or len(scenes))]
                 render_broadcast_scene_segment(
                     visual_path=last_visual, audio_path=conclusion_audio, is_video_visual=last_is_video,
-                    callout_text="Motor anatomy  |  Blade alignment  |  Taper adjustment  |  Power calibration",
-                    header_badge="LESSON SUMMARY", duration_seconds=conclusion_duration,
+                    callout_text="",
+                    header_badge=f"{lesson} | SUMMARY"[:85], duration_seconds=conclusion_duration,
                     output_segment_path=conclusion_path, ffmpeg_exe=ffmpeg_exe,
                     temp_dir=temp_dir, scene_index=99 + lang_idx,
+                    subtitle_text=parsed_script["conclusion_vo"],
                 )
                 segment_paths.append(conclusion_path)
                 _update_progress(min(92, base_pct + 52), f"{lang_label}: conclusion rendered; assembling master...")
