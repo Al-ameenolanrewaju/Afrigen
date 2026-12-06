@@ -436,6 +436,8 @@ def script_studio_generate():
 
     language_mode = payload.get("language_mode", "both")
     visual_mode = payload.get("visual_mode", "storyboard")
+    if visual_mode != "storyboard":
+        return jsonify({"ok": False, "error": "Only Image Motion (existing still images with camera movement) is currently available."}), 400
     voice_id = payload.get("voice_id", "en-NG-AbeoNeural")
     try:
         target_duration_minutes = int(payload.get("target_duration_minutes", 3))
