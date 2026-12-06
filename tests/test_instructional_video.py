@@ -422,3 +422,15 @@ def test_educational_visual_pipeline_stays_topic_agnostic():
     assert "clipper components" not in image_source.lower()
     assert "subject-specific details" in image_source
     assert "scenes[0].get(\"callout\")" in render_source
+
+
+
+def test_prompt_first_educational_generation_dispatches_queue_worker():
+    """Prompt-first endpoint must wake the worker after persisting a queued job."""
+    import inspect
+    from routes import movie_studio
+
+    source = inspect.getsource(movie_studio.script_studio_generate)
+    assert "dispatch_script_studio_queue()" in source
+    assert source.index("start_instructional_production_job(") < source.index("dispatch_script_studio_queue()")
+    assert source.index("dispatch_script_studio_queue()") < source.index('"Your lesson is being prepared and rendered."')
