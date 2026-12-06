@@ -756,6 +756,8 @@ def produce_instructional_videos(
     target_duration_minutes: int = 3,
 ) -> Dict:
     """Produce broadcast-spec 1080p30 instructional video(s) for EN and/or Pidgin."""
+    if visual_mode != "storyboard":
+        raise ValueError("Educational Studio currently supports Image Motion only; AI video generation is disabled.")
     import imageio_ffmpeg
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
 
