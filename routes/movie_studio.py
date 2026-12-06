@@ -627,6 +627,12 @@ def script_studio_render():
         voice_id=voice_id,
         sync=bool(current_app.config.get("TESTING")),
     )
+    if ok:
+        # The database row is committed before dispatch. If GitHub is unavailable,
+        # the existing scheduled workflow will still recover the queued job.
+        from services.github_actions import dispatch_script_studio_queue
+        dispatch_script_studio_queue()
+
     if request.headers.get("Accept") == "application/json":
         return jsonify({"ok": ok, **info}), (200 if ok else 400)
 
