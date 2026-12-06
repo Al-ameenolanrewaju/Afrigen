@@ -305,7 +305,7 @@ class Payment(db.Model):
     # Tier/term and verification fields are present in the live payments table.
     tier = db.Column(db.String(50), nullable=True)
     billing_interval = db.Column(db.String(20), nullable=True)
-    subscription_id = db.Column(db.Integer, db.ForeignKey("subscriptions.id"), nullable=True)
+    subscription_id = db.Column(db.Integer, nullable=True)
     verified_at = db.Column(db.DateTime, nullable=True)
     status = db.Column(db.String(30), default="success")
 
