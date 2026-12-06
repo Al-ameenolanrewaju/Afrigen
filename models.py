@@ -263,7 +263,7 @@ class Generation(db.Model):
 
     # Every generated video receives AI voiceover narration by default.
     # The fal webhook creates and merges narration after the video succeeds.
-    wants_voiceover = db.Column(db.Boolean, default=True, server_default=db.true())
+    wants_voiceover = db.Column(db.Boolean, default=True)
 
 
     ad_watched = db.Column(db.Boolean, default=False)
