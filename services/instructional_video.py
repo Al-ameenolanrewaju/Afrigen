@@ -816,35 +816,27 @@ def produce_instructional_videos(
                 asset_path = _generate_16_9_scene_video(vis_prompt, master_prompt, duration="10")
                 is_video = True
             else:
-                query = " ".join(part for part in (course, lesson, sc.get("title") or "", vis_prompt) if part).strip()[:240]
-                researched_path = os.path.join(temp_dir, f"researched_scene_{s_num}.jpg")
-                attribution = _research_free_scene_image(query, researched_path)
-                if attribution:
-                    asset_path, is_video = researched_path, False
-                else:
-                    # Reuse an already available still from this lesson rather
-                    # than calling a paid image-generation provider. A single
-                    # suitable visual can support multiple scenes through
-                    # scene-specific motion, callouts and narration.
-                    reusable = next(
-                        ((number, path_and_kind[0]) for number, path_and_kind in visual_assets.items()
-                         if not path_and_kind[1] and os.path.isfile(path_and_kind[0])),
-                        None,
+                # Use only a still already saved or supplied for this lesson.
+                # Do not search external media sources or generate replacement art.
+                reusable = next(
+                    ((number, path_and_kind[0]) for number, path_and_kind in visual_assets.items()
+                     if not path_and_kind[1] and os.path.isfile(path_and_kind[0])),
+                    None,
+                )
+                if not reusable:
+                    raise RuntimeError(
+                        f"No usable still image is available for scene {s_num}. "
+                        "Add or restore a lesson image before generating; no external search or paid image provider was called."
                     )
-                    if not reusable:
-                        raise RuntimeError(
-                            f"No usable still image is available for scene {s_num}. "
-                            "Add or restore a lesson image before generating; no paid image provider was called."
-                        )
-                    source_scene, asset_path = reusable
-                    is_video = False
-                    source_attribution = (saved_assets.get(str(source_scene)) or {}).get("attribution") or {}
-                    attribution = {
-                        **source_attribution,
-                        "source": source_attribution.get("source") or "reused_lesson_image",
-                        "title": source_attribution.get("title") or f"Reused visual from scene {source_scene}",
-                        "reused_from_scene": source_scene,
-                    }
+                source_scene, asset_path = reusable
+                is_video = False
+                source_attribution = (saved_assets.get(str(source_scene)) or {}).get("attribution") or {}
+                attribution = {
+                    **source_attribution,
+                    "source": source_attribution.get("source") or "reused_lesson_image",
+                    "title": source_attribution.get("title") or f"Reused visual from scene {source_scene}",
+                    "reused_from_scene": source_scene,
+                }
 
             visual_assets[s_num] = (asset_path, is_video)
             asset_url = _persist_scene_asset(asset_path, s_num, is_video)
