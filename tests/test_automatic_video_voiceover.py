@@ -16,7 +16,7 @@ def _login(client, user_id):
         session["_fresh"] = True
 
 
-@pytest.mark.parametrize("plan", ["free", "creator", "studio", "director", "pro"])
+@pytest.mark.parametrize("plan", ["free", "spark", "creator", "pro", "studio", "director"])
 def test_video_generation_always_enables_voiceover(monkeypatch, plan):
     monkeypatch.setitem(app.config, "WTF_CSRF_ENABLED", False)
     with app.app_context():
