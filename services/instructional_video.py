@@ -838,9 +838,11 @@ def produce_instructional_videos(
                         )
                     source_scene, asset_path = reusable
                     is_video = False
+                    source_attribution = (saved_assets.get(str(source_scene)) or {}).get("attribution") or {}
                     attribution = {
-                        "source": "reused_lesson_image",
-                        "title": f"Reused visual from scene {source_scene}",
+                        **source_attribution,
+                        "source": source_attribution.get("source") or "reused_lesson_image",
+                        "title": source_attribution.get("title") or f"Reused visual from scene {source_scene}",
                         "reused_from_scene": source_scene,
                     }
 
