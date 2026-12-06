@@ -403,3 +403,22 @@ def test_script_studio_only_marks_active_jobs_for_status_polling():
     assert cards["queued"] is not None
     scripts = "\n".join(tag.get_text() for tag in soup.find_all("script"))
     assert "if (!['queued', 'processing'].includes(card.dataset.jobStatus)) return;" in scripts
+
+
+
+def test_educational_visual_pipeline_stays_topic_agnostic():
+    """Regression guard: lesson visuals and opening overlays must follow the lesson."""
+    import inspect
+    from services import instructional_video
+
+    render_source = inspect.getsource(instructional_video.produce_instructional_videos)
+    image_source = inspect.getsource(instructional_video._generate_16_9_scene_image)
+
+    assert "_research_free_scene_image(query, researched_path)" in render_source
+    assert "CLIPPER ANATOMY" not in render_source
+    assert "EDUMINDS VOCATIONAL TRAINING" not in render_source
+    assert "_create_clipper_anatomy_visual" not in render_source
+    assert "barbering workshop" not in image_source.lower()
+    assert "clipper components" not in image_source.lower()
+    assert "subject-specific details" in image_source
+    assert "scenes[0].get(\"callout\")" in render_source
