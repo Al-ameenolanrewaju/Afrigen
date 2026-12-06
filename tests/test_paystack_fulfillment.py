@@ -8,6 +8,7 @@ from services.paystack_fulfillment import apply_verified_paystack_payment
 @pytest.fixture
 def paystack_test_user():
     with app.app_context():
+        db.create_all()
         user = User(
             username="paystack_recovery_test",
             email="paystack_recovery_test@afrigen.test",
