@@ -2315,7 +2315,7 @@ def payment_callback():
 
     try:
         headers = {"Authorization": f"Bearer {os.environ.get('PAYSTACK_SECRET_KEY')}"}
-        response = http_requests.get(
+        response = requests.get(
             f"https://api.paystack.co/transaction/verify/{reference}",
             headers=headers,
             timeout=15,
