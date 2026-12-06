@@ -12,6 +12,7 @@ from services.instructional_video import (
     master_broadcast_mp4,
     parse_production_script,
     render_broadcast_scene_segment,
+    produce_instructional_videos,
 )
 
 EDUMINDS_SAMPLE_SCRIPT = """====================================================================
@@ -356,3 +357,75 @@ def test_script_studio_queue_worker_processes_queued_job_without_provider_calls(
             title="Instructional Video Mastered (1080p)",
         ).one()
         assert notification.type == "success"
+
+
+def test_storyboard_image_motion_varies_by_scene_without_provider_calls(tmp_path, monkeypatch):
+    """Still-image scenes receive different Ken Burns movement per scene."""
+    from types import SimpleNamespace
+
+    image_path = tmp_path / "visual.jpg"
+    Image.new("RGB", (1280, 720), (30, 60, 90)).save(image_path)
+    captured = []
+
+    def fake_run(command, **_kwargs):
+        captured.append(command)
+        (tmp_path / command[-1]).write_bytes(b"mock-mp4")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr("services.instructional_video.subprocess.run", fake_run)
+    for scene_number in range(1, 5):
+        render_broadcast_scene_segment(
+            visual_path=str(image_path),
+            audio_path=None,
+            is_video_visual=False,
+            callout_text="",
+            header_badge="",
+            duration_seconds=3,
+            output_segment_path=str(tmp_path / f"scene-{scene_number}.mp4"),
+            ffmpeg_exe="ffmpeg",
+            temp_dir=str(tmp_path),
+            scene_index=scene_number,
+        )
+
+    filters = [command[command.index("-vf") + 1] for command in captured]
+    assert len(set(filters)) == 4
+    assert all("zoompan=" in value for value in filters)
+
+
+def test_missing_still_fails_safely_without_calling_image_provider(monkeypatch):
+    """A missing visual must not trigger paid image generation."""
+    from services import instructional_video
+
+    monkeypatch.setattr(instructional_video, "_research_free_scene_image", lambda *_args: None)
+    provider_calls = []
+    monkeypatch.setattr(
+        instructional_video,
+        "_generate_16_9_scene_image",
+        lambda *_args: provider_calls.append("called"),
+    )
+
+    script = {
+        "course": "Solar Energy",
+        "lesson": "How solar panels work",
+        "master_prompt": "Explain photovoltaic electricity generation",
+        "scenes": [{
+            "scene_number": 1,
+            "title": "Solar panels",
+            "visual_direction": "Solar panels generating electricity",
+            "callout": "Sunlight becomes electrical energy",
+            "vo_en": "Solar panels convert sunlight into electricity.",
+            "vo_pcm": "",
+        }],
+    }
+
+    try:
+        produce_instructional_videos(
+            user_id=1,
+            parsed_script=script,
+            language_mode="en",
+            visual_mode="storyboard",
+        )
+        assert False, "Expected the job to stop when no still image exists."
+    except RuntimeError as exc:
+        assert "no usable still image" in str(exc).lower()
+    assert provider_calls == []
