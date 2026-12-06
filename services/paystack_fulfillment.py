@@ -92,6 +92,7 @@ def apply_verified_paystack_payment(transaction):
         "outcome": "payment_applied",
         "user_id": user.id,
         "plan": new_plan,
+        "billing_interval": interval,
         "credits_granted": credit_grant,
         "reference": reference,
     }
