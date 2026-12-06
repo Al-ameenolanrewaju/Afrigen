@@ -219,41 +219,12 @@ def probe_media_duration(file_path: str, ffmpeg_exe: Optional[str] = None) -> fl
 # ---------------------------------------------------------------------------
 
 def _generate_16_9_scene_image(prompt: str, master_context: str = "") -> str:
-    """Generate a scene still with Cloudflare Workers AI only; never call paid providers."""
-    full_prompt = (
-        f"{prompt}. {master_context[:180]}. "
-        "Wide landscape 16:9 educational visual that accurately illustrates the supplied scene, "
-        "with subject-specific objects, realistic proportions, clear composition, professional "
-        "studio lighting, and no text or invented labels."
-    ).strip()
+    """Disabled: Educational Studio must not call a paid image provider."""
+    raise RuntimeError(
+        "AI image generation is disabled in Educational Studio. "
+        "Use an existing or openly licensed still image instead."
+    )
 
-    from services.cloudflare_ai import generate_cloudflare_image
-    result = generate_cloudflare_image(prompt=full_prompt, aspect_ratio="16:9")
-    image_url = result.get("image_url") if isinstance(result, dict) else None
-    if not result or not result.get("success") or not image_url:
-        error = result.get("error") if isinstance(result, dict) else None
-        raise RuntimeError(error or "Cloudflare image generation returned no result.")
-
-    response = requests.get(image_url, timeout=(20, 90))
-    response.raise_for_status()
-    from PIL import Image
-    from io import BytesIO
-    with Image.open(BytesIO(response.content)) as source:
-        image = source.convert("RGB")
-        target_ratio = 16 / 9
-        width, height = image.size
-        if width / height > target_ratio:
-            new_width = int(height * target_ratio)
-            left = (width - new_width) // 2
-            image = image.crop((left, 0, left + new_width, height))
-        else:
-            new_height = int(width / target_ratio)
-            top = (height - new_height) // 2
-            image = image.crop((0, top, width, top + new_height))
-        fd, path = tempfile.mkstemp(suffix=".jpg")
-        os.close(fd)
-        image.save(path, format="JPEG", quality=94, optimize=True)
-    return path
 
 def _generate_16_9_scene_video(prompt: str, master_context: str = "", duration: str = "10") -> str:
     """Generate a 16:9 AI video clip via Kling / Fal video engine."""
