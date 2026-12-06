@@ -197,8 +197,8 @@ def _generate_16_9_scene_image(prompt: str, master_context: str = "") -> str:
     """Generate a scene still with Cloudflare Workers AI only; never call paid providers."""
     full_prompt = (
         f"{prompt}. {master_context[:180]}. "
-        "Wide landscape 16:9 instructional barbering workshop image, realistic high-detail "
-        "clipper components, accurate blade geometry, professional studio lighting, no text."
+        "Wide landscape 16:9 educational visual, accurate subject-specific details, "
+        "clear instructional composition, realistic lighting, no text or labels."
     ).strip()
 
     from services.cloudflare_ai import generate_cloudflare_image
@@ -585,67 +585,40 @@ def _download_scene_asset(url: str, destination: str) -> str:
 
 
 
-def _create_clipper_anatomy_visual(output_path: str) -> str:
-    """Create a lesson-specific clipper teaching board without external AI calls."""
-    from PIL import Image, ImageDraw, ImageFont
-
-    W, H = 1920, 1080
-    img = Image.new("RGB", (W, H), (10, 18, 31))
-    d = ImageDraw.Draw(img)
+def _research_free_scene_image(query: str, destination: str) -> Optional[Dict]:
+    """Find and validate one openly licensed still relevant to a lesson scene."""
     try:
-        font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-        bold_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-        title = ImageFont.truetype(bold_path, 66)
-        sub = ImageFont.truetype(bold_path, 38)
-        body = ImageFont.truetype(font_path, 30)
-        small = ImageFont.truetype(font_path, 25)
+        from services.educational_media_research import search_educational_media, download_educational_asset
+        results = search_educational_media(query, media_type="image", limit=6)
+        for item in results:
+            if not item.get("license") or not item.get("source_page"):
+                continue
+            if float(item.get("relevance") or 0) < 0.15:
+                continue
+            candidate = destination + ".download"
+            try:
+                downloaded = download_educational_asset(item, candidate)
+                from PIL import Image
+                with Image.open(candidate) as source:
+                    source.convert("RGB").save(destination, format="JPEG", quality=92, optimize=True)
+                os.remove(candidate)
+                return {
+                    "source": item.get("source"), "title": item.get("title"),
+                    "creator": item.get("creator"), "license": item.get("license"),
+                    "license_url": item.get("license_url"), "source_page": item.get("source_page"),
+                    "attribution": item.get("attribution"), "bytes": downloaded.get("bytes"),
+                }
+            except Exception:
+                try:
+                    if os.path.exists(candidate):
+                        os.remove(candidate)
+                except OSError:
+                    pass
+                logger.warning("Skipping an unusable educational reference image", exc_info=True)
+        return None
     except Exception:
-        title = sub = body = small = ImageFont.load_default()
-
-    yellow = (255, 197, 45)
-    white = (242, 246, 252)
-    muted = (170, 185, 205)
-    panel = (20, 33, 51)
-    d.rounded_rectangle((55, 45, 1865, 1035), radius=34, fill=panel, outline=(65, 82, 105), width=4)
-    d.text((100, 90), "BARBING & MODERN GROOMING  |  WEEK 3", font=small, fill=yellow)
-    d.text((100, 145), "CLIPPER ANATOMY & MOTOR TYPES", font=title, fill=white)
-    d.text((100, 235), "The motor is housed inside the barber clipper — it is not a separate machine.", font=body, fill=muted)
-
-    # Purpose-built side-profile clipper illustration.
-    d.rounded_rectangle((115, 390, 930, 690), radius=120, fill=(94, 22, 43), outline=(225, 183, 120), width=8)
-    d.rounded_rectangle((200, 445, 820, 635), radius=85, fill=(35, 45, 61), outline=(130, 148, 170), width=5)
-    # Blade head and teeth.
-    d.rectangle((85, 470, 225, 610), fill=(177, 190, 204), outline=white, width=4)
-    for x in range(92, 220, 18):
-        d.polygon([(x,470),(x+12,430),(x+18,470)], fill=(215,222,230))
-    # Internal motor housing window and motor body.
-    d.rounded_rectangle((320, 475, 610, 600), radius=25, fill=(13, 22, 35), outline=yellow, width=5)
-    d.rounded_rectangle((375, 495, 555, 580), radius=18, fill=(117, 126, 139), outline=white, width=3)
-    d.ellipse((430, 510, 500, 565), fill=(55, 65, 80), outline=yellow, width=4)
-    # Taper lever and switch.
-    d.line((690, 500, 760, 610), fill=(205, 214, 224), width=18)
-    d.ellipse((665, 470, 710, 515), fill=yellow)
-    d.text((120, 735), "BARBER CLIPPER — CUTAWAY VIEW", font=sub, fill=yellow)
-    d.text((120, 790), "Blade assembly  •  Motor housing  •  Taper lever", font=body, fill=white)
-
-    # Two clear motor concept panels; no unrelated industrial rotor footage.
-    d.rounded_rectangle((1010, 340, 1795, 625), radius=28, fill=(27, 44, 65), outline=yellow, width=4)
-    d.text((1060, 385), "ELECTROMAGNETIC MOTOR", font=sub, fill=yellow)
-    d.text((1060, 465), "Coil and magnetic field drive", font=body, fill=white)
-    d.text((1060, 510), "the blade in rapid back-and-forth motion.", font=body, fill=white)
-    d.text((1060, 565), "Lesson reference: 7,200 SPM", font=small, fill=muted)
-
-    d.rounded_rectangle((1010, 665, 1795, 920), radius=28, fill=(27, 44, 65), outline=(100, 160, 220), width=4)
-    d.text((1060, 710), "ROTARY MOTOR", font=sub, fill=(130, 190, 255))
-    # Simple rotor symbol contained in a motor housing.
-    d.rounded_rectangle((1065, 790, 1300, 865), radius=22, fill=(67, 82, 103), outline=white, width=3)
-    d.ellipse((1135, 798, 1225, 858), fill=(183, 119, 48), outline=yellow, width=4)
-    d.line((1180, 825, 1335, 825), fill=white, width=10)
-    d.text((1360, 790), "A spinning rotor turns", font=body, fill=white)
-    d.text((1360, 835), "the clipper drive mechanism.", font=body, fill=white)
-    d.text((100, 955), "TRAINING DIAGRAM  |  Identify the motor within the clipper body", font=small, fill=muted)
-    img.save(output_path, format="PNG", optimize=True)
-    return output_path
+        logger.warning("Free educational media discovery failed; using the visual fallback", exc_info=True)
+        return None
 
 
 def produce_instructional_videos(
@@ -740,30 +713,42 @@ def produce_instructional_videos(
                 asset_path = _generate_16_9_scene_video(vis_prompt, master_prompt, duration="10")
                 is_video = True
             else:
-                asset_path = _generate_16_9_scene_image(vis_prompt, master_prompt)
-                is_video = False
+                # Prefer relevant, openly licensed lesson imagery. If research
+                # returns no usable asset, generate a subject-specific visual.
+                query = " ".join(
+                    part for part in (course, lesson, sc.get("title") or "", vis_prompt)
+                    if part
+                ).strip()[:240]
+                researched_path = os.path.join(temp_dir, f"researched_scene_{s_num}.jpg")
+                attribution = _research_free_scene_image(query, researched_path)
+                if attribution:
+                    asset_path, is_video = researched_path, False
+                else:
+                    asset_path, is_video = _generate_16_9_scene_image(vis_prompt, master_prompt), False
 
             visual_assets[s_num] = (asset_path, is_video)
             asset_url = _persist_scene_asset(asset_path, s_num, is_video)
             if asset_url and job_content_id:
-                saved_assets[str(s_num)] = {"url": asset_url, "kind": "video" if is_video else "image"}
+                saved_assets[str(s_num)] = {
+                    "url": asset_url,
+                    "kind": "video" if is_video else "image",
+                    **({"attribution": attribution} if not is_video and attribution else {}),
+                }
                 _update_progress(
                     min(30, 10 + int((idx / max(1, len(scenes))) * 20)),
                     f"Scene {s_num} visual saved; continuing production...",
                     scene_assets=saved_assets,
+                    media_attributions={
+                        str(number): saved.get("attribution")
+                        for number, saved in saved_assets.items()
+                        if saved.get("attribution")
+                    },
                 )
-
-        # Scene 1 contained unrelated industrial rotor footage. Replace it with
-        # a purpose-built clipper anatomy teaching board; no FAL call is made.
-        if 1 in visual_assets:
-            clipper_board = os.path.join(temp_dir, "clipper_anatomy_board.png")
-            _create_clipper_anatomy_visual(clipper_board)
-            visual_assets[1] = (clipper_board, False)
 
         if job_content_id:
             _update_progress(
                 30,
-                "Clipper-specific teaching visual prepared — voiceover and mastering",
+                "Lesson visuals prepared — voiceover and mastering",
                 force_regenerate_scene_assets=False,
                 scene_assets=saved_assets,
             )
@@ -783,8 +768,8 @@ def produce_instructional_videos(
                 first_visual, first_is_video = visual_assets[int(scenes[0].get("scene_number") or 1)]
                 render_broadcast_scene_segment(
                     visual_path=first_visual, audio_path=opening_audio, is_video_visual=first_is_video,
-                    callout_text="CLIPPER ANATOMY  |  MOTOR TYPES  |  CALIBRATION",
-                    header_badge="EDUMINDS VOCATIONAL TRAINING | WEEK 3",
+                    callout_text=(scenes[0].get("callout") or scenes[0].get("title") or lesson)[:220],
+                    header_badge="EDUCATIONAL STUDIO | " + (course or "LESSON")[:70],
                     duration_seconds=opening_duration, output_segment_path=opening_path,
                     ffmpeg_exe=ffmpeg_exe, temp_dir=temp_dir, scene_index=90 + lang_idx,
                 )
