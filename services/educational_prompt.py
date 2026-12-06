@@ -37,7 +37,7 @@ def generate_educational_script(prompt: str, adapter=None, language_mode: str = 
     if target_duration_minutes not in allowed_durations:
         raise EducationalPromptError("Choose a video duration between 1 and 10 minutes.")
 
-    target_words = target_duration_minutes * 180
+    target_words = target_duration_minutes * 220
     from services.provider_manager import GroqAdapter
 
     adapter = adapter or GroqAdapter()
@@ -59,8 +59,9 @@ def generate_educational_script(prompt: str, adapter=None, language_mode: str = 
         "If the topic is ambiguous, make a reasonable introductory lesson. "
         f"TARGET VIDEO LENGTH: {target_duration_minutes} minute(s). Write enough spoken "
         f"narration across opening_vo, every scene vo_en/vo_pcm, and conclusion_vo "
-        f"for approximately {target_words} English words total (about 180 spoken words "
-        "per minute, allowing for natural pauses and measured teaching delivery). Keep the requested duration; do not pad with silence or repeat "
+        f"for approximately {target_words} English words total (about 220 spoken words "
+        "per selected minute, giving the narration enough substance to reach the requested runtime at a natural teaching pace). "
+        "The finished video may run about 20–40 seconds longer than the selected duration when the explanation needs it. Do not pad with silence or repeat "
         "sentences. Distribute narration evenly across scenes."
     )
     messages = [
