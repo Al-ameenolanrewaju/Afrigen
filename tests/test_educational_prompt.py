@@ -105,3 +105,48 @@ def test_prompt_planner_does_not_require_pidgin_for_english_only():
     )
 
     assert result["scenes"] == 4
+
+
+
+def test_prompt_planner_uses_another_live_model_after_rate_limit():
+    class RateLimitedError(Exception):
+        status_code = 429
+
+    class DiscoveringAdapter(FakeGroqAdapter):
+        def __init__(self):
+            super().__init__()
+            self.models_tried = []
+
+        def _get_model_candidates(self, preferred=()):
+            return ["preferred-live-model", "backup-live-model"]
+
+        def generate(self, messages, **kwargs):
+            self.models_tried.append(kwargs.get("model"))
+            if kwargs.get("model") == "preferred-live-model":
+                raise RateLimitedError("rate limited")
+            return json.dumps(self.payload)
+
+    adapter = DiscoveringAdapter()
+    result = generate_educational_script(
+        "Explain the water cycle", adapter=adapter, language_mode="en"
+    )
+
+    assert result["scenes"] == 4
+    assert adapter.models_tried == ["preferred-live-model", "backup-live-model"]
+
+
+def test_prompt_planner_reports_rate_limit_without_charging_credits():
+    class RateLimitedError(Exception):
+        status_code = 429
+
+    class BusyAdapter(FakeGroqAdapter):
+        def _get_model_candidates(self, preferred=()):
+            return ["live-model-a", "live-model-b"]
+
+        def generate(self, messages, **kwargs):
+            raise RateLimitedError("rate limited")
+
+    with pytest.raises(EducationalPromptError, match="no credits have been charged"):
+        generate_educational_script(
+            "Explain photosynthesis", adapter=BusyAdapter(), language_mode="en"
+        )
