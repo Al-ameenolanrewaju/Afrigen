@@ -111,7 +111,7 @@
                 </div>
                 <div class="d-flex flex-wrap gap-2 mt-3">
                   <a class="btn btn-sm btn-outline-warning" href="{{ media_url }}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-play me-1"></i>Open video</a>
-                  <a class="btn btn-sm btn-outline-light" href="{{ media_url }}" download><i class="fa-solid fa-download me-1"></i>Download</a>
+                  <a class="btn btn-sm btn-outline-light" href="{{ url_for('movie_studio.script_studio_download', job_id=row.id, language=lang_code) }}"><i class="fa-solid fa-download me-1"></i>Download</a>
                 </div>
               {% endif %}
             {% endfor %}
