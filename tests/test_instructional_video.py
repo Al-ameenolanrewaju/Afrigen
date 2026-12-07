@@ -416,6 +416,8 @@ def test_script_studio_download_streams_mp4_as_attachment(monkeypatch):
 
 
 def test_script_studio_download_rejects_untrusted_language_path():
+    import json
+
     with app.app_context():
         director = User(username="download_bad_lang", email="download-bad-lang@afrigen.com", password="x", plan="director")
         db.session.add(director)
