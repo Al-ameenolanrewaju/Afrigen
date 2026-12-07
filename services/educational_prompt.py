@@ -74,7 +74,7 @@ def generate_educational_script(prompt: str, adapter=None, language_mode: str = 
     # for models currently available to this API key; fake/test adapters that
     # do not expose discovery retain the normal single-call interface.
     if hasattr(adapter, "_get_model_candidates"):
-        model_candidates = adapter._get_model_candidates()
+        model_candidates = adapter._get_model_candidates(preferred=(model,) if model else ())
     else:
         model_candidates = [model or None]
 
