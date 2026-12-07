@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches:
+      - main
       - feature/educational-studio-media-research
     paths:
       - ".github/workflows/afrigen-video-queue.yml"
