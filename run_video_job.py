@@ -1,4 +1,8 @@
-"""Run one Script Studio queue pass in an ephemeral CI worker."""
+"""Run one Script Studio queue pass in an ephemeral CI worker.
+
+This entrypoint is also used to wake the feature-branch video worker after
+new queued Educational Studio jobs are saved.
+"""
 import os
 os.environ["ENABLE_SCHEDULER"] = "false"
 os.environ["ENABLE_INSTRUCTIONAL_VIDEO_QUEUE"] = "false"
