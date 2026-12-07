@@ -15,7 +15,7 @@ from services.ai_products import (
     sanitize_generated_text,
 )
 from services.media_proxy import _is_allowed_url
-from services.provider_manager import AIProviderError, ProviderManager
+from services.provider_manager import AIProviderError, GroqAdapter, ProviderManager
 
 
 def setup_function():
@@ -226,3 +226,25 @@ def test_free_image_does_not_use_fal_when_hugging_face_returns_402(monkeypatch):
 
     assert result == {"success": False, "error": customer_error("image")}
     fal_post.assert_not_called()
+
+
+
+def test_groq_adapter_ignores_retired_configured_model(monkeypatch):
+    monkeypatch.setenv("GROQ_MODEL", "llama-3.1-8b-instant")
+
+    class FakeModels:
+        data = [
+            SimpleNamespace(id="llama-3.3-70b-versatile"),
+            SimpleNamespace(id="openai/gpt-oss-20b"),
+            SimpleNamespace(id="whisper-large-v3"),
+        ]
+
+    class FakeClient:
+        models = SimpleNamespace(list=lambda: FakeModels())
+
+    adapter = GroqAdapter()
+    candidates = adapter._get_model_candidates(FakeClient())
+
+    assert candidates[0] == "llama-3.3-70b-versatile"
+    assert "llama-3.1-8b-instant" not in candidates
+    assert "whisper-large-v3" not in candidates
