@@ -356,3 +356,88 @@ def test_script_studio_queue_worker_processes_queued_job_without_provider_calls(
             title="Instructional Video Mastered (1080p)",
         ).one()
         assert notification.type == "success"
+
+
+def test_script_studio_download_streams_mp4_as_attachment(monkeypatch):
+    import json
+    from unittest.mock import Mock
+
+    with app.app_context():
+        director = User(
+            username="download_director",
+            email="download-director@afrigen.com",
+            password="x",
+            plan="director",
+        )
+        db.session.add(director)
+        db.session.commit()
+        row = UserContent(
+            user_id=director.id,
+            content_type="video",
+            title="Photosynthesis for Beginners",
+            body="Test lesson",
+            source="script_studio",
+            status="ready",
+            content_metadata=json.dumps({
+                "outputs": {
+                    "en": "https://project.supabase.co/storage/v1/object/public/videos/lesson-en.mp4"
+                }
+            }),
+        )
+        db.session.add(row)
+        db.session.commit()
+        director_id = director.id
+        job_id = row.id
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(director_id)
+        sess["_fresh"] = True
+
+    upstream = Mock()
+    upstream.headers = {"Content-Type": "video/mp4", "Content-Length": "11"}
+    upstream.iter_content.return_value = [b"hello world"]
+    upstream.raise_for_status.return_value = None
+    upstream.close.return_value = None
+
+    with patch("routes.movie_studio.requests.get", return_value=upstream) as get_media:
+        response = client.get(f"/movie-studio/script-studio/jobs/{job_id}/download/en")
+
+    assert response.status_code == 200
+    assert response.mimetype == "video/mp4"
+    assert response.headers["Content-Disposition"] == 'attachment; filename="Photosynthesis for Beginners-en.mp4"'
+    assert response.data == b"hello world"
+    get_media.assert_called_once_with(
+        "https://project.supabase.co/storage/v1/object/public/videos/lesson-en.mp4",
+        stream=True,
+        timeout=(15, 180),
+    )
+    upstream.close.assert_called_once()
+
+
+def test_script_studio_download_rejects_untrusted_language_path():
+    with app.app_context():
+        director = User(username="download_bad_lang", email="download-bad-lang@afrigen.com", password="x", plan="director")
+        db.session.add(director)
+        db.session.commit()
+        director_id = director.id
+        row = UserContent(
+            user_id=director_id,
+            content_type="video",
+            title="Test lesson",
+            body="Test lesson",
+            source="script_studio",
+            status="ready",
+            content_metadata=json.dumps({"outputs": {"en": "https://project.supabase.co/video.mp4"}}),
+        )
+        db.session.add(row)
+        db.session.commit()
+        job_id = row.id
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(director_id)
+        sess["_fresh"] = True
+
+    response = client.get(f"/movie-studio/script-studio/jobs/{job_id}/download/%0d%0aInjected")
+    assert response.status_code == 404
