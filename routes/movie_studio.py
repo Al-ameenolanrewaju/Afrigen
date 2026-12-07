@@ -11,7 +11,7 @@ import subprocess
 
 import requests
 
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, abort, current_app
+from flask import Blueprint, Response, render_template, request, redirect, url_for, flash, jsonify, abort, current_app, stream_with_context
 from flask_login import login_required, current_user
 from extensions import csrf, limiter
 from models import (
@@ -590,6 +590,71 @@ def script_studio_job_status(job_id):
         "spec": meta.get("spec", ""),
         "error": meta.get("error"),
     })
+
+
+@movie_studio_bp.route('/script-studio/jobs/<int:job_id>/download/<language>', methods=['GET'])
+@login_required
+def script_studio_download(job_id, language):
+    """Stream an owned finished lesson as a file attachment, never an inline preview."""
+    from urllib.parse import urlparse
+
+    row = db.session.get(UserContent, job_id)
+    if not row or row.user_id != current_user.id or row.source != "script_studio" or row.status != "ready":
+        abort(404)
+
+    try:
+        meta = json.loads(row.content_metadata or "{}")
+    except (TypeError, ValueError):
+        meta = {}
+    outputs = meta.get("outputs") or {}
+    media_url = outputs.get(language)
+    if not isinstance(media_url, str) or not media_url.startswith("https://"):
+        abort(404)
+
+    host = (urlparse(media_url).hostname or "").lower()
+    allowed_hosts = (
+        host.endswith(".r2.dev")
+        or host.endswith(".r2.cloudflarestorage.com")
+        or host.endswith(".supabase.co")
+        or host.endswith(".fal.media")
+        or host.endswith(".fal.ai")
+        or host.endswith(".googleapis.com")
+    )
+    if not allowed_hosts:
+        abort(404)
+
+    upstream = None
+    try:
+        upstream = requests.get(media_url, stream=True, timeout=(15, 180))
+        upstream.raise_for_status()
+        content_type = upstream.headers.get("Content-Type", "video/mp4").split(";", 1)[0]
+        if not content_type.startswith("video/"):
+            upstream.close()
+            abort(404)
+        safe_title = "".join(ch for ch in (row.title or "educational-video") if ch.isalnum() or ch in (" ", "-", "_")).strip()
+        filename = f"{safe_title or 'educational-video'}-{language}.mp4"
+
+        def generate():
+            try:
+                for chunk in upstream.iter_content(chunk_size=1024 * 1024):
+                    if chunk:
+                        yield chunk
+            finally:
+                upstream.close()
+
+        headers = {
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        }
+        if upstream.headers.get("Content-Length"):
+            headers["Content-Length"] = upstream.headers["Content-Length"]
+        return Response(stream_with_context(generate()), status=200, headers=headers, content_type="video/mp4")
+    except requests.RequestException:
+        if upstream is not None:
+            upstream.close()
+        logger.exception("Educational Studio download failed for job %s", job_id)
+        return jsonify({"ok": False, "error": "The video download is temporarily unavailable. Please try again."}), 502
 
 
 @movie_studio_bp.route('/script-studio/jobs/<int:job_id>/delete', methods=['POST'])
