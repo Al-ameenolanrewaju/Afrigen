@@ -70,23 +70,20 @@ def generate_educational_script(prompt: str, adapter=None, language_mode: str = 
     ]
     lesson = None
     last_error = None
-    # A busy primary model must not make the entire lesson planner unavailable.
-    # Try other currently supported Groq models on HTTP 429 before failing.
-    model_candidates = []
-    for candidate_model in (
-        model or None,
-        "llama-3.1-8b-instant",
-        "llama-3.3-70b-versatile",
-        "openai/gpt-oss-20b",
-    ):
-        if candidate_model not in model_candidates:
-            model_candidates.append(candidate_model)
+    # Never pin the lesson planner to a retired model name. Ask the adapter
+    # for models currently available to this API key; fake/test adapters that
+    # do not expose discovery retain the normal single-call interface.
+    if hasattr(adapter, "_get_model_candidates"):
+        model_candidates = adapter._get_model_candidates()
+    else:
+        model_candidates = [model or None]
 
     # Models occasionally omit one required scene field. Repair once before
     # validation so a recoverable formatting omission never becomes a user error.
     for attempt in range(2):
         raw = None
         rate_limit_error = None
+        model_errors = []
         for candidate_model in model_candidates:
             try:
                 raw = adapter.generate(
@@ -100,8 +97,12 @@ def generate_educational_script(prompt: str, adapter=None, language_mode: str = 
             except Exception as exc:
                 response = getattr(exc, "response", None)
                 status_code = getattr(exc, "status_code", None) or getattr(response, "status_code", None)
+                error_code = getattr(exc, "code", None)
                 if status_code == 429:
                     rate_limit_error = exc
+                    continue
+                if status_code == 404 or error_code == "model_not_found":
+                    model_errors.append(exc)
                     continue
                 raise
         if raw is None:
@@ -109,7 +110,11 @@ def generate_educational_script(prompt: str, adapter=None, language_mode: str = 
                 raise EducationalPromptError(
                     "The lesson planner is busy right now. Please wait a minute and try again; no credits have been charged."
                 ) from rate_limit_error
-            raise EducationalPromptError("The lesson planner is temporarily unavailable. Please try again.")
+            if model_errors:
+                raise EducationalPromptError(
+                    "The lesson planner is temporarily unavailable because no discovered model could be used. Please try again later; no credits have been charged."
+                ) from model_errors[-1]
+            raise EducationalPromptError("The lesson planner is temporarily unavailable. Please try again; no credits have been charged.")
         try:
             candidate = json.loads(raw)
             scenes_candidate = candidate.get("scenes") if isinstance(candidate, dict) else None
