@@ -598,6 +598,9 @@ def script_studio_download(job_id, language):
     """Stream an owned finished lesson as a file attachment, never an inline preview."""
     from urllib.parse import urlparse
 
+    if not language.isascii() or not language.isalnum() or len(language) > 12:
+        abort(404)
+
     row = db.session.get(UserContent, job_id)
     if not row or row.user_id != current_user.id or row.source != "script_studio" or row.status != "ready":
         abort(404)
