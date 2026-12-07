@@ -54,28 +54,53 @@ class GroqAdapter(ProviderAdapter):
             self._client = Groq(api_key=os.environ.get('GROQ_API_KEY'))
         return self._client
 
-    def _get_model(self, client=None, use_cache=True):
-        configured_model = os.environ.get('GROQ_MODEL')
-        if configured_model:
-            return configured_model
-        if use_cache and self._available_model:
-            return self._available_model
+    def _get_model_candidates(self, client=None, exclude=(), preferred=()):
+        """Return chat models the current Groq key can actually access.
 
+        GROQ_MODEL is only a preference: stale or retired environment values
+        must never prevent discovery of models currently exposed by Groq.
+        """
+        models = (client or self._get_client()).models.list().data
+        available = {model.id for model in models if getattr(model, "id", None)}
+        excluded = set(exclude or ())
         preferred_models = (
-            'qwen/qwen3.8-27b',
             'openai/gpt-oss-120b',
             'llama-3.3-70b-versatile',
-            'llama-3.1-8b-instant',
             'openai/gpt-oss-20b',
+            'qwen/qwen3.8-27b',
         )
-        models = (client or self._get_client()).models.list().data
-        available = {model.id for model in models}
-        selected_model = next(
-            (model for model in preferred_models if model in available),
-            next(iter(available), None),
+        configured_model = (os.environ.get('GROQ_MODEL') or '').strip()
+        candidates = []
+        for model in (configured_model, *(preferred or ())):
+            if model and model in available and model not in excluded and model not in candidates:
+                candidates.append(model)
+        candidates.extend(
+            model for model in preferred_models
+            if model in available and model not in excluded and model not in candidates
         )
-        if not selected_model:
+        # Keep a safe dynamic fallback for newly released chat models, while
+        # excluding speech, transcription, embedding and moderation endpoints.
+        non_chat_markers = ('whisper', 'distil-whisper', 'playai-tts', 'guard', 'embed')
+        candidates.extend(
+            model for model in sorted(available)
+            if model not in excluded
+            and model not in candidates
+            and not any(marker in model.lower() for marker in non_chat_markers)
+        )
+        if not candidates:
             raise RuntimeError('Groq returned no available chat models')
+        return candidates
+
+    def _get_model(self, client=None, use_cache=True):
+        if use_cache and self._available_model:
+            try:
+                if self._available_model in self._get_model_candidates(client):
+                    return self._available_model
+            except Exception:
+                # Refresh discovery below; transient list failures should be
+                # surfaced by the actual generation attempt if they persist.
+                pass
+        selected_model = self._get_model_candidates(client)[0]
         if use_cache:
             self._available_model = selected_model
         return selected_model
