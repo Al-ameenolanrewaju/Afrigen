@@ -104,7 +104,7 @@
               {% if media_url %}
                 <div class="edu-output-label"><i class="fa-solid fa-film"></i>{{ lang_code|upper }} · FINAL</div>
                 <div class="edu-video-preview">
-                  <video controls playsinline preload="metadata" aria-label="{{ row.title }} — {{ lang_code|upper }}">
+                  <video controls playsinline preload="none" aria-label="{{ row.title }} — {{ lang_code|upper }}">
                     <source src="{{ media_url }}" type="video/mp4">
                     Your browser does not support video playback.
                   </video>
