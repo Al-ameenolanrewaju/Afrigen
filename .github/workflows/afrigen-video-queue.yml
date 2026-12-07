@@ -1,9 +1,7 @@
 name: Afrigen video queue
-# Educational Studio worker: runs one DB-queued job per invocation on this feature branch.
-# NOTE: GitHub scheduled workflows only run from the repository default branch.
-# The feature-branch schedule below is not a reliable poller; pushes/workflow_dispatch
-# can wake this worker, but recurring production polling needs a default-branch
-# workflow or a dedicated Render cron worker with the same secrets.
+# The default-branch schedule polls the shared production DB every five minutes.
+# Always check out the Educational Studio feature branch so the worker code
+# matches the dedicated service under test.
 
 on:
   workflow_dispatch:
@@ -26,8 +24,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
-      - name: Checkout
+      - name: Checkout Educational Studio worker code
         uses: actions/checkout@v4
+        with:
+          ref: feature/educational-studio-media-research
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
