@@ -1,5 +1,5 @@
 name: Afrigen video queue
-# Educational Studio test worker: feature branch only. Never merge or deploy main.
+# Scheduled workflow lives on the default branch; always run the isolated Educational Studio feature-branch worker.
 
 on:
   workflow_dispatch:
@@ -22,8 +22,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
-      - name: Checkout
+      - name: Checkout Educational Studio worker code
         uses: actions/checkout@v4
+        with:
+          ref: feature/educational-studio-media-research
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
