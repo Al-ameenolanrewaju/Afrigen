@@ -54,7 +54,7 @@ class GroqAdapter(ProviderAdapter):
             self._client = Groq(api_key=os.environ.get('GROQ_API_KEY'))
         return self._client
 
-    def _get_model_candidates(self, client=None, exclude=()):
+    def _get_model_candidates(self, client=None, exclude=(), preferred=()):
         """Return chat models the current Groq key can actually access.
 
         GROQ_MODEL is only a preference: stale or retired environment values
@@ -71,8 +71,9 @@ class GroqAdapter(ProviderAdapter):
         )
         configured_model = (os.environ.get('GROQ_MODEL') or '').strip()
         candidates = []
-        if configured_model in available and configured_model not in excluded:
-            candidates.append(configured_model)
+        for model in (configured_model, *(preferred or ())):
+            if model and model in available and model not in excluded and model not in candidates:
+                candidates.append(model)
         candidates.extend(
             model for model in preferred_models
             if model in available and model not in excluded and model not in candidates
