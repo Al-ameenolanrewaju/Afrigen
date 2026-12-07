@@ -1,5 +1,9 @@
 name: Afrigen video queue
-# Educational Studio test worker: feature branch only. Never merge or deploy main.
+# Educational Studio worker: runs one DB-queued job per invocation on this feature branch.
+# NOTE: GitHub scheduled workflows only run from the repository default branch.
+# The feature-branch schedule below is not a reliable poller; pushes/workflow_dispatch
+# can wake this worker, but recurring production polling needs a default-branch
+# workflow or a dedicated Render cron worker with the same secrets.
 
 on:
   workflow_dispatch:
