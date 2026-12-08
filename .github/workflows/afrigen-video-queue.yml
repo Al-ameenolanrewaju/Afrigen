@@ -3,6 +3,8 @@ name: Afrigen video queue
 
 on:
   workflow_dispatch:
+  repository_dispatch:
+    types: [run_educational_video_queue]
   push:
     branches:
       - main

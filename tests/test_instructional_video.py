@@ -565,3 +565,34 @@ def test_script_studio_rejects_paid_ai_video_mode():
     )
     assert resp.status_code == 400
     assert resp.get_json()["ok"] is False
+
+
+def test_trigger_educational_video_worker_dispatches_github_actions(monkeypatch):
+    from unittest.mock import Mock
+    from services import instructional_video
+
+    monkeypatch.setenv("GITHUB_DISPATCH_TOKEN", "ghp_test_token")
+    posted = []
+
+    class ImmediateThread:
+        def __init__(self, target=None, daemon=None):
+            self._target = target
+
+        def start(self):
+            if self._target:
+                self._target()
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        posted.append((url, json))
+        resp = Mock()
+        resp.status_code = 204
+        return resp
+
+    monkeypatch.setattr("threading.Thread", ImmediateThread)
+    monkeypatch.setattr(instructional_video.requests, "post", fake_post)
+
+    instructional_video._trigger_educational_video_worker(999)
+    assert len(posted) == 1
+    assert posted[0][0].endswith("/dispatches")
+    assert posted[0][1]["event_type"] == "run_educational_video_queue"
+    assert posted[0][1]["client_payload"]["job_id"] == 999

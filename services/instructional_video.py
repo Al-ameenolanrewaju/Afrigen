@@ -442,7 +442,7 @@ def render_broadcast_scene_segment(
                 caption_file.write("{}\n{} --> {}\n{}\n\n".format(number, srt_time(cursor), srt_time(end), chunk))
                 cursor = end
         safe_srt = srt_path.replace("\\", "\\\\").replace(":", "\\:")
-        filters.append("subtitles='{}':force_style='FontName=DejaVu Sans,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=48'".format(safe_srt))
+        filters.append("subtitles='{}':force_style='FontName=DejaVu Sans,FontSize=12,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=1,Shadow=1,Alignment=2,MarginV=20'".format(safe_srt))
 
     filters.append("format=yuv420p")
     vf_chain = ",".join(filters)
@@ -1375,9 +1375,57 @@ def run_pending_instructional_video_jobs() -> bool:
         db.session.remove()
 
 
+def _trigger_educational_video_worker(job_id: int) -> None:
+    """Wake the GitHub Actions Educational Studio queue worker immediately."""
+    import threading
+
+    token = (os.environ.get("GITHUB_DISPATCH_TOKEN") or "").strip()
+    if not token:
+        logger.info("GITHUB_DISPATCH_TOKEN not set; Educational Studio job %s awaits scheduled worker.", job_id)
+        return
+
+    repo = (os.environ.get("GITHUB_REPOSITORY") or "Al-ameenolanrewaju/Afrigen").strip()
+
+    def _fire():
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+        }
+        try:
+            resp = requests.post(
+                f"https://api.github.com/repos/{repo}/dispatches",
+                json={
+                    "event_type": "run_educational_video_queue",
+                    "client_payload": {"job_id": job_id},
+                },
+                headers=headers,
+                timeout=10,
+            )
+            if resp.status_code == 204:
+                logger.info("Triggered Educational Studio worker via repository_dispatch for job %s", job_id)
+                return
+            wf_resp = requests.post(
+                f"https://api.github.com/repos/{repo}/actions/workflows/afrigen-video-queue.yml/dispatches",
+                json={"ref": "main"},
+                headers=headers,
+                timeout=10,
+            )
+            if wf_resp.status_code == 204:
+                logger.info("Triggered Educational Studio worker via workflow_dispatch for job %s", job_id)
+            else:
+                logger.warning(
+                    "Could not trigger Educational Studio worker for job %s (dispatch=%s, workflow=%s)",
+                    job_id, resp.status_code, wf_resp.status_code,
+                )
+        except Exception:
+            logger.warning("Educational Studio worker dispatch failed for job %s", job_id, exc_info=True)
+
+    threading.Thread(target=_fire, daemon=True).start()
+
+
 def start_instructional_production_job(
     app_obj, user_id: int, raw_script: str,
-    language_mode: str = "both", visual_mode: str = "storyboard",
+    language_mode: str = "both", visual_mode: str = "hybrid",
     voice_id: str = "en-NG-AbeoNeural", target_duration_minutes: int = 3,
     credit_cost: int = 0, sync: bool = False,
 ) -> Tuple[bool, Dict]:
@@ -1421,4 +1469,6 @@ def start_instructional_production_job(
         except Exception as exc:
             logger.exception("Synchronous Script Studio render failed for job %s", record_id)
             return False, {"job_id": record_id, "error": str(exc)}
+    if not (app_obj and app_obj.config.get("TESTING")):
+        _trigger_educational_video_worker(record_id)
     return True, {"job_id": record_id, "status": "queued", "scenes": len(parsed["scenes"])}
