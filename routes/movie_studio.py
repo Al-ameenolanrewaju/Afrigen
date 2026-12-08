@@ -472,6 +472,7 @@ def script_studio_generate():
         lesson = generate_educational_script(
             prompt, language_mode=language_mode,
             target_duration_minutes=target_duration_minutes,
+            user_id=current_user.id,
         )
         project = create_edu_project_from_script(
             user_id=current_user.id,
@@ -481,6 +482,7 @@ def script_studio_generate():
             visual_mode=visual_mode,
             voice_id=voice_id,
             target_duration_minutes=target_duration_minutes,
+            scene_media_hints=lesson.get("scene_media_hints"),
         )
         redirect_url = url_for("edu_editor.editor", project_id=project.id)
         return jsonify({

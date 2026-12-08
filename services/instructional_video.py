@@ -255,20 +255,41 @@ def _generate_16_9_scene_image(prompt: str, master_context: str = "") -> str:
         image.save(path, format="JPEG", quality=94, optimize=True)
     return path
 
-def _generate_16_9_scene_video(prompt: str, master_context: str = "", duration: str = "10") -> str:
-    """Generate a 16:9 AI video clip via Kling / Fal video engine."""
-    from services.video import generate_video
+def _generate_16_9_scene_video(
+    prompt: str,
+    master_context: str = "",
+    duration: str = "10",
+    *,
+    user_id: int = 0,
+    scene_number: int = 1,
+    idempotency_key: Optional[str] = None,
+    user_content_id: Optional[int] = None,
+    edu_production_job_id: Optional[int] = None,
+    project_id: Optional[int] = None,
+    scene_id: Optional[int] = None,
+    source_image_url: Optional[str] = None,
+) -> str:
+    """Generate a validated 16:9 AI video clip via non-Kling FAL Educational Video service."""
+    from services.educational_video_gen import generate_educational_video_persistent
+
     full_prompt = (
-        f"{prompt}. {master_context[:160]}. "
-        "16:9 widescreen 1080p crisp studio lighting, smooth camera stability, no text."
+        f"{prompt}. {master_context[:140]}. "
+        "16:9 widescreen crisp studio lighting, smooth real-world motion, no text."
     ).strip()
-    res = generate_video(
+    dur_sec = 10 if str(duration) in ("10", "15", "20") else 5
+    idem = idempotency_key or f"edu-scene:{user_content_id or 'ad-hoc'}:{scene_number}:{uuid.uuid4().hex[:10]}"
+    res = generate_educational_video_persistent(
+        user_id=int(user_id or 0),
         prompt=full_prompt,
-        style="realistic",
+        idempotency_key=idem,
+        scene_number=scene_number,
+        project_id=project_id,
+        scene_id=scene_id,
+        user_content_id=user_content_id,
+        edu_production_job_id=edu_production_job_id,
+        duration_seconds=dur_sec,
         aspect_ratio="16:9",
-        duration="10" if str(duration) in ("10", "15", "20") else "5",
-        allow_fal=True,
-        max_attempts=1,
+        source_image_url=source_image_url,
     )
     if res and res.get("success") and res.get("video_url"):
         resp = requests.get(res["video_url"], timeout=120)
@@ -279,10 +300,7 @@ def _generate_16_9_scene_video(prompt: str, master_context: str = "", duration: 
             f.write(resp.content)
         return path
     detail = (res or {}).get("error") or "Unknown FAL video generation error."
-    logger.error(
-        "FAL scene generation failed: request_id=%s detail=%s",
-        (res or {}).get("request_id"), detail,
-    )
+    logger.error("FAL scene generation failed: detail=%s", detail)
     raise RuntimeError(f"FAL scene generation failed: {detail}")
 
 
@@ -512,6 +530,7 @@ def render_broadcast_scene_segment(
         "-c:v", "libx264",
         "-profile:v", "high",
         "-level:v", "4.1",
+        "-pix_fmt", "yuv420p",
         "-preset", "ultrafast",
         *(["-tune", "stillimage"] if not is_video_visual else []),
         "-crf", "26",
@@ -924,6 +943,17 @@ def produce_instructional_videos(
         _update_progress(10, "Checking saved scene assets...")
 
         # Restore completed visuals from durable storage before calling any paid provider.
+        from services.educational_video_gen import (
+            build_educational_image_prompt,
+            build_educational_video_prompt,
+            classify_educational_scene_media,
+            generate_educational_video_persistent,
+            is_educational_fal_enabled,
+        )
+
+        strict_two_category = (visual_mode == "ai_video") or (
+            visual_mode == "hybrid" and is_educational_fal_enabled()
+        )
         saved_assets = _read_job_meta().get("scene_assets") or {}
         visual_assets: Dict[int, Tuple[str, bool]] = {}
         for idx, sc in enumerate(scenes, start=1):
@@ -942,9 +972,7 @@ def produce_instructional_videos(
                     visual_assets[s_num] = (restored_path, saved["kind"] == "video")
                     continue
                 except Exception as restore_err:
-                    # This zero-generation recovery path must never silently
-                    # regenerate storyboard assets if a durable saved asset
-                    # cannot be downloaded. Fail safely and preserve the job.
+                    # Never silently regenerate if a durable saved asset fails restoration.
                     logger.exception("Could not restore saved Script Studio scene %s", s_num)
                     if saved.get("url"):
                         raise RuntimeError(
@@ -956,16 +984,51 @@ def produce_instructional_videos(
             asset_path, is_video = None, False
             attribution = None
             demo_meta = None
+            fal_meta = None
             _update_progress(
                 min(29, 10 + int(((idx - 1) / max(1, len(scenes))) * 19)),
-                "Generating moving demonstration visual for scene {}/{}...".format(idx, len(scenes)),
+                "Generating visual for scene {}/{}...".format(idx, len(scenes)),
             )
-            if visual_mode == "ai_video":
-                # User explicitly approved exactly three FAL scene generations.
-                # Never silently replace a failed paid video with a still image.
-                logger.info("Submitting approved FAL video generation for scene %s", s_num)
-                asset_path = _generate_16_9_scene_video(vis_prompt, master_prompt, duration="10")
-                is_video = True
+            if strict_two_category:
+                category = classify_educational_scene_media(sc)
+                if category == "image":
+                    img_prompt = build_educational_image_prompt(sc, course=course, lesson=lesson)
+                    asset_path = _generate_16_9_scene_image(img_prompt, master_prompt)
+                    is_video = False
+                else:
+                    if visual_mode == "hybrid":
+                        video_query = _compact_scene_video_query(sc, lesson or course)
+                        researched_video_path = os.path.join(temp_dir, f"researched_scene_{s_num}.mp4")
+                        attribution = _research_free_scene_video(video_query, researched_video_path, ffmpeg_exe=ffmpeg_exe)
+                        if attribution and os.path.isfile(researched_video_path):
+                            asset_path, is_video = researched_video_path, True
+                    if not asset_path:
+                        # Strictly generate genuine moving footage via FAL (never replace failed video with image).
+                        vid_prompt = build_educational_video_prompt(sc, course=course, lesson=lesson)
+                        fal_idem = f"script-studio:{job_content_id or uuid.uuid4().hex}:scene:{s_num}"
+                        logger.info("Submitting non-Kling FAL video generation for scene %s", s_num)
+                        fal_res = generate_educational_video_persistent(
+                            user_id=user_id,
+                            prompt=vid_prompt,
+                            idempotency_key=fal_idem,
+                            scene_number=s_num,
+                            user_content_id=job_content_id,
+                            duration_seconds=5,
+                            aspect_ratio="16:9",
+                            reuse_unchanged=True,
+                        )
+                        if not fal_res.get("success") or not fal_res.get("video_url"):
+                            raise RuntimeError(fal_res.get("error") or f"FAL video generation failed for scene {s_num}")
+                        dl_path = os.path.join(temp_dir, f"fal_scene_{s_num}.mp4")
+                        _download_scene_asset(fal_res["video_url"], dl_path)
+                        asset_path, is_video = dl_path, True
+                        fal_meta = {
+                            "url": fal_res["video_url"],
+                            "model_id": fal_res.get("model_id"),
+                            "provider_job_id": fal_res.get("provider_job_id"),
+                            "media_job_id": fal_res.get("job_id"),
+                            "validation": fal_res.get("validation"),
+                        }
             else:
                 demo_path = os.path.join(temp_dir, f"demo_scene_{s_num}.mp4")
                 if visual_mode != "demonstration":
@@ -987,12 +1050,12 @@ def produce_instructional_videos(
                     asset_path, is_video = demo_path, True
 
             visual_assets[s_num] = (asset_path, is_video)
-            asset_url = _persist_scene_asset(asset_path, s_num, is_video)
+            asset_url = (fal_meta or {}).get("url") or _persist_scene_asset(asset_path, s_num, is_video)
             if asset_url and job_content_id:
                 asset_source = (
                     (attribution or {}).get("source")
                     or (demo_meta or {}).get("provider")
-                    or ("fal_ai" if visual_mode == "ai_video" else "afrigen_motion_demo")
+                    or ("fal_ai" if fal_meta else ("cloudflare_workers_ai" if not is_video else "afrigen_motion_demo"))
                 )
                 saved_assets[str(s_num)] = {
                     "url": asset_url,
@@ -1000,10 +1063,11 @@ def produce_instructional_videos(
                     "source": asset_source,
                     **({"attribution": attribution} if attribution else {}),
                     **({"demo": demo_meta} if demo_meta else {}),
+                    **({"fal": fal_meta} if fal_meta else {}),
                 }
                 _update_progress(
                     min(30, 10 + int((idx / max(1, len(scenes))) * 20)),
-                    f"Scene {s_num} moving visual saved; continuing production...",
+                    f"Scene {s_num} visual saved; continuing production...",
                     scene_assets=saved_assets,
                     media_attributions={
                         str(number): saved.get("attribution")
@@ -1266,6 +1330,26 @@ def produce_approved_edu_project(edu_job_id: int) -> Dict:
         db.session.commit()
 
     try:
+        from services.educational_video_gen import (
+            EducationalVideoGenerationError,
+            build_educational_image_prompt,
+            build_educational_video_prompt,
+            classify_educational_scene_media,
+            generate_educational_video_persistent,
+            is_educational_fal_enabled,
+            validate_educational_video_file,
+        )
+
+        uc_row_init = db.session.get(UserContent, uc_id) if uc_id else None
+        try:
+            init_meta = json.loads(uc_row_init.content_metadata or "{}") if uc_row_init else {}
+        except (TypeError, ValueError):
+            init_meta = {}
+        saved_assets: Dict[str, Any] = dict(init_meta.get("scene_assets") or {})
+        use_two_category_ai = (
+            snap_proj.get("visual_mode") != "demonstration" and is_educational_fal_enabled()
+        )
+
         _update_progress(10, "Resolving approved scene visuals...")
         scene_visuals: Dict[str, Tuple[str, bool]] = {}
 
@@ -1278,22 +1362,34 @@ def produce_approved_edu_project(edu_job_id: int) -> Dict:
 
             local_vis = None
             is_vid = asset_kind == "video"
-            if source_type != "generated_demo" and asset_url:
+
+            # Scene-level recovery: restore already completed scene assets first
+            saved_entry = saved_assets.get(str(idx)) or {}
+            if saved_entry.get("url") and saved_entry.get("kind") in ("video", "image"):
+                restored = _resolve_editor_media_to_local(saved_entry["url"], f"scene_{idx}_restored", temp_dir)
+                if restored:
+                    local_vis = restored
+                    is_vid = saved_entry["kind"] == "video"
+
+            if not local_vis and source_type != "generated_demo" and asset_url:
                 local_vis = _resolve_editor_media_to_local(asset_url, f"scene_{idx}_asset", temp_dir)
-                if local_vis and is_vid and source_type == "stock_search":
-                    # Normalize stock clip dimensions/fps safely
-                    norm_path = os.path.join(temp_dir, f"scene_{idx}_norm.mp4")
-                    cmd = [
-                        ffmpeg_exe, "-y", "-i", local_vis,
-                        "-map", "0:v:0", "-an",
-                        "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=24,format=yuv420p",
-                        "-t", f"{max(4.0, float(sc.get('duration_seconds') or 10.0)):.2f}",
-                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
-                        "-movflags", "+faststart", "-threads", "1", norm_path,
-                    ]
-                    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
-                    if proc.returncode == 0 and os.path.isfile(norm_path):
-                        local_vis = norm_path
+                if local_vis and is_vid and source_type in {"stock_search", "ai_video"}:
+                    if source_type == "stock_search":
+                        norm_path = os.path.join(temp_dir, f"scene_{idx}_norm.mp4")
+                        cmd = [
+                            ffmpeg_exe, "-y", "-i", local_vis,
+                            "-map", "0:v:0", "-an",
+                            "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=24,format=yuv420p",
+                            "-t", f"{max(4.0, float(sc.get('duration_seconds') or 10.0)):.2f}",
+                            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+                            "-movflags", "+faststart", "-threads", "1", norm_path,
+                        ]
+                        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+                        if proc.returncode == 0 and os.path.isfile(norm_path):
+                            local_vis = norm_path
+                    if use_two_category_ai:
+                        val = validate_educational_video_file(local_vis, require_motion=True, normalize_browser_compat=True)
+                        local_vis = val["path"]
                 elif local_vis and not is_vid:
                     from PIL import Image
                     jpg_path = os.path.join(temp_dir, f"scene_{idx}_still.jpg")
@@ -1317,28 +1413,85 @@ def produce_approved_edu_project(edu_job_id: int) -> Dict:
                         local_vis = comp_path
 
             if not local_vis:
-                demo_path = os.path.join(temp_dir, f"scene_{idx}_demo.mp4")
-                demo_dur = max(4.0, min(float(sc.get("duration_seconds") or 10.0), 14.0))
-                _generate_demonstration_scene_video(
-                    {
-                        "title": sc.get("title") or f"Scene {idx}",
-                        "visual_direction": sc.get("visual_direction") or sc.get("description") or "",
-                        "callout": sc.get("callout") or "",
-                        "vo_en": sc.get("vo_en") or "",
-                        "vo_pcm": sc.get("vo_pcm") or "",
-                    },
-                    demo_path,
-                    ffmpeg_exe=ffmpeg_exe,
-                    course=course,
-                    lesson=lesson,
-                    duration_seconds=demo_dur,
-                )
-                local_vis, is_vid = demo_path, True
+                if use_two_category_ai:
+                    media_hint = ((active_asset.get("attribution") or {}).get("media_category"))
+                    category = classify_educational_scene_media(sc, explicit_hint=media_hint)
+                    if category == "image":
+                        img_prompt = build_educational_image_prompt(sc, course=course, lesson=lesson)
+                        local_vis = _generate_16_9_scene_image(img_prompt, lesson)
+                        is_vid = False
+                        persisted_img = _persist_scene_asset(local_vis, idx, False)
+                        if persisted_img:
+                            saved_assets[str(idx)] = {
+                                "url": persisted_img,
+                                "kind": "image",
+                                "source": "cloudflare_workers_ai",
+                            }
+                    else:
+                        vid_prompt = build_educational_video_prompt(sc, course=course, lesson=lesson)
+                        fal_idem = f"edu-prod:{prod_job.id}:scene:{uid}"
+                        clip_dur = 10 if float(sc.get("duration_seconds") or 5) >= 9 else 5
+                        fal_res = generate_educational_video_persistent(
+                            user_id=user_id,
+                            prompt=vid_prompt,
+                            idempotency_key=fal_idem,
+                            scene_number=idx,
+                            project_id=prod_job.project_id,
+                            scene_id=sc.get("id"),
+                            user_content_id=uc_id,
+                            edu_production_job_id=prod_job.id,
+                            duration_seconds=clip_dur,
+                            aspect_ratio=snap_proj.get("aspect_ratio") or "16:9",
+                            credit_cost=0,
+                            credit_charged=False,
+                            reuse_unchanged=True,
+                        )
+                        if not fal_res.get("success") or not fal_res.get("video_url"):
+                            raise EducationalVideoGenerationError(
+                                fal_res.get("error") or f"FAL video generation failed for scene {idx}",
+                                recoverable=True,
+                            )
+                        dl_path = os.path.join(temp_dir, f"scene_{idx}_fal.mp4")
+                        local_vis = _download_scene_asset(fal_res["video_url"], dl_path)
+                        is_vid = True
+                        saved_assets[str(idx)] = {
+                            "url": fal_res["video_url"],
+                            "kind": "video",
+                            "source": "fal_ai",
+                            "model_id": fal_res.get("model_id"),
+                            "provider_job_id": fal_res.get("provider_job_id"),
+                            "media_job_id": fal_res.get("job_id"),
+                        }
+                else:
+                    demo_path = os.path.join(temp_dir, f"scene_{idx}_demo.mp4")
+                    demo_dur = max(4.0, min(float(sc.get("duration_seconds") or 10.0), 14.0))
+                    _generate_demonstration_scene_video(
+                        {
+                            "title": sc.get("title") or f"Scene {idx}",
+                            "visual_direction": sc.get("visual_direction") or sc.get("description") or "",
+                            "callout": sc.get("callout") or "",
+                            "vo_en": sc.get("vo_en") or "",
+                            "vo_pcm": sc.get("vo_pcm") or "",
+                        },
+                        demo_path,
+                        ffmpeg_exe=ffmpeg_exe,
+                        course=course,
+                        lesson=lesson,
+                        duration_seconds=demo_dur,
+                    )
+                    local_vis, is_vid = demo_path, True
+            elif str(idx) not in saved_assets and asset_url.startswith("https://"):
+                saved_assets[str(idx)] = {
+                    "url": asset_url,
+                    "kind": "video" if is_vid else "image",
+                    "source": source_type,
+                }
 
             scene_visuals[uid] = (local_vis, is_vid)
             _update_progress(
                 min(30, 10 + int((idx / max(1, len(scenes))) * 20)),
                 f"Prepared visual for scene {idx}/{len(scenes)}...",
+                scene_assets=saved_assets,
             )
 
         music_cfg = snap_tl.get("music") or {}
@@ -1475,27 +1628,49 @@ def produce_approved_edu_project(edu_job_id: int) -> Dict:
     except Exception as exc:
         logger.exception("Approved Hybrid Editor production failed for edu_job %s", edu_job_id)
         db.session.rollback()
+        is_recoverable = bool(getattr(exc, "recoverable", False))
         try:
             prod_job = db.session.get(EduProductionJob, edu_job_id)
             if prod_job:
+                uc_row = db.session.get(UserContent, prod_job.user_content_id) if prod_job.user_content_id else None
+                meta = {}
+                if uc_row:
+                    try:
+                        meta = json.loads(uc_row.content_metadata or "{}")
+                    except (TypeError, ValueError):
+                        meta = {}
+                recovery_attempts = int(meta.get("recovery_attempts") or 0)
+                if is_recoverable and recovery_attempts < 3:
+                    # Preserve already-generated scenes and leave job in pending_recovery without refunding yet
+                    prod_job.status = "pending_recovery"
+                    prod_job.error_message = str(exc)[:2000]
+                    if uc_row:
+                        meta.update({
+                            "stage": f"Scene recovery pending ({recovery_attempts + 1}/3): {exc}"[:300],
+                            "error": str(exc)[:1000],
+                            "recovery_required": True,
+                            "safe_to_retry": True,
+                        })
+                        uc_row.status = "pending_recovery"
+                        uc_row.content_metadata = json.dumps(meta)
+                    db.session.commit()
+                    raise
                 prod_job.status = "failed"
                 prod_job.error_message = str(exc)[:2000]
                 project = db.session.get(EduProject, prod_job.project_id)
                 if project and project.latest_user_content_id == prod_job.user_content_id:
                     project.status = "failed"
-                if prod_job.user_content_id:
-                    uc_row = db.session.get(UserContent, prod_job.user_content_id)
-                    if uc_row:
-                        meta = json.loads(uc_row.content_metadata or "{}")
-                        meta.update({"progress": 0, "stage": f"Failed: {exc}", "error": str(exc)})
-                        refunded = _refund_script_studio_job(uc_row, meta, "Educational Studio failed production refund")
-                        if refunded:
-                            prod_job.credit_refunded = True
-                        uc_row.status = "failed"
-                        uc_row.content_metadata = json.dumps(meta)
+                if uc_row:
+                    meta.update({"progress": 0, "stage": f"Failed: {exc}", "error": str(exc)})
+                    refunded = _refund_script_studio_job(uc_row, meta, "Educational Studio failed production refund")
+                    if refunded:
+                        prod_job.credit_refunded = True
+                    uc_row.status = "failed"
+                    uc_row.content_metadata = json.dumps(meta)
                 db.session.commit()
         except Exception:
-            db.session.rollback()
+            if not is_recoverable:
+                db.session.rollback()
         raise
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
@@ -1613,12 +1788,59 @@ def run_pending_instructional_video_jobs() -> bool:
     stale_before = now - timedelta(minutes=15)
     job_id = None
     try:
-        # Zero-FAL queue: skip all Fal generation and recovery APIs.
+        from services.educational_video_gen import (
+            is_educational_fal_enabled,
+            recover_pending_educational_media_jobs,
+        )
 
-        # A stale processing row is not safe to auto-requeue: its external provider
-        # request may still be billable, and older jobs may not have durable assets.
-        # Mark it failed with an explicit safe-retry flag instead of silently
-        # submitting the same paid scenes again on every queue pass.
+        # Step 1: Reconcile abandoned/pending FAL scene jobs without resubmitting active jobs.
+        if is_educational_fal_enabled():
+            try:
+                recover_pending_educational_media_jobs(limit=10)
+            except Exception:
+                logger.warning("Educational media job recovery pass failed", exc_info=True)
+
+        # Step 2: Resume pending_recovery Educational Editor production jobs (bounded to 3 attempts).
+        pending_rec_rows = UserContent.query.filter(
+            UserContent.source == "script_studio",
+            UserContent.status == "pending_recovery",
+        ).order_by(UserContent.updated_at.asc()).all()
+        for rec_row in pending_rec_rows:
+            try:
+                rec_meta = json.loads(rec_row.content_metadata or "{}")
+            except (TypeError, ValueError):
+                rec_meta = {}
+            rec_attempts = int(rec_meta.get("recovery_attempts") or 0)
+            if rec_attempts < 3:
+                rec_meta["recovery_attempts"] = rec_attempts + 1
+                rec_meta["stage"] = f"Resuming scene-level recovery ({rec_attempts + 1}/3)..."
+                rec_meta["error"] = None
+                rec_row.status = "queued"
+                rec_row.content_metadata = json.dumps(rec_meta)
+                rec_row.updated_at = now
+                if rec_meta.get("edu_production_job_id"):
+                    from models import EduProductionJob
+                    epj = db.session.get(EduProductionJob, int(rec_meta["edu_production_job_id"]))
+                    if epj:
+                        epj.status = "queued"
+                        epj.error_message = None
+            else:
+                rec_meta["stage"] = "Recovery exhausted — credits refunded"
+                rec_row.status = "failed"
+                refunded = _refund_script_studio_job(rec_row, rec_meta, "Educational Studio recovery exhausted refund")
+                if rec_meta.get("edu_production_job_id"):
+                    from models import EduProductionJob
+                    epj = db.session.get(EduProductionJob, int(rec_meta["edu_production_job_id"]))
+                    if epj:
+                        epj.status = "failed"
+                        if refunded:
+                            epj.credit_refunded = True
+                rec_row.content_metadata = json.dumps(rec_meta)
+                rec_row.updated_at = now
+        if pending_rec_rows:
+            db.session.commit()
+
+        # Step 3: Reconcile stale processing rows safely without double-charging or discarding saved scenes.
         stale_rows = UserContent.query.filter(
             UserContent.source == "script_studio",
             UserContent.status == "processing",
@@ -1629,8 +1851,6 @@ def run_pending_instructional_video_jobs() -> bool:
                 stale_meta = json.loads(stale_row.content_metadata or "{}")
             except (TypeError, ValueError):
                 stale_meta = {}
-            # If every original scene is already durable, resume only the
-            # voiceover/mastering stage. Never submit new paid visual generations.
             assets = stale_meta.get("scene_assets") or {}
             scene_count = int(stale_meta.get("scenes_count") or 0)
             complete_saved_video_set = (
@@ -1642,6 +1862,7 @@ def run_pending_instructional_video_jobs() -> bool:
                     for n in range(1, scene_count + 1)
                 )
             )
+            recovery_attempts = int(stale_meta.get("recovery_attempts") or 0)
             if complete_saved_video_set:
                 stale_meta.update({
                     "progress": 30,
@@ -1651,6 +1872,19 @@ def run_pending_instructional_video_jobs() -> bool:
                     "safe_to_retry": True,
                 })
                 stale_row.status = "queued"
+            elif stale_meta.get("edu_production_job_id") and recovery_attempts < 3:
+                stale_meta.update({
+                    "stage": f"Worker interrupted — resuming saved scenes ({recovery_attempts + 1}/3)",
+                    "error": None,
+                    "recovery_attempts": recovery_attempts + 1,
+                    "recovery_required": True,
+                    "safe_to_retry": True,
+                })
+                stale_row.status = "queued"
+                from models import EduProductionJob
+                epj = db.session.get(EduProductionJob, int(stale_meta["edu_production_job_id"]))
+                if epj:
+                    epj.status = "queued"
             else:
                 stale_meta.update({
                     "stage": "Interrupted — manual recovery required",

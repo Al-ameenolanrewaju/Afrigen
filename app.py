@@ -313,7 +313,8 @@ def ensure_legacy_schema_columns():
                 DramaShotCharacter, DramaMonthlyUsage, DramaProductionJob, DramaUsageLedger,
                 SocialCampaign, SocialPost, SocialMediaAsset, SocialPublishingJob,
                 SocialAnalytics, SocialAutomationSettings, AIContentHistory,
-                EduProject, EduScene, EduSceneAsset, EduProjectVersion, EduProductionJob
+                EduProject, EduScene, EduSceneAsset, EduProjectVersion, EduProductionJob,
+                EduMediaGenerationJob, EduAIUsageLog
             )
             if not inspector.has_table('notifications'):
                 Notification.__table__.create(bind=db.engine, checkfirst=True)
@@ -329,7 +330,8 @@ def ensure_legacy_schema_columns():
                 DramaShotCharacter, DramaMonthlyUsage, DramaProductionJob, DramaUsageLedger,
                 SocialCampaign, SocialPost, SocialMediaAsset, SocialPublishingJob,
                 SocialAnalytics, SocialAutomationSettings, AIContentHistory,
-                EduProject, EduScene, EduSceneAsset, EduProjectVersion, EduProductionJob
+                EduProject, EduScene, EduSceneAsset, EduProjectVersion, EduProductionJob,
+                EduMediaGenerationJob, EduAIUsageLog
             ):
                 if not inspector.has_table(movie_table.__tablename__):
                     movie_table.__table__.create(bind=db.engine, checkfirst=True)

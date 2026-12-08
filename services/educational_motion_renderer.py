@@ -436,19 +436,32 @@ def plan_scene_demonstration(
     ]
 
     try:
-        candidates = (
-            adapter._get_model_candidates()
-            if hasattr(adapter, "_get_model_candidates")
-            else [None]
+        from services.educational_prompt import (
+            EDUCATIONAL_PRIMARY_MODEL,
+            call_educational_groq_chat,
+            get_educational_llm_config,
         )
-        for model_name in candidates[:2]:
+        from services.provider_manager import GroqAdapter
+
+        if type(adapter) is GroqAdapter:
+            chosen_model = get_educational_llm_config()["primary_model"] or EDUCATIONAL_PRIMARY_MODEL
+            candidates = [chosen_model]
+        else:
+            candidates = (
+                adapter._get_model_candidates()
+                if hasattr(adapter, "_get_model_candidates")
+                else [None]
+            )
+        for model_name in candidates[:1]:
             try:
-                raw = adapter.generate(
-                    messages,
+                raw = call_educational_groq_chat(
+                    adapter=adapter,
+                    messages=messages,
                     model=model_name,
                     temperature=0.2,
                     max_tokens=900,
                     response_format={"type": "json_object"},
+                    task_type="scene_motion_plan",
                 )
                 return _normalise_plan(json.loads(raw), fallback)
             except Exception:
