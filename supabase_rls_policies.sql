@@ -77,7 +77,12 @@ DECLARE
         'monitoring_snapshots',
         'monitoring_incidents',
         'monitoring_incident_events',
-        'monitoring_daily_reports'
+        'monitoring_daily_reports',
+        'edu_projects',
+        'edu_scenes',
+        'edu_scene_assets',
+        'edu_project_versions',
+        'edu_production_jobs'
     ];
     has_service_role BOOLEAN;
     has_anon_role BOOLEAN;

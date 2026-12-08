@@ -29,13 +29,12 @@ def generate_educational_script(prompt: str, adapter=None, language_mode: str = 
     if len(prompt) > MAX_PROMPT_LENGTH:
         raise EducationalPromptError("Keep your prompt under 4,000 characters.")
 
-    allowed_durations = {1, 2, 3, 5, 10}
     try:
         target_duration_minutes = int(target_duration_minutes)
     except (TypeError, ValueError):
         target_duration_minutes = 3
-    if target_duration_minutes not in allowed_durations:
-        raise EducationalPromptError("Choose a video duration between 1 and 10 minutes.")
+    if target_duration_minutes < 1 or target_duration_minutes > 30:
+        raise EducationalPromptError("Choose a video duration between 1 and 30 minutes.")
 
     target_words = target_duration_minutes * 220
     from services.provider_manager import GroqAdapter

@@ -375,6 +375,10 @@ def render_broadcast_scene_segment(
     temp_dir: str,
     scene_index: int = 1,
     subtitle_text: str = "",
+    subtitle_cues: Optional[List[Dict]] = None,
+    transition_type: str = "cut",
+    transition_duration: float = 0.0,
+    audio_offset_seconds: float = 0.0,
 ) -> None:
     """Render one 1920x1080 @ 30fps scene with timed burned-in subtitles."""
     duration_seconds = max(3.0, float(duration_seconds))
@@ -421,28 +425,49 @@ def render_broadcast_scene_segment(
         else:
             cmd_inputs.extend(["-loop", "1", "-framerate", "30", "-i", overlay_path])
 
-    # Build short, word-timed captions from the exact narration text.
-    if subtitle_text and subtitle_text.strip():
+    # Build short, word-timed captions from explicit cues or exact narration text.
+    cues_to_write: List[Tuple[float, float, str]] = []
+    if subtitle_cues:
+        for cue in subtitle_cues:
+            txt = str((cue or {}).get("text") or "").strip()
+            if not txt:
+                continue
+            try:
+                cs = max(0.0, float(cue.get("start", 0.0)))
+                ce = min(duration_seconds, max(cs + 0.25, float(cue.get("end", cs + 2.0))))
+            except (TypeError, ValueError):
+                continue
+            cues_to_write.append((cs, ce, txt))
+    elif subtitle_text and subtitle_text.strip():
         words = subtitle_text.split()
         chunks = [" ".join(words[i:i + 8]) for i in range(0, len(words), 8)]
-        srt_path = os.path.join(temp_dir, "captions_{}.srt".format(scene_index))
         total_time = max(1.0, duration_seconds - 0.15)
         weights = [max(1, len(chunk)) for chunk in chunks]
         weight_total = sum(weights) or 1
         cursor = 0.0
+        for chunk, weight in zip(chunks, weights):
+            end = min(total_time, cursor + total_time * weight / weight_total)
+            cues_to_write.append((cursor, end, chunk))
+            cursor = end
+
+    if cues_to_write:
+        srt_path = os.path.join(temp_dir, "captions_{}.srt".format(scene_index))
         def srt_time(seconds):
-            millis = int(round(seconds * 1000))
+            millis = int(round(max(0.0, seconds) * 1000))
             hours, millis = divmod(millis, 3600000)
             minutes, millis = divmod(millis, 60000)
             secs, millis = divmod(millis, 1000)
             return "{:02}:{:02}:{:02},{:03}".format(hours, minutes, secs, millis)
         with open(srt_path, "w", encoding="utf-8") as caption_file:
-            for number, (chunk, weight) in enumerate(zip(chunks, weights), start=1):
-                end = min(total_time, cursor + total_time * weight / weight_total)
-                caption_file.write("{}\n{} --> {}\n{}\n\n".format(number, srt_time(cursor), srt_time(end), chunk))
-                cursor = end
-        safe_srt = srt_path.replace("\\", "\\\\").replace(":", "\\:")
+            for number, (cs, ce, txt) in enumerate(cues_to_write, start=1):
+                caption_file.write("{}\n{} --> {}\n{}\n\n".format(number, srt_time(cs), srt_time(ce), txt))
+        safe_srt = srt_path.replace("\\", "/").replace(":", "\\:")
         filters.append("subtitles='{}':force_style='FontName=DejaVu Sans,FontSize=12,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=1,Shadow=1,Alignment=2,MarginV=20'".format(safe_srt))
+
+    if transition_type in {"fade", "crossfade", "slide"} and float(transition_duration or 0) > 0.05:
+        td = min(1.5, max(0.1, float(transition_duration)), max(0.1, duration_seconds / 4.0))
+        fade_out_start = max(0.0, duration_seconds - td)
+        filters.append(f"fade=t=in:st=0:d={td:.2f},fade=t=out:st={fade_out_start:.2f}:d={td:.2f}")
 
     filters.append("format=yuv420p")
     vf_chain = ",".join(filters)
@@ -450,9 +475,12 @@ def render_broadcast_scene_segment(
     if audio_path and os.path.exists(audio_path):
         cmd_inputs.extend(["-i", audio_path])
         audio_index = 2 if overlay_path else 1
+        delay_ms = max(0, int(round(float(audio_offset_seconds or 0.0) * 1000)))
+        af_chain = f"adelay={delay_ms}|{delay_ms},apad" if delay_ms > 0 else "apad"
     else:
         cmd_inputs.extend(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"])
         audio_index = 2 if overlay_path else 1
+        af_chain = "apad"
 
     if overlay_path:
         video_args = [
@@ -466,7 +494,7 @@ def render_broadcast_scene_segment(
 
     audio_args = [
         "-map", f"{audio_index}:a:0",
-        "-af", "apad",
+        "-af", af_chain,
         "-c:a", "aac",
         "-b:a", "192k",
         "-ar", "48000",
@@ -1141,6 +1169,338 @@ def produce_instructional_videos(
         shutil.rmtree(temp_dir, ignore_errors=True)
 
 
+def _resolve_editor_media_to_local(url: str, dest_prefix: str, temp_dir: str) -> Optional[str]:
+    """Resolve a local static path or trusted HTTPS URL to a file inside temp_dir."""
+    if not url:
+        return None
+    raw = str(url).strip()
+    if raw.startswith("/static/uploads/"):
+        rel = raw.lstrip("/").replace("/", os.sep)
+        if ".." in rel.split(os.sep) or not os.path.isfile(rel):
+            return None
+        ext = os.path.splitext(rel)[1] or ".bin"
+        dest = os.path.join(temp_dir, f"{dest_prefix}{ext}")
+        shutil.copyfile(rel, dest)
+        return dest
+    if raw.startswith("https://"):
+        from urllib.parse import urlparse
+        ext = os.path.splitext(urlparse(raw).path)[1].lower() or ".bin"
+        dest = os.path.join(temp_dir, f"{dest_prefix}{ext}")
+        return _download_scene_asset(raw, dest)
+    return None
+
+
+def _mix_background_music(
+    master_video_path: str,
+    music_path: str,
+    output_path: str,
+    volume: float,
+    start_time: float,
+    ffmpeg_exe: str,
+) -> None:
+    """Mix background music under mastered narration without re-encoding video."""
+    vol = max(0.02, min(1.0, float(volume or 0.15)))
+    delay_ms = max(0, int(round(float(start_time or 0.0) * 1000)))
+    music_filter = f"[1:a]volume={vol:.2f}"
+    if delay_ms > 0:
+        music_filter += f",adelay={delay_ms}|{delay_ms}"
+    music_filter += "[bg]"
+    cmd = [
+        ffmpeg_exe, "-y",
+        "-i", master_video_path,
+        "-stream_loop", "-1", "-i", music_path,
+        "-filter_complex",
+        f"{music_filter};[0:a][bg]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+        "-map", "0:v:0", "-map", "[aout]",
+        "-c:v", "copy",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        "-movflags", "+faststart",
+        "-threads", "1",
+        output_path,
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    if proc.returncode != 0 or not os.path.isfile(output_path):
+        raise RuntimeError(f"Background music mixing failed: {(proc.stderr or '')[-600:]}")
+
+
+def produce_approved_edu_project(edu_job_id: int) -> Dict:
+    """Render an approved, immutable Hybrid Educational Editor snapshot to 1080p30 MP4(s)."""
+    import imageio_ffmpeg
+    from flask import current_app, has_app_context
+    from models import EduProductionJob, EduProject
+
+    prod_job = db.session.get(EduProductionJob, edu_job_id)
+    if not prod_job:
+        raise ValueError(f"EduProductionJob {edu_job_id} not found.")
+
+    snapshot = json.loads(prod_job.approved_snapshot_json or "{}")
+    snap_proj = snapshot.get("project") or {}
+    snap_tl = snapshot.get("timeline") or {}
+    scenes = snapshot.get("scenes") or []
+    if not scenes:
+        raise ValueError("Approved snapshot contains no scenes.")
+
+    uc_id = prod_job.user_content_id
+    user_id = prod_job.user_id
+    language_mode = snap_proj.get("language_mode", "en")
+    languages = ["en", "pcm"] if language_mode == "both" else [language_mode if language_mode in ("en", "pcm") else "en"]
+    lesson = snap_proj.get("lesson") or snap_proj.get("title") or "Educational Lesson"
+    course = snap_proj.get("course") or ""
+    sop = snap_proj.get("sop_text") or ""
+    default_voice = snap_proj.get("voice_id") or "en-NG-AbeoNeural"
+
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    temp_dir = tempfile.mkdtemp(prefix="afrigen_edu_hybrid_")
+
+    def _update_progress(pct: int, stage: str, status: str = "processing", **extra):
+        prod_job.status = "ready" if status == "ready" else ("failed" if status == "failed" else "processing")
+        prod_job.updated_at = datetime.now(timezone.utc)
+        if uc_id:
+            uc_row = db.session.get(UserContent, uc_id)
+            if uc_row:
+                meta = json.loads(uc_row.content_metadata or "{}")
+                meta.update({"progress": pct, "stage": stage, **extra})
+                uc_row.status = status
+                uc_row.updated_at = datetime.now(timezone.utc)
+                uc_row.content_metadata = json.dumps(meta)
+        db.session.commit()
+
+    try:
+        _update_progress(10, "Resolving approved scene visuals...")
+        scene_visuals: Dict[str, Tuple[str, bool]] = {}
+
+        for idx, sc in enumerate(scenes, start=1):
+            uid = str(sc.get("scene_uid") or idx)
+            active_asset = sc.get("active_asset") or {}
+            source_type = active_asset.get("source_type") or "generated_demo"
+            asset_kind = active_asset.get("asset_kind") or "video"
+            asset_url = active_asset.get("url") or ""
+
+            local_vis = None
+            is_vid = asset_kind == "video"
+            if source_type != "generated_demo" and asset_url:
+                local_vis = _resolve_editor_media_to_local(asset_url, f"scene_{idx}_asset", temp_dir)
+                if local_vis and is_vid and source_type == "stock_search":
+                    # Normalize stock clip dimensions/fps safely
+                    norm_path = os.path.join(temp_dir, f"scene_{idx}_norm.mp4")
+                    cmd = [
+                        ffmpeg_exe, "-y", "-i", local_vis,
+                        "-map", "0:v:0", "-an",
+                        "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=24,format=yuv420p",
+                        "-t", f"{max(4.0, float(sc.get('duration_seconds') or 10.0)):.2f}",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+                        "-movflags", "+faststart", "-threads", "1", norm_path,
+                    ]
+                    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+                    if proc.returncode == 0 and os.path.isfile(norm_path):
+                        local_vis = norm_path
+                elif local_vis and not is_vid:
+                    from PIL import Image
+                    jpg_path = os.path.join(temp_dir, f"scene_{idx}_still.jpg")
+                    with Image.open(local_vis) as im:
+                        im.convert("RGB").save(jpg_path, format="JPEG", quality=92)
+                    local_vis = jpg_path
+                    is_vid = False
+
+            # Composite optional image overlay onto still visual in Pillow (zero extra FFmpeg memory)
+            overlay_asset = sc.get("overlay_asset") or {}
+            if local_vis and not is_vid and overlay_asset.get("url") and overlay_asset.get("asset_kind") == "image":
+                ov_local = _resolve_editor_media_to_local(overlay_asset["url"], f"scene_{idx}_ov", temp_dir)
+                if ov_local:
+                    from PIL import Image, ImageOps
+                    with Image.open(local_vis) as base_im, Image.open(ov_local) as ov_im:
+                        base_rgb = ImageOps.fit(base_im.convert("RGB"), (1920, 1080))
+                        ov_resized = ImageOps.fit(ov_im.convert("RGBA"), (420, 236))
+                        base_rgb.paste(ov_resized, (1920 - 420 - 48, 42), ov_resized)
+                        comp_path = os.path.join(temp_dir, f"scene_{idx}_with_ov.jpg")
+                        base_rgb.save(comp_path, format="JPEG", quality=92)
+                        local_vis = comp_path
+
+            if not local_vis:
+                demo_path = os.path.join(temp_dir, f"scene_{idx}_demo.mp4")
+                demo_dur = max(4.0, min(float(sc.get("duration_seconds") or 10.0), 14.0))
+                _generate_demonstration_scene_video(
+                    {
+                        "title": sc.get("title") or f"Scene {idx}",
+                        "visual_direction": sc.get("visual_direction") or sc.get("description") or "",
+                        "callout": sc.get("callout") or "",
+                        "vo_en": sc.get("vo_en") or "",
+                        "vo_pcm": sc.get("vo_pcm") or "",
+                    },
+                    demo_path,
+                    ffmpeg_exe=ffmpeg_exe,
+                    course=course,
+                    lesson=lesson,
+                    duration_seconds=demo_dur,
+                )
+                local_vis, is_vid = demo_path, True
+
+            scene_visuals[uid] = (local_vis, is_vid)
+            _update_progress(
+                min(30, 10 + int((idx / max(1, len(scenes))) * 20)),
+                f"Prepared visual for scene {idx}/{len(scenes)}...",
+            )
+
+        music_cfg = snap_tl.get("music") or {}
+        music_local = None
+        if music_cfg.get("url"):
+            music_local = _resolve_editor_media_to_local(music_cfg["url"], "bg_music", temp_dir)
+
+        outputs: Dict[str, str] = {}
+        actual_durations: Dict[str, float] = {}
+        total_langs = len(languages)
+
+        for lang_idx, lang in enumerate(languages):
+            lang_label = "English (EN)" if lang == "en" else "Nigerian Pidgin (PCM)"
+            base_pct = 35 + int((lang_idx / total_langs) * 55)
+            _update_progress(base_pct, f"Rendering {lang_label} approved timeline...")
+            segment_paths: List[str] = []
+
+            for idx, sc in enumerate(scenes, start=1):
+                uid = str(sc.get("scene_uid") or idx)
+                vis_path, is_vid = scene_visuals[uid]
+                vo_text = (sc.get("vo_en") if lang == "en" else (sc.get("vo_pcm") or sc.get("vo_en"))) or ""
+                scene_voice = sc.get("voice_id") or default_voice
+                cached_audio_url = sc.get("narration_pcm_url") if lang == "pcm" else sc.get("narration_en_url")
+                audio_offset = max(0.0, float(sc.get("audio_offset_seconds") or 0.0))
+
+                audio_path = None
+                if cached_audio_url:
+                    audio_path = _resolve_editor_media_to_local(cached_audio_url, f"vo_{lang}_{idx}", temp_dir)
+                if not audio_path and vo_text.strip():
+                    audio_path = _synthesize_tts_to_mp3(vo_text.strip(), voice=scene_voice)
+
+                approved_dur = max(2.0, float(sc.get("duration_seconds") or 8.0))
+                if audio_path and os.path.exists(audio_path):
+                    audio_dur = probe_media_duration(audio_path, ffmpeg_exe=ffmpeg_exe)
+                    # Honor approved timeline duration while preventing narration cutoff
+                    duration = max(approved_dur, audio_offset + audio_dur + 0.25)
+                else:
+                    duration = approved_dur
+
+                all_cues = sc.get("subtitles") or []
+                lang_cues = [c for c in all_cues if isinstance(c, dict) and c.get("lang") == lang]
+                if not lang_cues:
+                    lang_cues = [c for c in all_cues if isinstance(c, dict)]
+
+                callout_text = sc.get("callout") or ""
+                if idx == len(scenes) and sop and not callout_text:
+                    callout_text = sop
+
+                seg_path = os.path.join(temp_dir, f"seg_{lang}_{idx:02d}.mp4")
+                render_broadcast_scene_segment(
+                    visual_path=vis_path,
+                    audio_path=audio_path,
+                    is_video_visual=is_vid,
+                    callout_text=callout_text,
+                    header_badge=f"{lesson} | SCENE {idx}"[:85],
+                    duration_seconds=duration,
+                    output_segment_path=seg_path,
+                    ffmpeg_exe=ffmpeg_exe,
+                    temp_dir=temp_dir,
+                    scene_index=idx * 10 + lang_idx,
+                    subtitle_text=vo_text,
+                    subtitle_cues=lang_cues or None,
+                    transition_type=sc.get("transition_type") or "crossfade",
+                    transition_duration=float(sc.get("transition_duration") or 0.5),
+                    audio_offset_seconds=audio_offset,
+                )
+                segment_paths.append(seg_path)
+                _update_progress(
+                    min(90, base_pct + int((idx / max(1, len(scenes))) * 45)),
+                    f"{lang_label}: rendered scene {idx}/{len(scenes)}...",
+                )
+
+            master_local = os.path.join(temp_dir, f"master_{lang}_{uuid.uuid4().hex[:8]}.mp4")
+            master_broadcast_mp4(segment_paths, master_local, ffmpeg_exe=ffmpeg_exe, temp_dir=temp_dir)
+
+            if music_local and os.path.isfile(music_local):
+                mixed_local = os.path.join(temp_dir, f"master_music_{lang}_{uuid.uuid4().hex[:8]}.mp4")
+                _mix_background_music(
+                    master_local,
+                    music_local,
+                    mixed_local,
+                    volume=float(music_cfg.get("volume", 0.15)),
+                    start_time=float(music_cfg.get("start_time", 0.0)),
+                    ffmpeg_exe=ffmpeg_exe,
+                )
+                master_local = mixed_local
+
+            actual_seconds = probe_media_duration(master_local, ffmpeg_exe=ffmpeg_exe)
+            actual_durations[lang] = round(actual_seconds, 2)
+
+            filename = f"afrigen_edu_{lang}_{uuid.uuid4().hex[:8]}.mp4"
+            is_test_mode = has_app_context() and bool(current_app.config.get("TESTING"))
+            if is_test_mode and not (os.environ.get("USE_SUPABASE_IN_TESTS") == "1"):
+                os.makedirs(OUTPUT_DIR, exist_ok=True)
+                dest_local = os.path.join(OUTPUT_DIR, filename)
+                shutil.copyfile(master_local, dest_local)
+                saved_url = f"/static/uploads/instructional_videos/{filename}"
+            else:
+                saved_url = _save_output_asset(master_local, filename)
+            outputs[lang] = saved_url
+
+        prod_job.status = "ready"
+        prod_job.outputs_json = json.dumps(outputs)
+        prod_job.completed_at = datetime.now(timezone.utc)
+
+        project = db.session.get(EduProject, prod_job.project_id)
+        if project and project.latest_user_content_id == uc_id:
+            project.status = "ready"
+
+        if uc_id:
+            uc_row = db.session.get(UserContent, uc_id)
+            if uc_row:
+                meta = json.loads(uc_row.content_metadata or "{}")
+                meta.update({
+                    "progress": 100,
+                    "stage": "Broadcast master ready",
+                    "outputs": outputs,
+                    "actual_duration_seconds": actual_durations,
+                    "spec": "1920x1080 @ 30fps | H.264 High@4.1 (+faststart) | AAC 48kHz",
+                })
+                uc_row.status = "ready"
+                uc_row.file_url = outputs.get("en") or outputs.get("pcm")
+                uc_row.content_metadata = json.dumps(meta)
+
+        db.session.add(Notification(
+            user_id=user_id,
+            title="Educational Video Ready (1080p)",
+            message=f'"{lesson}" has been mastered from your approved timeline.',
+            link=f"/movie-studio/educational-editor/{prod_job.project_id}",
+            type="success",
+        ))
+        db.session.commit()
+        return {"ok": True, "outputs": outputs, "actual_duration_seconds": actual_durations}
+    except Exception as exc:
+        logger.exception("Approved Hybrid Editor production failed for edu_job %s", edu_job_id)
+        db.session.rollback()
+        try:
+            prod_job = db.session.get(EduProductionJob, edu_job_id)
+            if prod_job:
+                prod_job.status = "failed"
+                prod_job.error_message = str(exc)[:2000]
+                project = db.session.get(EduProject, prod_job.project_id)
+                if project and project.latest_user_content_id == prod_job.user_content_id:
+                    project.status = "failed"
+                if prod_job.user_content_id:
+                    uc_row = db.session.get(UserContent, prod_job.user_content_id)
+                    if uc_row:
+                        meta = json.loads(uc_row.content_metadata or "{}")
+                        meta.update({"progress": 0, "stage": f"Failed: {exc}", "error": str(exc)})
+                        refunded = _refund_script_studio_job(uc_row, meta, "Educational Studio failed production refund")
+                        if refunded:
+                            prod_job.credit_refunded = True
+                        uc_row.status = "failed"
+                        uc_row.content_metadata = json.dumps(meta)
+                db.session.commit()
+        except Exception:
+            db.session.rollback()
+        raise
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
 def _recover_original_job_69_assets() -> bool:
     """Recover only the three already-submitted Kling results for legacy job 69.
 
@@ -1299,7 +1659,15 @@ def run_pending_instructional_video_jobs() -> bool:
                     "safe_to_retry": complete_saved_video_set,
                 })
                 stale_row.status = "failed"
-                _refund_script_studio_job(stale_row, stale_meta, "Educational Studio interrupted job refund")
+                refunded = _refund_script_studio_job(stale_row, stale_meta, "Educational Studio interrupted job refund")
+                if stale_meta.get("edu_production_job_id"):
+                    from models import EduProductionJob
+                    epj = db.session.get(EduProductionJob, int(stale_meta["edu_production_job_id"]))
+                    if epj:
+                        epj.status = "failed"
+                        epj.error_message = stale_meta.get("error")
+                        if refunded:
+                            epj.credit_refunded = True
             stale_row.content_metadata = json.dumps(stale_meta)
             stale_row.updated_at = now
         if stale_rows:
@@ -1322,6 +1690,10 @@ def run_pending_instructional_video_jobs() -> bool:
             meta = json.loads(candidate.content_metadata or "{}")
         except (TypeError, ValueError):
             meta = {}
+        edu_job_id = meta.get("edu_production_job_id")
+        if edu_job_id:
+            produce_approved_edu_project(int(edu_job_id))
+            return True
         parsed = parse_production_script(raw_script)
         if not parsed.get("scenes"):
             raise ValueError("The saved production script no longer contains valid SCENE blocks.")

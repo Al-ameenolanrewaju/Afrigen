@@ -33,6 +33,7 @@ from routes.api import api
 from routes.campaigns import campaigns_bp
 from routes.telegram import telegram_bp
 from routes.movie_studio import movie_studio_bp
+from routes.edu_editor import edu_editor_bp
 from routes.drama_studio import drama_studio_bp
 from routes.admin_intelligence import admin_intelligence
 from services.credits import refund_video
@@ -311,7 +312,8 @@ def ensure_legacy_schema_columns():
                 DramaSeries, DramaCharacter, DramaEpisode, DramaEpisodeCharacter,
                 DramaShotCharacter, DramaMonthlyUsage, DramaProductionJob, DramaUsageLedger,
                 SocialCampaign, SocialPost, SocialMediaAsset, SocialPublishingJob,
-                SocialAnalytics, SocialAutomationSettings, AIContentHistory
+                SocialAnalytics, SocialAutomationSettings, AIContentHistory,
+                EduProject, EduScene, EduSceneAsset, EduProjectVersion, EduProductionJob
             )
             if not inspector.has_table('notifications'):
                 Notification.__table__.create(bind=db.engine, checkfirst=True)
@@ -326,7 +328,8 @@ def ensure_legacy_schema_columns():
                 DramaSeries, DramaCharacter, DramaEpisode, DramaEpisodeCharacter,
                 DramaShotCharacter, DramaMonthlyUsage, DramaProductionJob, DramaUsageLedger,
                 SocialCampaign, SocialPost, SocialMediaAsset, SocialPublishingJob,
-                SocialAnalytics, SocialAutomationSettings, AIContentHistory
+                SocialAnalytics, SocialAutomationSettings, AIContentHistory,
+                EduProject, EduScene, EduSceneAsset, EduProjectVersion, EduProductionJob
             ):
                 if not inspector.has_table(movie_table.__tablename__):
                     movie_table.__table__.create(bind=db.engine, checkfirst=True)
@@ -599,6 +602,7 @@ app.register_blueprint(api, url_prefix='/api/v1')
 app.register_blueprint(campaigns_bp, url_prefix='/api/campaigns')
 app.register_blueprint(telegram_bp)
 app.register_blueprint(movie_studio_bp)
+app.register_blueprint(edu_editor_bp)
 app.register_blueprint(drama_studio_bp)
 app.register_blueprint(admin_intelligence)
 

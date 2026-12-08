@@ -1,0 +1,424 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title }} — Hybrid Educational Editor{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/edu-editor.css') }}">
+
+<div class="ee-root" id="eduEditorRoot" data-project-id="{{ project.id }}">
+  <!-- Top Bar -->
+  <header class="ee-topbar">
+    <div class="ee-topbar-left">
+      <a href="{{ url_for('movie_studio.script_studio') }}" class="btn btn-sm btn-outline-light" title="Back to Educational Studio">
+        <i class="fa-solid fa-arrow-left"></i>
+      </a>
+      <div class="min-w-0 flex-grow-1">
+        <input id="eeProjectTitle" type="text" class="ee-title-input" value="{{ project.title }}" aria-label="Project title" maxlength="290">
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-1 small text-muted">
+          <span id="eeProjectSummaryMeta">{{ project.course or 'Educational Studio' }}</span>
+          <span>·</span>
+          <span id="eeTotalDurationLabel">0.0s</span>
+          <span>·</span>
+          <span id="eeVersionBadge">v{{ project.current_version_number }}</span>
+          <span id="eeProjectStatusBadge" class="badge bg-warning text-dark">{{ project.status|replace('_', ' ')|upper }}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="ee-topbar-actions">
+      <span id="eeSaveIndicator" class="ee-save-pill is-saved" role="status" aria-live="polite">
+        <i class="fa-solid fa-circle-check"></i> All changes saved
+      </span>
+      <button id="eeSaveManualBtn" type="button" class="btn btn-sm btn-outline-light">
+        <i class="fa-solid fa-floppy-disk me-1"></i>Save
+      </button>
+      <button id="eeVersionsBtn" type="button" class="btn btn-sm btn-outline-info">
+        <i class="fa-solid fa-clock-rotate-left me-1"></i>Versions
+      </button>
+      <button id="eeApproveBtn" type="button" class="btn btn-sm btn-outline-warning">
+        <i class="fa-solid fa-check-double me-1"></i>Approve
+      </button>
+      <button id="eeProduceBtn" type="button" class="btn btn-sm btn-warning fw-bold text-dark">
+        <i class="fa-solid fa-film me-1"></i>Produce Final Video
+      </button>
+    </div>
+  </header>
+
+  <!-- Validation / Render Status Banner -->
+  <section id="eeStatusBanner" class="ee-banner d-none" role="status" aria-live="polite"></section>
+
+  <!-- Mobile Section Switcher -->
+  <nav class="ee-mobile-nav" aria-label="Mobile editor workspace sections">
+    <button type="button" class="ee-mobile-nav-btn is-active" data-mobile-pane="storyboard"><i class="fa-solid fa-table-cells-large"></i><span>Scenes</span></button>
+    <button type="button" class="ee-mobile-nav-btn" data-mobile-pane="script"><i class="fa-solid fa-microphone-lines"></i><span>Script</span></button>
+    <button type="button" class="ee-mobile-nav-btn" data-mobile-pane="subtitles"><i class="fa-solid fa-closed-captioning"></i><span>Subtitles</span></button>
+    <button type="button" class="ee-mobile-nav-btn" data-mobile-pane="timeline"><i class="fa-solid fa-sliders"></i><span>Timeline</span></button>
+    <button type="button" class="ee-mobile-nav-btn" data-mobile-pane="versions"><i class="fa-solid fa-clock-rotate-left"></i><span>Versions</span></button>
+  </nav>
+
+  <!-- Main 3-Column Studio Workspace -->
+  <div class="ee-workspace">
+    <!-- 1. Storyboard Panel -->
+    <section class="ee-panel" id="eeStoryboardPanel" data-pane="storyboard">
+      <div class="ee-panel-head">
+        <h2><i class="fa-solid fa-clapperboard me-1 text-warning"></i> Storyboard (<span id="eeSceneCount">0</span>)</h2>
+        <button id="eeAddSceneBtn" type="button" class="btn btn-sm btn-outline-warning">
+          <i class="fa-solid fa-plus me-1"></i>Add Scene
+        </button>
+      </div>
+      <div class="ee-panel-body">
+        <div id="eeStoryboardList" class="ee-storyboard-list"></div>
+      </div>
+    </section>
+
+    <!-- 2. Video Preview Monitor -->
+    <section class="ee-panel" id="eeMonitorPanel">
+      <div class="ee-panel-head">
+        <h2><i class="fa-solid fa-display me-1 text-warning"></i> Preview Monitor</h2>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Preview mode">
+          <button id="eeModeSceneBtn" type="button" class="btn btn-outline-warning active">Scene Preview</button>
+          <button id="eeModeFullBtn" type="button" class="btn btn-outline-warning">Full Video</button>
+        </div>
+      </div>
+      <div class="ee-panel-body" style="max-height:none;">
+        <div class="ee-preview-stage" id="eePreviewStage">
+          <canvas id="eePreviewCanvas" class="ee-preview-layer" width="1280" height="720"></canvas>
+          <img id="eePreviewImg" class="ee-preview-layer ee-preview-img-kenburns d-none" alt="Scene preview">
+          <video id="eePreviewVideo" class="ee-preview-layer d-none" playsinline muted></video>
+          <div id="eePreviewOverlayBox" class="ee-preview-overlay-box d-none">
+            <img id="eePreviewOverlayImg" class="d-none" alt="Overlay">
+            <video id="eePreviewOverlayVideo" class="d-none" playsinline muted loop></video>
+          </div>
+          <div id="eePreviewHeaderPill" class="ee-preview-header-pill"></div>
+          <div id="eePreviewCallout" class="ee-preview-callout d-none"></div>
+          <div id="eePreviewSubtitle" class="ee-preview-subtitle d-none"></div>
+        </div>
+
+        <audio id="eeNarrationAudio" preload="none"></audio>
+        <audio id="eeMusicAudio" preload="none" loop></audio>
+
+        <div class="ee-preview-controls">
+          <input id="eePreviewScrubber" type="range" class="form-range" min="0" max="100" step="0.1" value="0" aria-label="Preview timeline scrubber">
+          <div class="ee-preview-buttons">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+              <button id="eePlayPauseBtn" type="button" class="btn btn-sm btn-warning text-dark fw-bold">
+                <i class="fa-solid fa-play me-1"></i>Play
+              </button>
+              <button id="eeRestartBtn" type="button" class="btn btn-sm btn-outline-light" title="Restart preview">
+                <i class="fa-solid fa-backward-step"></i>
+              </button>
+              <span id="eeTimecodeLabel" class="small fw-semibold text-light">00:00.0 / 00:00.0</span>
+            </div>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+              <select id="eePreviewLangSelect" class="form-select form-select-sm" style="width:auto;" aria-label="Preview language">
+                <option value="en">EN Preview</option>
+                <option value="pcm">Pidgin Preview</option>
+              </select>
+              <button id="eeFullscreenPreviewBtn" type="button" class="btn btn-sm btn-outline-light" title="Fullscreen preview">
+                <i class="fa-solid fa-expand"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Inspector Panel (Scene / Script / Subtitles / Audio / Versions) -->
+    <section class="ee-panel ee-inspector-panel" id="eeInspectorPanel" data-pane="inspector">
+      <div class="ee-tabs" role="tablist">
+        <button type="button" class="ee-tab-btn is-active" data-tab="scene">Scene &amp; Media</button>
+        <button type="button" class="ee-tab-btn" data-tab="script">Script &amp; Voice</button>
+        <button type="button" class="ee-tab-btn" data-tab="subtitles">Subtitles</button>
+        <button type="button" class="ee-tab-btn" data-tab="music">Music &amp; Settings</button>
+        <button type="button" class="ee-tab-btn" data-tab="versions">Versions</button>
+      </div>
+      <div class="ee-panel-body">
+        <!-- Tab: Scene & Media -->
+        <div class="ee-tab-pane" id="eeTabScene">
+          <div class="mb-2">
+            <label class="form-label small fw-semibold" for="eeSceneTitle">Scene Title</label>
+            <input id="eeSceneTitle" type="text" class="form-control form-control-sm" maxlength="250">
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-semibold" for="eeSceneDescription">Scene Description / Visual Direction</label>
+            <textarea id="eeSceneDescription" class="form-control form-control-sm" rows="3" maxlength="2000"></textarea>
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-semibold" for="eeSceneCallout">On-Screen Callout</label>
+            <input id="eeSceneCallout" type="text" class="form-control form-control-sm" maxlength="480">
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-4">
+              <label class="form-label small fw-semibold" for="eeSceneDuration">Duration (s)</label>
+              <input id="eeSceneDuration" type="number" step="0.5" min="2" max="600" class="form-control form-control-sm">
+            </div>
+            <div class="col-5">
+              <label class="form-label small fw-semibold" for="eeSceneTransition">Transition</label>
+              <select id="eeSceneTransition" class="form-select form-select-sm">
+                <option value="crossfade">Crossfade</option>
+                <option value="fade">Fade</option>
+                <option value="slide">Slide</option>
+                <option value="cut">Hard Cut</option>
+              </select>
+            </div>
+            <div class="col-3">
+              <label class="form-label small fw-semibold" for="eeSceneTransitionDur">Trans (s)</label>
+              <input id="eeSceneTransitionDur" type="number" step="0.1" min="0" max="2" class="form-control form-control-sm">
+            </div>
+          </div>
+
+          <div class="p-2 rounded border mb-2" style="border-color:var(--ee-border)!important;background:var(--ee-surface);">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="small fw-bold">Main Visual Asset</span>
+              <span id="eeActiveAssetSourceBadge" class="ee-mini-badge ok">Demo</span>
+            </div>
+            <div id="eeActiveAssetTitle" class="small text-muted mb-2">Animated Demonstration</div>
+            <div class="d-flex flex-wrap gap-2">
+              <button id="eeOpenMediaModalBtn" type="button" class="btn btn-sm btn-warning text-dark fw-semibold">
+                <i class="fa-solid fa-photo-film me-1"></i>Replace Visual
+              </button>
+              <button id="eeOpenOverlayModalBtn" type="button" class="btn btn-sm btn-outline-info">
+                <i class="fa-solid fa-layer-group me-1"></i>Set Overlay
+              </button>
+              <button id="eeClearOverlayBtn" type="button" class="btn btn-sm btn-outline-secondary d-none">Clear Overlay</button>
+            </div>
+          </div>
+
+          <div class="d-flex flex-wrap gap-2 mt-3">
+            <button id="eeDupSceneBtn" type="button" class="btn btn-sm btn-outline-light"><i class="fa-solid fa-copy me-1"></i>Duplicate</button>
+            <button id="eeDelSceneBtn" type="button" class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-trash me-1"></i>Delete Scene</button>
+          </div>
+        </div>
+
+        <!-- Tab: Script & Voiceover -->
+        <div class="ee-tab-pane d-none" id="eeTabScript">
+          <div class="mb-2">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <label class="form-label small fw-semibold mb-0" for="eeSceneVoEn">English Narration</label>
+              <button id="eeRegenVoEnBtn" type="button" class="btn btn-xs btn-outline-warning py-0 px-2" style="font-size:.72rem;">
+                <i class="fa-solid fa-microphone-lines me-1"></i>Regenerate EN Audio (Free)
+              </button>
+            </div>
+            <textarea id="eeSceneVoEn" class="form-control form-control-sm" rows="4" maxlength="5000"></textarea>
+            <div id="eeSceneAudioEnInfo" class="small text-muted mt-1"></div>
+          </div>
+
+          <div class="mb-2">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <label class="form-label small fw-semibold mb-0" for="eeSceneVoPcm">Nigerian Pidgin Narration</label>
+              <button id="eeRegenVoPcmBtn" type="button" class="btn btn-xs btn-outline-warning py-0 px-2" style="font-size:.72rem;">
+                <i class="fa-solid fa-microphone-lines me-1"></i>Regenerate PCM Audio (Free)
+              </button>
+            </div>
+            <textarea id="eeSceneVoPcm" class="form-control form-control-sm" rows="4" maxlength="5000"></textarea>
+            <div id="eeSceneAudioPcmInfo" class="small text-muted mt-1"></div>
+          </div>
+
+          <div class="row g-2">
+            <div class="col-7">
+              <label class="form-label small fw-semibold" for="eeSceneVoice">Voice Option</label>
+              <select id="eeSceneVoice" class="form-select form-select-sm">
+                <option value="en-NG-AbeoNeural">Abeo (Nigerian Male)</option>
+                <option value="en-NG-EzinneNeural">Ezinne (Nigerian Female)</option>
+              </select>
+            </div>
+            <div class="col-5">
+              <label class="form-label small fw-semibold" for="eeSceneAudioOffset">Audio Offset (s)</label>
+              <input id="eeSceneAudioOffset" type="number" step="0.1" min="0" class="form-control form-control-sm">
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab: Subtitles -->
+        <div class="ee-tab-pane d-none" id="eeTabSubtitles">
+          <div class="d-flex justify-content-between align-items-center mb-2 gap-2 flex-wrap">
+            <span class="small fw-semibold">Scene Subtitle Cues</span>
+            <div class="d-flex gap-1">
+              <button id="eeSyncSubsBtn" type="button" class="btn btn-sm btn-outline-info">Auto-Sync from Narration</button>
+              <button id="eeAddCueBtn" type="button" class="btn btn-sm btn-outline-warning">+ Cue</button>
+            </div>
+          </div>
+          <div id="eeSubtitleCuesList" class="d-flex flex-column gap-2"></div>
+        </div>
+
+        <!-- Tab: Music & Settings -->
+        <div class="ee-tab-pane d-none" id="eeTabMusic">
+          <div class="mb-2">
+            <label class="form-label small fw-semibold" for="eeProjectCourse">Course / Subject</label>
+            <input id="eeProjectCourse" type="text" class="form-control form-control-sm" maxlength="250">
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label class="form-label small fw-semibold" for="eeProjectLangMode">Output Languages</label>
+              <select id="eeProjectLangMode" class="form-select form-select-sm">
+                <option value="en">English Only</option>
+                <option value="pcm">Nigerian Pidgin Only</option>
+                <option value="both">Both (EN + PCM)</option>
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label small fw-semibold" for="eeProjectVoice">Default Voice</label>
+              <select id="eeProjectVoice" class="form-select form-select-sm">
+                <option value="en-NG-AbeoNeural">Abeo (Male)</option>
+                <option value="en-NG-EzinneNeural">Ezinne (Female)</option>
+              </select>
+            </div>
+          </div>
+          <div class="p-2 rounded border mb-2" style="border-color:var(--ee-border)!important;background:var(--ee-surface);">
+            <div class="small fw-bold mb-1">Background Music Track</div>
+            <div id="eeMusicTrackName" class="small text-muted mb-2">No background music attached</div>
+            <div class="mb-2">
+              <label class="form-label small" for="eeMusicFileInput">Upload MP3 / WAV / M4A / OGG (max 10 MB, 0 credits)</label>
+              <input id="eeMusicFileInput" type="file" accept=".mp3,.wav,.m4a,.ogg,audio/*" class="form-control form-control-sm">
+            </div>
+            <div class="row g-2 align-items-center">
+              <div class="col-6">
+                <label class="form-label small mb-0" for="eeMusicVolume">Music Volume</label>
+                <input id="eeMusicVolume" type="range" class="form-range" min="0" max="1" step="0.05" value="0.15">
+              </div>
+              <div class="col-6">
+                <label class="form-label small mb-0" for="eeMusicStart">Start Offset (s)</label>
+                <input id="eeMusicStart" type="number" step="0.5" min="0" class="form-control form-control-sm" value="0">
+              </div>
+            </div>
+            <button id="eeClearMusicBtn" type="button" class="btn btn-sm btn-outline-danger mt-2 d-none">Remove Music</button>
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-semibold" for="eeProjectSop">Safety / Lesson Footer SOP</label>
+            <textarea id="eeProjectSop" class="form-control form-control-sm" rows="2" maxlength="4000"></textarea>
+          </div>
+        </div>
+
+        <!-- Tab: Version History -->
+        <div class="ee-tab-pane d-none" id="eeTabVersions">
+          <p class="small text-muted mb-2">Restoring a version creates a new checkpoint without deleting your history.</p>
+          <div id="eeVersionsList" class="d-flex flex-column gap-2"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 4. Multi-Track Timeline -->
+  <section class="ee-timeline-panel" id="eeTimelinePanel" data-pane="timeline">
+    <div class="ee-timeline-toolbar">
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        <strong class="small"><i class="fa-solid fa-layer-group me-1 text-warning"></i>Multi-Track Timeline</strong>
+        <span class="small text-muted" id="eeTimelineSummary">0 scenes · 0.0s total</span>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <label class="small text-muted mb-0" for="eeTimelineZoom">Zoom</label>
+        <input id="eeTimelineZoom" type="range" min="10" max="45" step="2" value="20" style="width:100px;">
+      </div>
+    </div>
+    <div class="ee-timeline-scroll" id="eeTimelineScroll">
+      <div class="ee-timeline-canvas" id="eeTimelineCanvas">
+        <div class="ee-ruler" id="eeTimelineRuler"></div>
+        <div class="ee-playhead-line" id="eeTimelinePlayhead" style="left:148px;"></div>
+
+        <div class="ee-track-row">
+          <div class="ee-track-label"><i class="fa-solid fa-film text-warning"></i>Main Video</div>
+          <div class="ee-track-lane" id="eeTrackVideo"></div>
+        </div>
+        <div class="ee-track-row">
+          <div class="ee-track-label"><i class="fa-solid fa-images text-info"></i>Overlays</div>
+          <div class="ee-track-lane" id="eeTrackOverlays"></div>
+        </div>
+        <div class="ee-track-row">
+          <div class="ee-track-label"><i class="fa-solid fa-microphone text-primary"></i>Narration</div>
+          <div class="ee-track-lane" id="eeTrackNarration"></div>
+        </div>
+        <div class="ee-track-row">
+          <div class="ee-track-label"><i class="fa-solid fa-music text-success"></i>Music</div>
+          <div class="ee-track-lane" id="eeTrackMusic"></div>
+        </div>
+        <div class="ee-track-row">
+          <div class="ee-track-label"><i class="fa-solid fa-closed-captioning text-danger"></i>Subtitles</div>
+          <div class="ee-track-lane" id="eeTrackSubtitles"></div>
+        </div>
+        <div class="ee-track-row">
+          <div class="ee-track-label"><i class="fa-solid fa-shuffle text-warning"></i>Transitions</div>
+          <div class="ee-track-lane" id="eeTrackTransitions"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Media Replacement & Generation Modal -->
+<div class="modal fade" id="eeMediaModal" tabindex="-1" aria-labelledby="eeMediaModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
+    <div class="modal-content" style="background:var(--ee-panel);border:1px solid var(--ee-border);color:var(--ee-text);">
+      <div class="modal-header" style="border-color:var(--ee-border);">
+        <h5 class="modal-title fw-bold" id="eeMediaModalLabel">Select or Replace Scene Media</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <ul class="nav nav-pills mb-3 gap-1" id="eeMediaTabs">
+          <li class="nav-item"><button type="button" class="nav-link active" data-media-tab="existing">Existing &amp; Library (Free)</button></li>
+          <li class="nav-item"><button type="button" class="nav-link" data-media-tab="upload">Upload Media (Free)</button></li>
+          <li class="nav-item"><button type="button" class="nav-link" data-media-tab="stock">Online Free Stock</button></li>
+          <li class="nav-item"><button type="button" class="nav-link" data-media-tab="generate">Generate Replacement</button></li>
+        </ul>
+
+        <!-- Existing & Library -->
+        <div class="ee-media-pane" id="eeMediaPaneExisting">
+          <div id="eeExistingMediaGrid" class="row g-2"></div>
+        </div>
+
+        <!-- Upload Media -->
+        <div class="ee-media-pane d-none" id="eeMediaPaneUpload">
+          <p class="small text-muted">Upload your own image (PNG, JPG, WEBP up to 10 MB) or video clip (MP4, WEBM, MOV up to 10 MB). Zero credits.</p>
+          <input id="eeMediaUploadInput" type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime" class="form-control mb-3">
+          <button id="eeMediaUploadBtn" type="button" class="btn btn-warning text-dark fw-bold">
+            <i class="fa-solid fa-upload me-1"></i>Upload &amp; Attach to Scene
+          </button>
+        </div>
+
+        <!-- Online Free Stock -->
+        <div class="ee-media-pane d-none" id="eeMediaPaneStock">
+          <div class="input-group mb-3">
+            <input id="eeStockQuery" type="text" class="form-control" placeholder="Search Wikimedia, Openverse, Pexels, Pixabay, NASA...">
+            <select id="eeStockType" class="form-select" style="max-width:130px;">
+              <option value="all">All Media</option>
+              <option value="video">Videos</option>
+              <option value="image">Images</option>
+            </select>
+            <button id="eeStockSearchBtn" type="button" class="btn btn-outline-warning">Search</button>
+          </div>
+          <div id="eeStockResultsGrid" class="row g-2"></div>
+        </div>
+
+        <!-- Generate Replacement -->
+        <div class="ee-media-pane d-none" id="eeMediaPaneGenerate">
+          <div class="mb-2">
+            <label class="form-label small fw-semibold" for="eeGenKind">Asset Type</label>
+            <select id="eeGenKind" class="form-select">
+              <option value="demo">Animated Step-by-Step Demonstration (0 credits — Free)</option>
+              <option value="ai_image">AI Generated Image (2 credits)</option>
+              <option value="ai_video_5">AI Generated Video Clip · 5s (10 credits)</option>
+              <option value="ai_video_10">AI Generated Video Clip · 10s (20 credits)</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold" for="eeGenPrompt">Visual Prompt</label>
+            <textarea id="eeGenPrompt" class="form-control" rows="3"></textarea>
+          </div>
+          <div id="eeGenCostConfirmBox" class="alert alert-warning py-2 px-3 d-none">
+            <div class="fw-bold small" id="eeGenCostLabel">This paid generation costs credits.</div>
+            <div class="form-check mt-1">
+              <input class="form-check-input" type="checkbox" id="eeGenConfirmCheckbox">
+              <label class="form-check-label small" for="eeGenConfirmCheckbox">I confirm deducting these credits to generate this replacement asset.</label>
+            </div>
+          </div>
+          <button id="eeGenSubmitBtn" type="button" class="btn btn-warning text-dark fw-bold">
+            <i class="fa-solid fa-wand-magic-sparkles me-1"></i>Generate Replacement Asset
+          </button>
+        </div>
+
+        <div id="eeMediaModalStatus" class="small mt-3"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script id="eeInitialState" type="application/json">{{ initial_state|tojson }}</script>
+<script src="{{ url_for('static', filename='js/edu-editor.js') }}"></script>
+{% endblock %}

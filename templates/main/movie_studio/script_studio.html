@@ -25,7 +25,7 @@
   <section class="edu-hero">
     <span class="badge-director"><i class="fa-solid fa-graduation-cap me-1"></i> EDUCATIONAL STUDIO</span>
     <h1 class="mt-3">Turn a prompt into a <span>lesson video.</span></h1>
-    <p>Describe what you want to teach. Afrigen plans the lesson, prepares the narration and visuals, and creates the finished video.</p>
+    <p>Describe what you want to teach. Afrigen prepares an editable storyboard and opens the Hybrid Studio Editor so you can review, edit, preview, and approve before final 1080p rendering.</p>
     <div class="mt-3"><a href="{{ url_for('movie_studio.index') }}" class="btn btn-sm btn-outline-light">← Studio dashboard</a></div>
   </section>
 
@@ -70,17 +70,49 @@
         </div>
       </div>
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
-        <div class="small text-warning fw-semibold" id="educationalCreditCost" aria-live="polite">Video cost: 20 credits</div>
-        <div class="small edu-muted">10 credits for the first minute + 5 per extra minute</div>
+        <div class="small text-warning fw-semibold" id="educationalCreditCost" aria-live="polite">Final production cost (charged only on approval &amp; render): 20 credits</div>
+        <div class="small edu-muted">Storyboard preparation &amp; editing are free · 10 credits min 1 + 5/extra min</div>
       </div>
       <div class="d-flex justify-content-end mt-3">
         <button id="educationalGenerateButton" type="submit" class="btn edu-generate w-100">
-          <i class="fa-solid fa-wand-magic-sparkles me-2"></i>Generate educational video
+          <i class="fa-solid fa-wand-magic-sparkles me-2"></i>Prepare Storyboard &amp; Open Editor
         </button>
       </div>
       <div id="educationalPromptStatus" class="small mt-3" role="status" aria-live="polite"></div>
     </form>
   </section>
+
+  {% if editor_projects %}
+  <section class="edu-card">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+      <div>
+        <h5 class="text-white fw-bold mb-1">Editable Studio Projects</h5>
+        <p class="edu-muted small mb-0">Reopen any saved storyboard or draft to continue editing, previewing, and approving for production.</p>
+      </div>
+    </div>
+    <div class="row g-3 mt-1">
+      {% for proj in editor_projects %}
+      <div class="col-md-6">
+        <article class="edu-job h-100 d-flex flex-column justify-content-between">
+          <div>
+            <div class="d-flex justify-content-between align-items-start gap-2">
+              <div class="text-white fw-semibold">{{ proj.title }}</div>
+              <span class="badge {% if proj.status == 'ready' %}bg-success{% elif proj.status == 'approved' %}bg-info text-dark{% elif proj.status == 'failed' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ proj.status|replace('_', ' ')|upper }}</span>
+            </div>
+            <div class="edu-muted small mt-1">{{ proj.course or 'Educational Studio' }} · {{ proj.scenes|length }} scenes · {{ proj.language_mode|upper }} · v{{ proj.current_version_number }}</div>
+          </div>
+          <div class="d-flex justify-content-between align-items-center gap-2 mt-3">
+            <span class="edu-muted small">Updated {{ proj.updated_at.strftime('%d %b %Y, %H:%M') if proj.updated_at else '' }}</span>
+            <a href="{{ url_for('edu_editor.editor', project_id=proj.id) }}" class="btn btn-sm btn-warning fw-semibold">
+              <i class="fa-solid fa-sliders me-1"></i>Open Editor
+            </a>
+          </div>
+        </article>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
 
   <section class="edu-card">
     <h5 class="text-white fw-bold mb-2">Your videos</h5>
@@ -144,7 +176,7 @@
   const updateCreditCost = () => {
     const minutes = Number(duration?.value || 3);
     const credits = 10 + ((minutes - 1) * 5);
-    if (costPreview) costPreview.textContent = 'Video cost: ' + credits + ' credits';
+    if (costPreview) costPreview.textContent = 'Final production cost (charged only when you produce): ' + credits + ' credits';
   };
   duration?.addEventListener('change', updateCreditCost);
   updateCreditCost();
@@ -201,9 +233,9 @@
       return;
     }
     button.disabled = true;
-    button.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Preparing your video...';
+    button.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Preparing storyboard...';
     status.className = 'small mt-3 text-info';
-    status.textContent = 'Planning your lesson and adding it to the video queue.';
+    status.textContent = 'Planning your lesson and preparing the editable storyboard (no credits charged yet).';
 
     try {
       const csrf = form.querySelector('input[name="csrf_token"]')?.value || '';
@@ -219,15 +251,15 @@
         })
       });
       const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error(data.error || 'We could not start your video.');
+      if (!response.ok || !data.ok) throw new Error(data.error || 'We could not prepare your storyboard.');
       status.className = 'small mt-3 text-success';
-      status.textContent = 'Your video is queued. This page will refresh to show its progress.';
-      window.setTimeout(() => window.location.reload(), 1200);
+      status.textContent = 'Storyboard prepared! Opening the Hybrid Editor...';
+      window.location.href = data.redirect_url || ('/movie-studio/educational-editor/' + data.project_id);
     } catch (error) {
       status.className = 'small mt-3 text-danger';
       status.textContent = error.message || 'Something went wrong. Please try again.';
       button.disabled = false;
-      button.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles me-2"></i>Generate educational video';
+      button.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles me-2"></i>Prepare Storyboard & Open Editor';
     }
   });
 })();

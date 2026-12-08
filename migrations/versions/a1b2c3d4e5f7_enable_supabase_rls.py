@@ -81,6 +81,11 @@ ALL_TABLES = (
     "monitoring_incidents",
     "monitoring_incident_events",
     "monitoring_daily_reports",
+    "edu_projects",
+    "edu_scenes",
+    "edu_scene_assets",
+    "edu_project_versions",
+    "edu_production_jobs",
 )
 
 

@@ -402,6 +402,14 @@ def script_studio():
     if not can_access_movie_studio(current_user):
         return render_template('main/movie_studio/locked.html', entitlements=get_user_entitlements(current_user))
 
+    from models import EduProject
+    editor_projects = (
+        EduProject.query.filter_by(user_id=current_user.id)
+        .order_by(EduProject.updated_at.desc())
+        .limit(20)
+        .all()
+    )
+
     raw_jobs = (
         UserContent.query.filter_by(user_id=current_user.id, source="script_studio")
         .order_by(UserContent.created_at.desc())
@@ -416,14 +424,21 @@ def script_studio():
             meta = {}
         jobs.append({"record": row, "meta": meta})
 
-    return render_template('main/movie_studio/script_studio.html', jobs=jobs)
+    return render_template(
+        'main/movie_studio/script_studio.html',
+        jobs=jobs,
+        editor_projects=editor_projects,
+    )
 
 
 @movie_studio_bp.route('/script-studio/generate', methods=['POST'])
 @login_required
 @limiter.exempt
 def script_studio_generate():
-    """Accept one learner prompt and handle lesson planning + queueing server-side."""
+    """Plan an educational lesson and prepare its editable storyboard for the Hybrid Editor.
+
+    Does NOT trigger final video rendering or charge final production credits upfront.
+    """
     if not can_access_movie_studio(current_user):
         return jsonify({"ok": False, "error": "Director tier required."}), 403
 
@@ -443,8 +458,8 @@ def script_studio_generate():
         target_duration_minutes = int(payload.get("target_duration_minutes", 3))
     except (TypeError, ValueError):
         target_duration_minutes = 3
-    if target_duration_minutes not in {1, 2, 3, 5, 10}:
-        return jsonify({"ok": False, "error": "Choose a video duration of 1, 2, 3, 5 or 10 minutes."}), 400
+    if target_duration_minutes < 1 or target_duration_minutes > 30:
+        return jsonify({"ok": False, "error": "Choose a video duration between 1 and 30 minutes."}), 400
     if language_mode not in {"both", "en", "pcm"}:
         language_mode = "both"
     if voice_id not in {"en-NG-AbeoNeural", "en-NG-EzinneNeural"}:
@@ -452,61 +467,39 @@ def script_studio_generate():
 
     try:
         from services.educational_prompt import generate_educational_script, EducationalPromptError
-        from services.instructional_video import start_instructional_production_job
+        from services.edu_editor import EduEditorError, calculate_educational_credit_cost, create_edu_project_from_script
 
         lesson = generate_educational_script(
             prompt, language_mode=language_mode,
             target_duration_minutes=target_duration_minutes,
         )
-        # Educational Studio pricing: 10 credits for minute one, then 5 per
-        # additional selected minute. Charge once when the job is accepted.
-        credit_cost = 10 + ((target_duration_minutes - 1) * 5)
-        charged, charge_error = deduct_credits_atomic(
-            current_user.id, credit_cost,
-            reason=f"Educational Studio video ({target_duration_minutes} min)",
-        )
-        if not charged:
-            db.session.rollback()
-            return jsonify({
-                "ok": False,
-                "error": f"This video needs {credit_cost} credits. Please top up your balance and try again.",
-                "credit_cost": credit_cost,
-            }), 402
-        db.session.commit()
-        ok, info = start_instructional_production_job(
-            app_obj=current_app._get_current_object(),
+        project = create_edu_project_from_script(
             user_id=current_user.id,
             raw_script=lesson["script"],
+            prompt=prompt,
             language_mode=language_mode,
             visual_mode=visual_mode,
             voice_id=voice_id,
             target_duration_minutes=target_duration_minutes,
-            credit_cost=credit_cost,
-            sync=False,
         )
-        if not ok:
-            from models import User, CreditLedger
-            payer = db.session.get(User, current_user.id)
-            if payer:
-                payer.credits = (payer.credits or 0) + credit_cost
-                db.session.add(CreditLedger(user_id=payer.id, delta=credit_cost, reason="Educational Studio queue-start refund"))
-                db.session.commit()
-            return jsonify({"ok": False, "error": info.get("error", "Could not queue this lesson. Your credits were refunded.")}), 400
+        redirect_url = url_for("edu_editor.editor", project_id=project.id)
         return jsonify({
             "ok": True,
-            "job_id": info.get("job_id"),
-            "credit_cost": credit_cost,
-            "status": "queued",
-            "message": "Your lesson is being prepared and rendered.",
-        }), 202
-    except EducationalPromptError as exc:
+            "project_id": project.id,
+            "redirect_url": redirect_url,
+            "scenes": len(project.scenes),
+            "credit_cost": calculate_educational_credit_cost(target_duration_minutes),
+            "status": project.status,
+            "message": "Storyboard ready! Opening the Hybrid Educational Editor.",
+        }), 201
+    except (EducationalPromptError, EduEditorError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     except requests.RequestException:
         logger.exception("Educational prompt planning request failed")
         return jsonify({"ok": False, "error": "The lesson planner is temporarily unavailable. Please try again."}), 503
     except Exception:
-        logger.exception("Could not start prompt-only Educational Studio production")
-        return jsonify({"ok": False, "error": "We couldn't start this video. Please try again."}), 500
+        logger.exception("Could not prepare Educational Studio storyboard")
+        return jsonify({"ok": False, "error": "We couldn't prepare this storyboard. Please try again."}), 500
 
 
 @movie_studio_bp.route('/script-studio/parse', methods=['POST'])

@@ -1,6 +1,7 @@
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import UserMixin
 import secrets
+import uuid
 from datetime import datetime, date, timezone
 
 import enum
@@ -1552,5 +1553,244 @@ class AIContentHistory(db.Model):
 
     def __repr__(self):
         return f"<AIContentHistory {self.id} hash={self.caption_hash[:10]}>"
+
+
+# ==============================================================================
+# EDUCATIONAL STUDIO HYBRID VIDEO EDITOR MODELS
+# ==============================================================================
+
+class EduProject(db.Model):
+    """Editable Educational Studio video project backed by normalized scenes & versions."""
+    __tablename__ = "edu_projects"
+
+    id = db.Column(db.Integer, primary_key=True)
+    project_uid = db.Column(
+        db.String(36), unique=True, nullable=False, default=lambda: str(uuid.uuid4()), index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+
+    title = db.Column(db.String(300), nullable=False, default="Untitled Educational Lesson")
+    course = db.Column(db.String(255), nullable=True)
+    lesson = db.Column(db.String(300), nullable=True)
+    prompt = db.Column(db.Text, nullable=True)
+    sop_text = db.Column(db.Text, nullable=True)
+
+    language_mode = db.Column(db.String(20), nullable=False, default="en")  # en | pcm | both
+    visual_mode = db.Column(db.String(30), nullable=False, default="hybrid")  # hybrid | demonstration | storyboard
+    voice_id = db.Column(db.String(100), nullable=False, default="en-NG-AbeoNeural")
+    target_duration_minutes = db.Column(db.Integer, nullable=False, default=3)
+    aspect_ratio = db.Column(db.String(20), nullable=False, default="16:9")
+
+    # draft | storyboard_ready | approved | queued | rendering | ready | failed
+    status = db.Column(db.String(30), nullable=False, default="storyboard_ready", index=True)
+    revision = db.Column(db.Integer, nullable=False, default=1)
+    current_version_number = db.Column(db.Integer, nullable=False, default=1)
+    approved_version_id = db.Column(db.Integer, nullable=True)
+    approved_at = db.Column(db.DateTime, nullable=True)
+
+    # Single source of truth JSON for non-scene tracks (background music, global subtitles/timing options)
+    timeline_data = db.Column(db.Text, nullable=True)
+    latest_user_content_id = db.Column(
+        db.Integer, db.ForeignKey("user_contents.id", ondelete="SET NULL"), nullable=True
+    )
+
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = db.Column(
+        db.DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    user = db.relationship("User", backref=db.backref("edu_projects", cascade="all, delete-orphan"))
+    latest_user_content = db.relationship("UserContent", foreign_keys=[latest_user_content_id])
+    scenes = db.relationship(
+        "EduScene",
+        back_populates="project",
+        cascade="all, delete-orphan",
+        order_by="EduScene.order_index",
+    )
+    assets = db.relationship(
+        "EduSceneAsset",
+        back_populates="project",
+        cascade="all, delete-orphan",
+        order_by="EduSceneAsset.created_at.desc()",
+    )
+    versions = db.relationship(
+        "EduProjectVersion",
+        back_populates="project",
+        cascade="all, delete-orphan",
+        order_by="EduProjectVersion.version_number.desc()",
+    )
+    production_jobs = db.relationship(
+        "EduProductionJob",
+        back_populates="project",
+        cascade="all, delete-orphan",
+        order_by="EduProductionJob.created_at.desc()",
+    )
+
+    def __repr__(self):
+        return f"<EduProject {self.id} '{self.title[:30]}' status={self.status}>"
+
+
+class EduScene(db.Model):
+    """Individual scene within an EduProject, shared by storyboard and timeline."""
+    __tablename__ = "edu_scenes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    project_id = db.Column(
+        db.Integer, db.ForeignKey("edu_projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    scene_uid = db.Column(
+        db.String(36), nullable=False, default=lambda: str(uuid.uuid4()), index=True
+    )
+    order_index = db.Column(db.Integer, nullable=False, default=0)
+    scene_number = db.Column(db.Integer, nullable=False, default=1)
+    section_type = db.Column(db.String(20), nullable=False, default="scene")  # opening | scene | conclusion
+
+    title = db.Column(db.String(255), nullable=False, default="Untitled Scene")
+    description = db.Column(db.Text, nullable=True)
+    visual_direction = db.Column(db.Text, nullable=True)
+    callout = db.Column(db.String(500), nullable=True)
+
+    vo_en = db.Column(db.Text, nullable=True)
+    vo_pcm = db.Column(db.Text, nullable=True)
+    voice_id = db.Column(db.String(100), nullable=True)
+
+    duration_seconds = db.Column(db.Float, nullable=False, default=10.0)
+    transition_type = db.Column(db.String(30), nullable=False, default="crossfade")  # cut | fade | crossfade | slide
+    transition_duration = db.Column(db.Float, nullable=False, default=0.5)
+
+    active_asset_id = db.Column(db.Integer, nullable=True)
+    overlay_asset_id = db.Column(db.Integer, nullable=True)
+    overlay_settings_json = db.Column(db.Text, nullable=True)
+
+    narration_en_url = db.Column(db.String(1000), nullable=True)
+    narration_en_duration = db.Column(db.Float, nullable=True)
+    narration_en_hash = db.Column(db.String(64), nullable=True)
+
+    narration_pcm_url = db.Column(db.String(1000), nullable=True)
+    narration_pcm_duration = db.Column(db.Float, nullable=True)
+    narration_pcm_hash = db.Column(db.String(64), nullable=True)
+
+    audio_offset_seconds = db.Column(db.Float, nullable=False, default=0.0)
+    subtitles_json = db.Column(db.Text, nullable=True)  # JSON list of {id, lang, start, end, text}
+
+    asset_status = db.Column(db.String(30), nullable=False, default="ready")  # pending | ready | generating | failed
+    subtitle_status = db.Column(db.String(30), nullable=False, default="synced")  # synced | edited | missing
+
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = db.Column(
+        db.DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    project = db.relationship("EduProject", back_populates="scenes")
+
+    def __repr__(self):
+        return f"<EduScene {self.id} proj={self.project_id} #{self.scene_number}>"
+
+
+class EduSceneAsset(db.Model):
+    """Reusable media asset attached to an Educational Studio project or scene."""
+    __tablename__ = "edu_scene_assets"
+
+    id = db.Column(db.Integer, primary_key=True)
+    project_id = db.Column(
+        db.Integer, db.ForeignKey("edu_projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    scene_id = db.Column(db.Integer, nullable=True, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+
+    asset_kind = db.Column(db.String(20), nullable=False, default="video")  # image | video | audio
+    source_type = db.Column(db.String(40), nullable=False, default="generated_demo")
+    url = db.Column(db.String(1000), nullable=False)
+    thumbnail_url = db.Column(db.String(1000), nullable=True)
+    provider = db.Column(db.String(60), nullable=True)
+    title = db.Column(db.String(255), nullable=True)
+    attribution_json = db.Column(db.Text, nullable=True)
+    duration_seconds = db.Column(db.Float, nullable=True)
+    credit_cost = db.Column(db.Integer, nullable=False, default=0)
+    is_ai_generated = db.Column(db.Boolean, nullable=False, default=False)
+
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    project = db.relationship("EduProject", back_populates="assets")
+    user = db.relationship("User")
+
+    def __repr__(self):
+        return f"<EduSceneAsset {self.id} kind={self.asset_kind} source={self.source_type}>"
+
+
+class EduProjectVersion(db.Model):
+    """Persistent version snapshot for an Educational Studio project."""
+    __tablename__ = "edu_project_versions"
+    __table_args__ = (
+        db.UniqueConstraint("project_id", "version_number", name="uq_edu_project_version_num"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    project_id = db.Column(
+        db.Integer, db.ForeignKey("edu_projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    version_number = db.Column(db.Integer, nullable=False)
+    save_type = db.Column(db.String(30), nullable=False, default="manual")
+    change_summary = db.Column(db.String(500), nullable=True)
+    snapshot_json = db.Column(db.Text, nullable=False)
+    created_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    project = db.relationship("EduProject", back_populates="versions")
+    creator = db.relationship("User", foreign_keys=[created_by])
+
+    def __repr__(self):
+        return f"<EduProjectVersion proj={self.project_id} v{self.version_number}>"
+
+
+class EduProductionJob(db.Model):
+    """Immutable approved snapshot and idempotent billing record for final production."""
+    __tablename__ = "edu_production_jobs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    project_id = db.Column(
+        db.Integer, db.ForeignKey("edu_projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    version_id = db.Column(db.Integer, db.ForeignKey("edu_project_versions.id"), nullable=True)
+    user_content_id = db.Column(
+        db.Integer, db.ForeignKey("user_contents.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+    idempotency_key = db.Column(db.String(160), unique=True, nullable=False)
+    approved_snapshot_json = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(30), nullable=False, default="queued", index=True)
+    total_duration_seconds = db.Column(db.Float, nullable=False, default=0.0)
+
+    credit_cost = db.Column(db.Integer, nullable=False, default=0)
+    credit_charged = db.Column(db.Boolean, nullable=False, default=False)
+    credit_refunded = db.Column(db.Boolean, nullable=False, default=False)
+
+    outputs_json = db.Column(db.Text, nullable=True)
+    error_message = db.Column(db.Text, nullable=True)
+
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = db.Column(
+        db.DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+    completed_at = db.Column(db.DateTime, nullable=True)
+
+    project = db.relationship("EduProject", back_populates="production_jobs")
+    user = db.relationship("User")
+    version = db.relationship("EduProjectVersion", foreign_keys=[version_id])
+    user_content = db.relationship("UserContent", foreign_keys=[user_content_id])
+
+    def __repr__(self):
+        return f"<EduProductionJob {self.id} proj={self.project_id} status={self.status}>"
+
 
 
