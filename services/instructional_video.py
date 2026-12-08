@@ -1776,9 +1776,10 @@ def _trigger_educational_video_worker(job_id: int) -> None:
             if resp.status_code == 204:
                 logger.info("Triggered Educational Studio worker via repository_dispatch for job %s", job_id)
                 return
+            worker_ref = (os.environ.get("EDU_WORKER_REF") or "main").strip()
             wf_resp = requests.post(
                 f"https://api.github.com/repos/{repo}/actions/workflows/afrigen-video-queue.yml/dispatches",
-                json={"ref": "main"},
+                json={"ref": worker_ref},
                 headers=headers,
                 timeout=10,
             )

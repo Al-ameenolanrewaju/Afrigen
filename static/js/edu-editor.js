@@ -712,22 +712,22 @@
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
     }
 
-    // Headline card
+    // Headline card (leave top band clear for preview header pill)
     ctx.fillStyle = '#142034';
     ctx.strokeStyle = '#334155';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(60, 86, w - 120, 120, 18);
+    ctx.roundRect(60, 108, w - 120, 112, 18);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#f5c65d';
-    ctx.font = '700 22px Inter, sans-serif';
-    ctx.fillText((plan.mode || 'DEMONSTRATION').replace(/_/g, ' ').toUpperCase(), 92, 128);
+    ctx.font = '700 20px Inter, sans-serif';
+    ctx.fillText((plan.mode || 'DEMONSTRATION').replace(/_/g, ' ').toUpperCase(), 92, 146);
 
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '800 34px Inter, sans-serif';
-    ctx.fillText((scene.title || plan.headline || 'Educational Scene').slice(0, 44), 92, 176);
+    ctx.font = '800 32px Inter, sans-serif';
+    ctx.fillText((scene.title || plan.headline || 'Educational Scene').slice(0, 44), 92, 192);
 
     // Animated step nodes
     if (steps.length) {
@@ -1301,6 +1301,8 @@
     const { resp, data } = await apiJson(`${baseUrl}/approve`, { method: 'POST' });
     if (resp.ok && data.ok) {
       applyServerState(data, { preserveSelectedUid: selectedSceneUid });
+      dirty = false;
+      setSavePill('saved', `Approved v${data.project.current_version_number}`);
       showBanner(`Project approved (v${data.project.current_version_number}, ${data.project.total_duration_seconds}s). Click "Produce Final Video" to render.`, 'success');
     } else {
       showBanner(esc(data.error || 'Project validation failed.'), 'danger');

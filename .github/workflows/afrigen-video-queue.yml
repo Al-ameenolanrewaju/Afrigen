@@ -10,6 +10,8 @@ on:
       - main
     paths:
       - ".github/workflows/afrigen-video-queue.yml"
+      - "models.py"
+      - "services/edu_editor.py"
       - "services/instructional_video.py"
       - "services/educational_motion_renderer.py"
       - "services/educational_media_research.py"
