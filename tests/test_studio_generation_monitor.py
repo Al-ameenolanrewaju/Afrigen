@@ -137,3 +137,98 @@ def test_studio_generation_monitor_requires_admin_and_shows_educational_jobs(mon
     search_html = search_resp.get_data(as_text=True)
     assert "Solar Inverter Setup (1080p Master)" in search_html
     assert "Broken Lesson Job" not in search_html
+
+
+def test_admin_can_delete_queued_educational_job_with_credit_refund(monkeypatch):
+    import routes.main as main_routes
+    from models import CreditLedger
+
+    monkeypatch.setattr(main_routes, "ADMIN_EMAILS", {"admin@afrigen.com"})
+
+    with app.app_context():
+        admin = User(username="adminuser", email="admin@afrigen.com", password="x")
+        learner = User(username="learner2", email="learner2@afrigen.com", password="x", plan="director", credits=5)
+        db.session.add_all([admin, learner])
+        db.session.commit()
+        admin_id = admin.id
+        learner_id = learner.id
+
+        queued_job = UserContent(
+            user_id=learner_id,
+            content_type="video",
+            title="Queued Lesson To Cancel",
+            summary="Science",
+            source="script_studio",
+            status="queued",
+            body="Course: Science\nLesson: Atoms\nSCENE 1 — Intro\n[Voiceover - English (EN)]:\n\"Atoms.\"\n",
+            content_metadata=json.dumps({
+                "progress": 0,
+                "stage": "Queued for 1080p production...",
+                "credit_cost": 15,
+                "credit_charged": True,
+                "credit_refunded": False,
+            }),
+        )
+        ready_job = UserContent(
+            user_id=learner_id,
+            content_type="video",
+            title="Ready Lesson",
+            summary="Science",
+            source="script_studio",
+            status="ready",
+            body="Course: Science\nLesson: Energy\nSCENE 1 — Intro\n[Voiceover - English (EN)]:\n\"Energy.\"\n",
+            content_metadata=json.dumps({
+                "progress": 100,
+                "credit_cost": 10,
+                "credit_charged": True,
+                "credit_refunded": False,
+            }),
+        )
+        db.session.add_all([queued_job, ready_job])
+        db.session.commit()
+        queued_id = queued_job.id
+        ready_id = ready_job.id
+
+    client = app.test_client()
+
+    # Non-admin cannot delete
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(learner_id)
+        sess["_fresh"] = True
+    denied = client.post(
+        f"/admin/studio-generation-monitor/{queued_id}/delete",
+        headers={"Accept": "application/json"},
+    )
+    assert denied.status_code == 403
+
+    # Admin deletes queued job -> deleted + credits refunded
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(admin_id)
+        sess["_fresh"] = True
+    resp = client.post(
+        f"/admin/studio-generation-monitor/{queued_id}/delete",
+        headers={"Accept": "application/json"},
+    )
+    assert resp.status_code == 200
+    payload = resp.get_json()
+    assert payload["ok"] is True
+    assert payload["refunded"] is True
+
+    with app.app_context():
+        assert db.session.get(UserContent, queued_id) is None
+        updated_learner = db.session.get(User, learner_id)
+        assert updated_learner.credits == 20  # 5 + 15 refunded
+        ledger = CreditLedger.query.filter_by(user_id=learner_id).all()
+        assert len(ledger) == 1
+        assert ledger[0].delta == 15
+
+    # Admin deletes ready job -> deleted WITHOUT refunding completed lesson credits
+    resp_ready = client.post(
+        f"/admin/studio-generation-monitor/{ready_id}/delete",
+        headers={"Accept": "application/json"},
+    )
+    assert resp_ready.status_code == 200
+    assert resp_ready.get_json()["refunded"] is False
+    with app.app_context():
+        assert db.session.get(UserContent, ready_id) is None
+        assert db.session.get(User, learner_id).credits == 20

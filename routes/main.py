@@ -1401,6 +1401,57 @@ def studio_generation_monitor():
     )
 
 
+@main.route('/admin/studio-generation-monitor/<int:job_id>/delete', methods=['POST'])
+@admin_required
+def admin_delete_educational_studio_job(job_id):
+    """Allow an admin to delete any Educational Studio job (including queued/processing)."""
+    from models import UserContent
+    from services.instructional_video import _refund_script_studio_job
+
+    status_filter = (request.form.get("status") or "").strip().lower()
+    search = (request.form.get("q") or "").strip()[:120]
+    page = max(1, request.form.get("page", 1, type=int))
+
+    row = db.session.get(UserContent, job_id)
+    if not row or row.source != "script_studio" or row.content_type != "video":
+        if request.is_json or request.headers.get("Accept") == "application/json":
+            return jsonify({"ok": False, "error": "Educational Studio job not found."}), 404
+        flash("Educational Studio job not found.", "warning")
+        return redirect(url_for("main.studio_generation_monitor", status=status_filter, q=search, page=page))
+
+    try:
+        meta = json.loads(row.content_metadata or "{}")
+        if not isinstance(meta, dict):
+            meta = {}
+    except (TypeError, ValueError):
+        meta = {}
+
+    refunded = False
+    try:
+        if row.status != "ready":
+            refunded = _refund_script_studio_job(
+                row, meta, reason="Admin deleted queued/unfinished Educational Studio job"
+            )
+        title = row.title or f"Job #{row.id}"
+        db.session.delete(row)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Admin delete failed for Educational Studio job %s", job_id)
+        if request.is_json or request.headers.get("Accept") == "application/json":
+            return jsonify({"ok": False, "error": "Could not delete this job."}), 500
+        flash("Could not delete this job. Please try again.", "danger")
+        return redirect(url_for("main.studio_generation_monitor", status=status_filter, q=search, page=page))
+
+    msg = f"Deleted Educational Studio job #{job_id} ({title})."
+    if refunded:
+        msg += " Credits were refunded to the user."
+    if request.is_json or request.headers.get("Accept") == "application/json":
+        return jsonify({"ok": True, "deleted_id": job_id, "refunded": refunded, "message": msg})
+    flash(msg, "success")
+    return redirect(url_for("main.studio_generation_monitor", status=status_filter, q=search, page=page))
+
+
 @main.route('/admin/command-centre')
 @admin_required
 def admin_command_centre():

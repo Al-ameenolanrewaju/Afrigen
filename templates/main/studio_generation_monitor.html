@@ -14,7 +14,7 @@
    </div>
    <a class="btn btn-outline-warning" href="{{ url_for('main.studio_generation_monitor', status=status_filter, q=search) }}"><i class="fa-solid fa-rotate me-2"></i>Refresh</a>
   </div>
-  <div class="small text-muted mt-3">Read-only monitor for Educational Studio (<code>script_studio</code>) jobs. It does not start, cancel, or modify jobs or credits.</div>
+  <div class="small text-muted mt-3">Monitor for Educational Studio (<code>script_studio</code>) jobs. Deleting a queued or unfinished job automatically refunds any unrefunded credits.</div>
  </div>
 
  <div class="row g-3 mb-4">
@@ -154,6 +154,15 @@
        </div>
       </div>
      {% endif %}
+     <div class="col-12 pt-2 border-top d-flex justify-content-end">
+      <form method="post" action="{{ url_for('main.admin_delete_educational_studio_job', job_id=rec.id) }}" onsubmit="return window.confirm('Delete Educational Studio job #{{ rec.id }} ({{ rec.status }})? Any unrefunded credits for unfinished jobs will be returned to the user.');">
+       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+       <input type="hidden" name="status" value="{{ status_filter }}">
+       <input type="hidden" name="q" value="{{ search }}">
+       <input type="hidden" name="page" value="{{ pagination.page }}">
+       <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-trash-can me-1"></i>Delete job</button>
+      </form>
+     </div>
     </div>
    </div>
   </div>
