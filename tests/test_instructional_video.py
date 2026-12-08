@@ -443,3 +443,125 @@ def test_script_studio_download_rejects_untrusted_language_path():
 
     response = client.get(f"/movie-studio/script-studio/jobs/{job_id}/download/%0d%0aInjected")
     assert response.status_code == 404
+
+
+def test_hybrid_pipeline_creates_moving_videos_without_fal_or_still_images(monkeypatch):
+    """Educational Studio must produce moving video per scene without spending Fal credits."""
+    import json
+    import shutil
+    from services import instructional_video
+
+    with app.app_context():
+        director = User(username="hybrid_director", email="hybrid-director@afrigen.com", password="x", plan="director")
+        db.session.add(director)
+        db.session.commit()
+        ok, info = instructional_video.start_instructional_production_job(
+            app_obj=app,
+            user_id=director.id,
+            raw_script=EDUMINDS_SAMPLE_SCRIPT,
+            language_mode="en",
+            visual_mode="hybrid",
+            target_duration_minutes=1,
+            sync=False,
+        )
+        assert ok is True
+        job_id = info["job_id"]
+
+    # Ensure paid Fal and still-image Cloudflare generators are NEVER called.
+    monkeypatch.setattr(
+        instructional_video,
+        "_generate_16_9_scene_video",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("FAL must not be called")),
+    )
+    monkeypatch.setattr(
+        instructional_video,
+        "_generate_16_9_scene_image",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("Still image fallback must not be called")),
+    )
+
+    # Scene 1 gets verified free stock footage; Scenes 2 & 3 use animated demonstration MP4s.
+    import imageio_ffmpeg
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    with tempfile.TemporaryDirectory() as tmp:
+        sample_clip = os.path.join(tmp, "stock_clip.mp4")
+        subprocess.run(
+            [
+                ffmpeg_exe, "-y", "-f", "lavfi", "-i", "color=c=navy:s=640x360:d=3",
+                "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", sample_clip,
+            ],
+            check=True, capture_output=True,
+        )
+        seen_queries = []
+
+        def fake_stock_video(query, destination, ffmpeg_exe):
+            seen_queries.append(query)
+            if len(seen_queries) == 1:
+                shutil.copyfile(sample_clip, destination)
+                return {
+                    "source": "pexels",
+                    "title": "Motor teardown video",
+                    "license": "Pexels License",
+                    "source_page": "https://www.pexels.com/video/1/",
+                }
+            return None
+
+        demo_calls = []
+
+        def fake_demo(scene, destination, ffmpeg_exe, course="", lesson="", duration_seconds=10.0):
+            demo_calls.append(scene["scene_number"])
+            shutil.copyfile(sample_clip, destination)
+            return {"mode": "mechanical_cutaway", "provider": "afrigen_motion_demo"}
+
+        monkeypatch.setattr(instructional_video, "_research_free_scene_video", fake_stock_video)
+        monkeypatch.setattr(instructional_video, "_generate_demonstration_scene_video", fake_demo)
+        monkeypatch.setattr(instructional_video, "_persist_scene_asset", lambda path, s_num, is_vid: f"https://storage.example.test/scene_{s_num}.mp4" if is_vid else None)
+        monkeypatch.setattr(instructional_video, "_save_output_asset", lambda local, fn: f"https://storage.example.test/{fn}")
+        monkeypatch.setattr(instructional_video, "_synthesize_tts_to_mp3", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("skip")))
+
+        # Replace TTS + probe with deterministic silent 26s clips per scene so 1-min duration passes cleanly.
+        silent_wav = os.path.join(tmp, "silent.wav")
+        subprocess.run(
+            [ffmpeg_exe, "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "26", silent_wav],
+            check=True, capture_output=True,
+        )
+        monkeypatch.setattr(instructional_video, "_synthesize_tts_to_mp3", lambda text, voice="en-NG-AbeoNeural": silent_wav)
+
+        with app.app_context():
+            assert instructional_video.run_pending_instructional_video_jobs() is True
+            row = db.session.get(UserContent, job_id)
+            meta = json.loads(row.content_metadata or "{}")
+            assert row.status == "ready"
+            assert demo_calls == [2, 3]
+            assert meta["scene_assets"]["1"]["kind"] == "video"
+            assert meta["scene_assets"]["1"]["source"] == "pexels"
+            assert meta["scene_assets"]["2"]["kind"] == "video"
+            assert meta["scene_assets"]["2"]["source"] == "afrigen_motion_demo"
+            assert meta["scene_assets"]["3"]["kind"] == "video"
+            assert meta["scene_assets"]["3"]["source"] == "afrigen_motion_demo"
+            assert meta["outputs"]["en"].startswith("https://storage.example.test/")
+
+
+def test_script_studio_rejects_paid_ai_video_mode():
+    with app.app_context():
+        director = User(username="no_fal_director", email="no-fal@afrigen.com", password="x", plan="director")
+        db.session.add(director)
+        db.session.commit()
+        dir_id = director.id
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(dir_id)
+        sess["_fresh"] = True
+
+    resp = client.post(
+        "/movie-studio/script-studio/render",
+        data={
+            "script": EDUMINDS_SAMPLE_SCRIPT,
+            "language_mode": "en",
+            "visual_mode": "ai_video",
+            "voice_id": "en-NG-AbeoNeural",
+        },
+        headers={"Accept": "application/json"},
+    )
+    assert resp.status_code == 400
+    assert resp.get_json()["ok"] is False

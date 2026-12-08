@@ -142,3 +142,44 @@ def test_normalise_strips_html_from_creator_and_title():
     }, "test")
     assert result["title"] == "Clipper"
     assert result["creator"] == "Artist"
+
+
+def test_relevance_filter_rejects_unrelated_video_titles():
+    from services.educational_media_research import is_relevant_media_result
+
+    assert is_relevant_media_result(
+        "solar panel voltage",
+        {"title": "Solar panel voltage demonstration on rooftop"},
+    ) is True
+    assert is_relevant_media_result(
+        "solar panel voltage",
+        {"title": "Cooking soup in kitchen"},
+    ) is False
+
+
+def test_search_educational_videos_isolates_provider_failures(monkeypatch):
+    import services.educational_media_research as research
+
+    sample_video = {
+        "source": "pexels",
+        "title": "Water cycle rain evaporation clouds",
+        "media_type": "video",
+        "preview_url": None,
+        "download_url": "https://videos.pexels.com/video-files/123/water.mp4",
+        "creator": "Creator",
+        "license": "Pexels License",
+        "license_url": "https://www.pexels.com/license/",
+        "attribution": "",
+        "source_page": "https://www.pexels.com/video/123/",
+    }
+    monkeypatch.setattr(research, "search_pexels_videos", lambda *a, **k: [dict(sample_video)])
+    monkeypatch.setattr(research, "search_pixabay", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("timeout")))
+    monkeypatch.setattr(research, "search_wikimedia_videos", lambda *a, **k: [])
+    monkeypatch.setattr(research, "search_nasa_videos", lambda *a, **k: [])
+    monkeypatch.setattr(research, "search_internet_archive_videos", lambda *a, **k: [])
+
+    out = research.search_educational_videos("water cycle evaporation", limit=5)
+    assert len(out["results"]) == 1
+    assert out["results"][0]["source"] == "pexels"
+    assert out["results"][0]["relevant"] is True
+    assert any(a["provider"] == "pixabay" and a["ok"] is False for a in out["attempts"])

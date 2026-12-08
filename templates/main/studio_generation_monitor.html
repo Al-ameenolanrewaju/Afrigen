@@ -1,65 +1,179 @@
 {% extends "admin_base.html" %}
-{% block title %}Studio Generation Monitor{% endblock %}
+{% block title %}Educational Studio Generation Monitor{% endblock %}
 {% block content %}
 <style>
-.studio-monitor{color:var(--bs-body-color)}.studio-monitor .monitor-hero{background:linear-gradient(135deg,rgba(214,173,101,.13),rgba(20,24,32,.96));border:1px solid rgba(214,173,101,.22);border-radius:18px;padding:1.5rem}.studio-monitor .stat-card,.studio-monitor .job-card{background:var(--bs-tertiary-bg);border:1px solid var(--bs-border-color);border-radius:14px}.studio-monitor .stat-card{padding:1rem 1.1rem;height:100%}.studio-monitor .stat-value{font-size:1.65rem;font-weight:750}.studio-monitor .job-card{padding:1.1rem}.studio-monitor .prompt-text{white-space:pre-wrap;overflow-wrap:anywhere}.studio-monitor .preview{width:100%;max-height:240px;object-fit:contain;background:#090b10;border-radius:10px}.studio-monitor .meta-label{color:var(--bs-secondary-color);font-size:.72rem;text-transform:uppercase;letter-spacing:.07em}.studio-monitor .meta-value{overflow-wrap:anywhere}.studio-monitor .filter-row{background:var(--bs-tertiary-bg);border-radius:12px;padding:.85rem}
+.studio-monitor{color:var(--bs-body-color)}.studio-monitor .monitor-hero{background:linear-gradient(135deg,rgba(214,173,101,.13),rgba(20,24,32,.96));border:1px solid rgba(214,173,101,.22);border-radius:18px;padding:1.5rem}.studio-monitor .stat-card,.studio-monitor .job-card{background:var(--bs-tertiary-bg);border:1px solid var(--bs-border-color);border-radius:14px}.studio-monitor .stat-card{padding:1rem 1.1rem;height:100%}.studio-monitor .stat-value{font-size:1.65rem;font-weight:750}.studio-monitor .job-card{padding:1.2rem}.studio-monitor .prompt-text{white-space:pre-wrap;overflow-wrap:anywhere}.studio-monitor .preview{width:100%;max-height:240px;object-fit:contain;background:#090b10;border-radius:10px}.studio-monitor .meta-label{color:var(--bs-secondary-color);font-size:.72rem;text-transform:uppercase;letter-spacing:.07em}.studio-monitor .meta-value{overflow-wrap:anywhere}.studio-monitor .filter-row{background:var(--bs-tertiary-bg);border-radius:12px;padding:.85rem}.studio-monitor .scene-pill{background:rgba(15,23,42,.55);border:1px solid var(--bs-border-color);border-radius:10px;padding:.65rem .8rem}
 </style>
 <div class="container-fluid py-4 studio-monitor">
  <div class="monitor-hero mb-4">
   <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
-   <div><div class="small text-uppercase mb-2" style="color:#D6AD65;letter-spacing:.14em">Afrigen Studio · Admin</div><h1 class="h3 mb-2">Video Generation Monitor</h1><p class="text-muted mb-0">Operational view of video jobs submitted through the main Afrigen Studio only.</p></div>
+   <div>
+    <div class="small text-uppercase mb-2" style="color:#D6AD65;letter-spacing:.14em">Afrigen Educational Studio · Admin</div>
+    <h1 class="h3 mb-2">Educational Studio Generation Monitor</h1>
+    <p class="text-muted mb-0">Live operational view of Educational Studio lesson jobs: progress, stage, scenes, narration, errors, and mastered outputs.</p>
+   </div>
    <a class="btn btn-outline-warning" href="{{ url_for('main.studio_generation_monitor', status=status_filter, q=search) }}"><i class="fa-solid fa-rotate me-2"></i>Refresh</a>
   </div>
-  <div class="small text-muted mt-3">Read-only monitor. It does not start, retry, cancel, or alter generation jobs or credits.</div>
+  <div class="small text-muted mt-3">Read-only monitor for Educational Studio (<code>script_studio</code>) jobs. It does not start, cancel, or modify jobs or credits.</div>
  </div>
+
  <div class="row g-3 mb-4">
-  <div class="col-6 col-xl-3"><div class="stat-card"><div class="meta-label">Total video jobs</div><div class="stat-value">{{ total }}</div></div></div>
-  <div class="col-6 col-xl-3"><div class="stat-card"><div class="meta-label">Processing</div><div class="stat-value text-info">{{ active }}</div></div></div>
-  <div class="col-6 col-xl-3"><div class="stat-card"><div class="meta-label">Completed</div><div class="stat-value text-success">{{ completed }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="meta-label">Total educational jobs</div><div class="stat-value">{{ total }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="meta-label">Active (Queued / Processing)</div><div class="stat-value text-info">{{ active }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat-card"><div class="meta-label">Ready</div><div class="stat-value text-success">{{ completed }}</div></div></div>
   <div class="col-6 col-xl-3"><div class="stat-card"><div class="meta-label">Failed</div><div class="stat-value text-danger">{{ failed }}</div></div></div>
  </div>
+
  <form class="filter-row d-flex flex-wrap gap-2 mb-4" method="get" action="{{ url_for('main.studio_generation_monitor') }}">
-  <input class="form-control flex-grow-1" style="min-width:220px;max-width:420px" type="search" name="q" value="{{ search }}" placeholder="Search username, email or prompt">
-  <select class="form-select" name="status" style="max-width:190px"><option value="">All statuses</option>{% for value in ['pending','queued','processing','running','completed','failed'] %}<option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ value|title }}</option>{% endfor %}</select>
-  <button class="btn btn-warning" type="submit"><i class="fa-solid fa-filter me-1"></i>Apply</button><a class="btn btn-outline-secondary" href="{{ url_for('main.studio_generation_monitor') }}">Clear</a>
+  <input class="form-control flex-grow-1" style="min-width:220px;max-width:440px" type="search" name="q" value="{{ search }}" placeholder="Search username, email, lesson title, course, or narration">
+  <select class="form-select" name="status" style="max-width:190px">
+   <option value="">All statuses</option>
+   {% for value in ['queued','processing','ready','failed'] %}
+   <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ value|title }}</option>
+   {% endfor %}
+  </select>
+  <button class="btn btn-warning" type="submit"><i class="fa-solid fa-filter me-1"></i>Apply</button>
+  <a class="btn btn-outline-secondary" href="{{ url_for('main.studio_generation_monitor') }}">Clear</a>
  </form>
- <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3"><h2 class="h5 mb-0">Video jobs</h2><span class="small text-muted">Showing {{ jobs|length }} of {{ pagination.total }} matching jobs · 25 per page</span></div>
+
+ <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <h2 class="h5 mb-0">Educational Studio jobs</h2>
+  <span class="small text-muted">Showing {{ jobs|length }} of {{ pagination.total }} matching jobs · 20 per page</span>
+ </div>
+
  {% if jobs %}
  <div class="d-grid gap-3">
  {% for row in jobs %}
- {% set gen = row.generation %}
+ {% set rec = row.record %}
+ {% set meta = row.meta %}
+ {% set pct = meta.get('progress', 0) %}
  <article class="job-card">
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
-   <div><div class="d-flex flex-wrap align-items-center gap-2"><strong class="h6 mb-0">Generation #{{ gen.id }}</strong><span class="badge text-bg-{% if gen.status == 'completed' %}success{% elif gen.status == 'failed' %}danger{% elif gen.status in ['processing','queued','pending','running'] %}info{% else %}secondary{% endif %}">{{ (gen.status or 'unknown')|title }}</span><span class="badge text-bg-secondary">{{ 'Image-to-video' if row.is_image_to_video else 'Text-to-video' }}</span></div><div class="small text-muted mt-1">{{ row.username }}{% if row.email %} · {{ row.email }}{% endif %} · User #{{ gen.user_id }}</div></div>
-   <div class="small text-muted text-end">{% if gen.created_at %}{{ gen.created_at.strftime('%d %b %Y, %H:%M:%S') }}{% endif %}</div>
+   <div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+     <strong class="h6 mb-0">Job #{{ rec.id }} · {{ rec.title or 'Educational Video' }}</strong>
+     <span class="badge text-bg-{% if rec.status == 'ready' %}success{% elif rec.status == 'failed' %}danger{% elif rec.status in ['processing','queued','pending','running'] %}info{% else %}secondary{% endif %}">{{ (rec.status or 'unknown')|title }}</span>
+     <span class="badge text-bg-secondary">{{ meta.get('visual_mode', 'hybrid')|replace('_', ' ')|title }}</span>
+     <span class="badge text-bg-dark border">{{ (meta.get('language_mode') or 'both')|upper }}</span>
+    </div>
+    <div class="small text-muted mt-1">{{ row.username }}{% if row.email %} · {{ row.email }}{% endif %} · User #{{ rec.user_id }}{% if rec.summary %} · Course: {{ rec.summary }}{% endif %}</div>
+   </div>
+   <div class="small text-muted text-end">
+    {% if rec.created_at %}Created {{ rec.created_at.strftime('%d %b %Y, %H:%M:%S') }} UTC{% endif %}
+    {% if rec.updated_at %}<br>Updated {{ rec.updated_at.strftime('%d %b %Y, %H:%M:%S') }} UTC{% endif %}
+   </div>
   </div>
+
+  <div class="mb-3">
+   <div class="d-flex justify-content-between align-items-center small mb-1">
+    <span class="text-info fw-semibold">{{ meta.get('stage') or 'No stage recorded' }}</span>
+    <span class="text-muted">{{ pct }}%</span>
+   </div>
+   <div class="progress" style="height:8px;background:#090d16">
+    <div class="progress-bar bg-{% if rec.status == 'ready' %}success{% elif rec.status == 'failed' %}danger{% else %}warning{% endif %}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ pct }}" style="width:{{ pct }}%"></div>
+   </div>
+  </div>
+
   <div class="row g-3">
    <div class="col-12 col-lg-7">
-    <div class="meta-label mb-1">Original prompt</div><div class="prompt-text mb-3">{{ gen.original_prompt or 'No prompt recorded' }}</div>
-    {% if gen.refined_prompt and gen.refined_prompt != gen.original_prompt %}<details class="mb-3"><summary class="small text-warning">View refined prompt</summary><div class="prompt-text small mt-2">{{ gen.refined_prompt }}</div></details>{% endif %}
-    {% if gen.video_url %}<div class="meta-label mb-2">Generated video</div><video class="preview" controls preload="metadata" src="{{ gen.video_url }}"></video><div class="small mt-1"><a href="{{ gen.video_url }}" target="_blank" rel="noopener noreferrer">Open video in new tab</a></div>
-    {% elif row.is_image_to_video and gen.image_url %}<div class="meta-label mb-2">Source image · video pending or unavailable</div><img class="preview" src="{{ gen.image_url }}" alt="Source image for generation {{ gen.id }}">
-    {% else %}<div class="small text-muted border rounded p-3">No video output has been saved for this job yet.</div>{% endif %}
+    <div class="meta-label mb-2">Scenes &amp; visual pipeline ({{ row.scenes|length }} scene{{ '' if row.scenes|length == 1 else 's' }})</div>
+    {% if row.scenes %}
+     <div class="d-grid gap-2 mb-3">
+      {% for sc in row.scenes %}
+       <div class="scene-pill">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+         <strong class="small text-white">Scene {{ sc.scene_number }}: {{ sc.title }}</strong>
+         <div class="d-flex flex-wrap gap-1">
+          {% if sc.asset_kind %}<span class="badge text-bg-{% if sc.asset_kind == 'video' %}primary{% else %}secondary{% endif %}">{{ sc.asset_kind|upper }}</span>{% endif %}
+          {% if sc.asset_source %}<span class="badge text-bg-dark border">{{ sc.asset_source }}</span>{% endif %}
+          {% if sc.demo and sc.demo.get('mode') %}<span class="badge text-bg-warning">{{ sc.demo.get('mode') }}</span>{% endif %}
+         </div>
+        </div>
+        {% if sc.visual_direction %}<div class="small text-muted">{{ sc.visual_direction }}</div>{% endif %}
+        {% if sc.callout %}<div class="small text-warning mt-1">Callout: {{ sc.callout }}</div>{% endif %}
+        {% if sc.asset_url %}<div class="small mt-1"><a href="{{ sc.asset_url }}" target="_blank" rel="noopener noreferrer">Open scene asset</a>{% if sc.attribution and sc.attribution.get('license') %} · License: {{ sc.attribution.get('license') }}{% endif %}</div>{% endif %}
+       </div>
+      {% endfor %}
+     </div>
+    {% else %}
+     <div class="small text-muted border rounded p-3 mb-3">No parsed scenes found in job script.</div>
+    {% endif %}
+
+    <details class="mb-3">
+     <summary class="small text-warning">View narration &amp; script ({{ row.total_narration_words }} English words)</summary>
+     <div class="mt-2 p-3 rounded border" style="background:#090d16">
+      {% if row.parsed.get('opening_vo') %}
+       <div class="meta-label">Opening</div>
+       <div class="prompt-text small mb-2">{{ row.parsed.get('opening_vo') }}</div>
+      {% endif %}
+      {% for sc in row.scenes %}
+       <div class="meta-label">Scene {{ sc.scene_number }} narration</div>
+       {% if sc.vo_en %}<div class="prompt-text small mb-1"><strong>EN:</strong> {{ sc.vo_en }}</div>{% endif %}
+       {% if sc.vo_pcm %}<div class="prompt-text small text-muted mb-2"><strong>PCM:</strong> {{ sc.vo_pcm }}</div>{% endif %}
+      {% endfor %}
+      {% if row.parsed.get('conclusion_vo') %}
+       <div class="meta-label">Conclusion</div>
+       <div class="prompt-text small">{{ row.parsed.get('conclusion_vo') }}</div>
+      {% endif %}
+     </div>
+    </details>
+
+    {% if row.outputs %}
+     <div class="meta-label mb-2">Mastered outputs</div>
+     <div class="d-grid gap-3">
+      {% for lang_code, media_url in row.outputs.items() %}
+       {% if media_url %}
+        <div>
+         <div class="small text-light fw-semibold mb-1">{{ lang_code|upper }}{% if row.actual_durations.get(lang_code) %} · {{ row.actual_durations.get(lang_code) }}s{% endif %}</div>
+         <video class="preview" controls playsinline preload="none" src="{{ media_url }}"></video>
+         <div class="small mt-1"><a href="{{ media_url }}" target="_blank" rel="noopener noreferrer">Open {{ lang_code|upper }} video in new tab</a></div>
+        </div>
+       {% endif %}
+      {% endfor %}
+     </div>
+    {% else %}
+     <div class="small text-muted border rounded p-3">No mastered video output has been saved for this job yet.</div>
+    {% endif %}
    </div>
-   <div class="col-12 col-lg-5"><div class="row g-3">
-    <div class="col-6"><div class="meta-label">Generation type</div><div class="meta-value">{{ 'Image-to-video' if row.is_image_to_video else 'Text-to-video' }}</div></div>
-    <div class="col-6"><div class="meta-label">Voiceover</div><div class="meta-value">{{ 'Requested' if gen.wants_voiceover else 'Not requested' }}</div></div>
-    <div class="col-6"><div class="meta-label">Credits recorded</div><div class="meta-value">{{ gen.credit_cost or 0 }}</div></div>
-    <div class="col-6"><div class="meta-label">Refund status</div><div class="meta-value">{{ 'Refund applied' if gen.refund_applied else 'No refund recorded' }}</div></div>
-    <div class="col-6"><div class="meta-label">Estimated generation cost</div><div class="meta-value">USD {{ '%.4f'|format(gen.fal_cost_usd or 0) }}</div></div>
-    <div class="col-6"><div class="meta-label">Elapsed since submission</div><div class="meta-value">{% if row.elapsed_seconds is not none %}{{ row.elapsed_seconds // 60 }}m {{ row.elapsed_seconds % 60 }}s{% else %}—{% endif %}</div></div>
-    <div class="col-12"><div class="meta-label">Job reference</div><div class="meta-value small">{{ gen.fal_request_id or 'No provider request ID recorded' }}</div></div>
-    {% if gen.status == 'failed' %}<div class="col-12"><div class="alert alert-danger py-2 mb-0 small">This job is marked failed. A detailed failure reason is not stored on the Generation record currently.</div></div>{% endif %}
-   </div></div>
+
+   <div class="col-12 col-lg-5">
+    <div class="row g-3">
+     <div class="col-6"><div class="meta-label">Target duration</div><div class="meta-value">{{ meta.get('target_duration_minutes', 3) }} min</div></div>
+     <div class="col-6"><div class="meta-label">Voice</div><div class="meta-value">{{ meta.get('voice_id') or 'en-NG-AbeoNeural' }}</div></div>
+     <div class="col-6"><div class="meta-label">Credits charged</div><div class="meta-value">{{ meta.get('credit_cost', 0) }}{% if meta.get('credit_charged') %} (charged){% endif %}</div></div>
+     <div class="col-6"><div class="meta-label">Refund status</div><div class="meta-value">{{ 'Refunded' if meta.get('credit_refunded') else 'Not refunded' }}</div></div>
+     <div class="col-6"><div class="meta-label">Provider / Engine</div><div class="meta-value small">{{ rec.provider_used or 'afrigen_1080p_hybrid' }}</div></div>
+     <div class="col-6"><div class="meta-label">Elapsed since submission</div><div class="meta-value">{% if row.elapsed_seconds is not none %}{{ row.elapsed_seconds // 60 }}m {{ row.elapsed_seconds % 60 }}s{% else %}—{% endif %}</div></div>
+     {% if meta.get('credit_refund_reason') %}
+      <div class="col-12"><div class="meta-label">Refund reason</div><div class="meta-value small">{{ meta.get('credit_refund_reason') }}</div></div>
+     {% endif %}
+     {% if meta.get('error') or rec.status == 'failed' %}
+      <div class="col-12">
+       <div class="alert alert-danger py-2 mb-0 small">
+        <strong>Error:</strong> {{ meta.get('error') or 'Job failed without an explicit error message.' }}
+       </div>
+      </div>
+     {% endif %}
+    </div>
+   </div>
   </div>
  </article>
  {% endfor %}
  </div>
- {% if pagination.pages > 1 %}<nav class="mt-4" aria-label="Video job pages"><ul class="pagination justify-content-center flex-wrap">
+
+ {% if pagination.pages > 1 %}
+ <nav class="mt-4" aria-label="Educational video job pages"><ul class="pagination justify-content-center flex-wrap">
   <li class="page-item {% if not pagination.has_prev %}disabled{% endif %}"><a class="page-link" href="{{ url_for('main.studio_generation_monitor', page=pagination.prev_num, status=status_filter, q=search) }}">Previous</a></li>
   {% for number in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}{% if number %}<li class="page-item {% if number == pagination.page %}active{% endif %}"><a class="page-link" href="{{ url_for('main.studio_generation_monitor', page=number, status=status_filter, q=search) }}">{{ number }}</a></li>{% else %}<li class="page-item disabled"><span class="page-link">…</span></li>{% endif %}{% endfor %}
   <li class="page-item {% if not pagination.has_next %}disabled{% endif %}"><a class="page-link" href="{{ url_for('main.studio_generation_monitor', page=pagination.next_num, status=status_filter, q=search) }}">Next</a></li>
- </ul></nav>{% endif %}
- {% else %}<div class="text-center py-5 border rounded-3"><i class="fa-solid fa-clapperboard fa-2x text-muted mb-3"></i><h3 class="h5">No video generations found</h3><p class="text-muted mb-0">Try clearing the filters. Only main Afrigen Studio video jobs appear here.</p></div>{% endif %}
+ </ul></nav>
+ {% endif %}
+ {% else %}
+ <div class="text-center py-5 border rounded-3">
+  <i class="fa-solid fa-graduation-cap fa-2x text-muted mb-3"></i>
+  <h3 class="h5">No Educational Studio jobs found</h3>
+  <p class="text-muted mb-0">Try clearing the filters. Educational Studio (<code>script_studio</code>) video jobs appear here.</p>
+ </div>
+ {% endif %}
 </div>
 {% endblock %}

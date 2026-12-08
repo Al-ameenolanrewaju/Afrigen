@@ -485,7 +485,7 @@ def render_broadcast_scene_segment(
         "-profile:v", "high",
         "-level:v", "4.1",
         "-preset", "ultrafast",
-        "-tune", "stillimage",
+        *(["-tune", "stillimage"] if not is_video_visual else []),
         "-crf", "26",
         "-r", "30",
         "-threads", "1",
@@ -699,6 +699,110 @@ def _create_clipper_anatomy_visual(output_path: str) -> str:
     return output_path
 
 
+def _compact_scene_video_query(scene: Dict, fallback: str = "") -> str:
+    """Build a concise subject query for verified free moving-video discovery."""
+    source = str(scene.get("visual_direction") or scene.get("title") or fallback or "")
+    stop_words = {
+        "a", "an", "and", "are", "at", "by", "close", "closeup", "close-up",
+        "for", "from", "in", "into", "is", "it", "of", "on", "or", "show",
+        "showing", "the", "to", "under", "using", "with", "video", "footage", "shot",
+        "camera", "scene", "visual", "direction", "demonstration", "demonstrates",
+        "open", "chassis", "comparison", "macro", "side", "teardown", "technician",
+        "mat", "housing", "extreme", "lens", "diagram", "animated", "animation",
+    }
+    words = re.findall(r"[A-Za-z0-9][A-Za-z0-9'-]*", source.lower())
+    keywords: List[str] = []
+    for word in words:
+        if len(word) < 3 or word in stop_words or word in keywords:
+            continue
+        keywords.append(word)
+        if len(keywords) == 5:
+            break
+    if len(keywords) < 2 and scene.get("title"):
+        for word in re.findall(r"[A-Za-z0-9][A-Za-z0-9'-]*", str(scene["title"]).lower()):
+            if len(word) >= 3 and word not in stop_words and word not in keywords:
+                keywords.append(word)
+            if len(keywords) == 5:
+                break
+    return " ".join(keywords) or " ".join(str(fallback or "science education").split()[:4])
+
+
+def _research_free_scene_video(query: str, destination: str, ffmpeg_exe: str) -> Optional[Dict]:
+    """Find openly licensed moving footage and normalize it to a compact MP4 clip."""
+    try:
+        from services.educational_media_research import (
+            download_educational_asset,
+            is_relevant_media_result,
+            search_educational_videos,
+        )
+        payload = search_educational_videos(query, limit=8)
+        for item in payload.get("results") or []:
+            if item.get("media_type") != "video" or not item.get("license") or not item.get("source_page"):
+                continue
+            if not is_relevant_media_result(query, item):
+                continue
+            source_path = destination + ".source"
+            try:
+                downloaded = download_educational_asset(item, source_path)
+                source_duration = probe_media_duration(source_path, ffmpeg_exe=ffmpeg_exe)
+                if source_duration < 2.0:
+                    raise RuntimeError("The selected footage is too short to teach from.")
+                command = [
+                    ffmpeg_exe, "-y", "-i", source_path,
+                    "-map", "0:v:0", "-an",
+                    "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=24,format=yuv420p",
+                    "-t", "12", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+                    "-movflags", "+faststart", "-threads", "1", destination,
+                ]
+                proc = subprocess.run(command, capture_output=True, text=True, timeout=240)
+                if proc.returncode != 0 or not os.path.isfile(destination) or os.path.getsize(destination) < 2048:
+                    raise RuntimeError(f"Could not normalize source footage: {(proc.stderr or '')[-500:]}")
+                return {
+                    "source": item.get("source"),
+                    "title": item.get("title"),
+                    "creator": item.get("creator"),
+                    "license": item.get("license"),
+                    "license_url": item.get("license_url"),
+                    "source_page": item.get("source_page"),
+                    "attribution": item.get("attribution"),
+                    "bytes": downloaded.get("bytes"),
+                    "source_duration_seconds": round(source_duration, 2),
+                }
+            except Exception:
+                logger.warning("Skipping unusable free educational video clip", exc_info=True)
+                for path in (source_path, destination):
+                    try:
+                        if os.path.exists(path):
+                            os.remove(path)
+                    except OSError:
+                        pass
+        return None
+    except Exception:
+        logger.warning("Free educational video discovery failed; falling back to animated demonstration", exc_info=True)
+        return None
+
+
+def _generate_demonstration_scene_video(
+    scene: Dict,
+    destination: str,
+    ffmpeg_exe: str,
+    course: str = "",
+    lesson: str = "",
+    duration_seconds: float = 10.0,
+) -> Dict:
+    """Create a moving, practical step-by-step demonstration MP4 without Fal credits."""
+    from services.educational_motion_renderer import render_scene_demonstration_video
+
+    return render_scene_demonstration_video(
+        scene=scene,
+        output_path=destination,
+        ffmpeg_exe=ffmpeg_exe,
+        course=course,
+        lesson=lesson,
+        duration_seconds=duration_seconds,
+    )
+
+
 def _research_free_scene_image(query: str, destination: str) -> Optional[Dict]:
     """Find and validate one openly licensed still for a scene; return attribution."""
     try:
@@ -823,9 +927,10 @@ def produce_instructional_videos(
             vis_prompt = sc.get("visual_direction") or sc.get("title") or master_prompt
             asset_path, is_video = None, False
             attribution = None
+            demo_meta = None
             _update_progress(
                 min(29, 10 + int(((idx - 1) / max(1, len(scenes))) * 19)),
-                "Generating visual for scene {}/{}...".format(idx, len(scenes)),
+                "Generating moving demonstration visual for scene {}/{}...".format(idx, len(scenes)),
             )
             if visual_mode == "ai_video":
                 # User explicitly approved exactly three FAL scene generations.
@@ -834,25 +939,43 @@ def produce_instructional_videos(
                 asset_path = _generate_16_9_scene_video(vis_prompt, master_prompt, duration="10")
                 is_video = True
             else:
-                query = " ".join(part for part in (course, lesson, sc.get("title") or "", vis_prompt) if part).strip()[:240]
-                researched_path = os.path.join(temp_dir, f"researched_scene_{s_num}.jpg")
-                attribution = _research_free_scene_image(query, researched_path)
-                if attribution:
-                    asset_path, is_video = researched_path, False
-                else:
-                    asset_path, is_video = _generate_16_9_scene_image(vis_prompt, master_prompt), False
+                demo_path = os.path.join(temp_dir, f"demo_scene_{s_num}.mp4")
+                if visual_mode != "demonstration":
+                    video_query = _compact_scene_video_query(sc, lesson or course)
+                    researched_video_path = os.path.join(temp_dir, f"researched_scene_{s_num}.mp4")
+                    attribution = _research_free_scene_video(video_query, researched_video_path, ffmpeg_exe=ffmpeg_exe)
+                    if attribution and os.path.isfile(researched_video_path):
+                        asset_path, is_video = researched_video_path, True
+                if not asset_path:
+                    planned_dur = float(sc.get("planned_duration") or 10.0)
+                    demo_meta = _generate_demonstration_scene_video(
+                        sc,
+                        demo_path,
+                        ffmpeg_exe=ffmpeg_exe,
+                        course=course,
+                        lesson=lesson,
+                        duration_seconds=max(6.0, min(planned_dur, 12.0)),
+                    )
+                    asset_path, is_video = demo_path, True
 
             visual_assets[s_num] = (asset_path, is_video)
             asset_url = _persist_scene_asset(asset_path, s_num, is_video)
             if asset_url and job_content_id:
+                asset_source = (
+                    (attribution or {}).get("source")
+                    or (demo_meta or {}).get("provider")
+                    or ("fal_ai" if visual_mode == "ai_video" else "afrigen_motion_demo")
+                )
                 saved_assets[str(s_num)] = {
                     "url": asset_url,
                     "kind": "video" if is_video else "image",
-                    **({"attribution": attribution} if not is_video and attribution else {}),
+                    "source": asset_source,
+                    **({"attribution": attribution} if attribution else {}),
+                    **({"demo": demo_meta} if demo_meta else {}),
                 }
                 _update_progress(
                     min(30, 10 + int((idx / max(1, len(scenes))) * 20)),
-                    f"Scene {s_num} visual saved; continuing production...",
+                    f"Scene {s_num} moving visual saved; continuing production...",
                     scene_assets=saved_assets,
                     media_attributions={
                         str(number): saved.get("attribution")
@@ -864,7 +987,7 @@ def produce_instructional_videos(
         if job_content_id:
             _update_progress(
                 30,
-                "Clipper-specific teaching visual prepared — voiceover and mastering",
+                "Moving demonstration visuals prepared — voiceover and mastering",
                 force_regenerate_scene_assets=False,
                 scene_assets=saved_assets,
             )

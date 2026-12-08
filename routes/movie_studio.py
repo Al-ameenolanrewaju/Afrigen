@@ -435,7 +435,9 @@ def script_studio_generate():
         return jsonify({"ok": False, "error": prompt}), 400
 
     language_mode = payload.get("language_mode", "both")
-    visual_mode = payload.get("visual_mode", "storyboard")
+    visual_mode = payload.get("visual_mode", "hybrid")
+    if visual_mode not in {"hybrid", "demonstration", "storyboard"}:
+        visual_mode = "hybrid"
     voice_id = payload.get("voice_id", "en-NG-AbeoNeural")
     try:
         target_duration_minutes = int(payload.get("target_duration_minutes", 3))
@@ -534,12 +536,12 @@ def script_studio_render():
 
     ok_script, raw_script = validate_clean_text(request.form.get("script"), field_name="Script", required=True, max_length=50000)
     language_mode = request.form.get("language_mode", "both")
-    visual_mode = request.form.get("visual_mode", "storyboard")
+    visual_mode = request.form.get("visual_mode", "hybrid")
     voice_id = request.form.get("voice_id", "en-NG-AbeoNeural")
     if language_mode not in {"both", "en", "pidgin", "english", "nigerian_pidgin"}:
         language_mode = "both"
-    if visual_mode != "storyboard":
-        return jsonify({"ok": False, "error": "Only Macro Stills + Motion (Fast) is currently available."}), 400
+    if visual_mode not in {"hybrid", "demonstration", "storyboard"}:
+        return jsonify({"ok": False, "error": "Only zero-FAL moving demonstration modes are currently available."}), 400
     if voice_id not in {"en-NG-AbeoNeural", "en-NG-EzinneNeural"}:
         voice_id = "en-NG-AbeoNeural"
 

@@ -1295,57 +1295,97 @@ def history():
 @main.route('/admin/studio-generation-monitor')
 @admin_required
 def studio_generation_monitor():
-    """Read-only monitor for video jobs submitted through the main Afrigen Studio."""
+    """Read-only monitor for Educational Studio video jobs (UserContent source='script_studio')."""
     from sqlalchemy import or_
+    from models import UserContent
+    from services.instructional_video import parse_production_script
 
     status_filter = (request.args.get("status") or "").strip().lower()
     search = (request.args.get("q") or "").strip()[:120]
     page = max(1, request.args.get("page", 1, type=int))
 
-    # Main Studio text-to-video jobs use the default "text" type. Its
-    # image-to-video path uses type="image" but records an estimated video
-    # cost; ordinary image generations have no video cost and are excluded.
-    video_job_scope = or_(
-        Generation.generation_type == "text",
-        (Generation.generation_type == "image") & (Generation.fal_cost_usd > 0),
+    base_query = UserContent.query.filter(
+        UserContent.source == "script_studio",
+        UserContent.content_type == "video",
     )
-    base_query = Generation.query.filter(video_job_scope)
     total = base_query.count()
-    completed = base_query.filter(Generation.status == "completed").count()
-    failed = base_query.filter(Generation.status == "failed").count()
+    completed = base_query.filter(UserContent.status == "ready").count()
+    failed = base_query.filter(UserContent.status == "failed").count()
     active = base_query.filter(
-        Generation.status.in_(("pending", "queued", "processing", "running"))
+        UserContent.status.in_(("pending", "queued", "processing", "running"))
     ).count()
 
     query = base_query
-    if status_filter in {"pending", "queued", "processing", "running", "completed", "failed"}:
-        query = query.filter(Generation.status == status_filter)
+    if status_filter in {"queued", "processing", "ready", "failed", "pending", "running"}:
+        query = query.filter(UserContent.status == status_filter)
     if search:
-        query = query.join(User, Generation.user_id == User.id).filter(
+        query = query.join(User, UserContent.user_id == User.id).filter(
             or_(
                 User.username.ilike(f"%{search}%"),
                 User.email.ilike(f"%{search}%"),
-                Generation.original_prompt.ilike(f"%{search}%"),
-                Generation.refined_prompt.ilike(f"%{search}%"),
+                UserContent.title.ilike(f"%{search}%"),
+                UserContent.summary.ilike(f"%{search}%"),
+                UserContent.body.ilike(f"%{search}%"),
             )
         )
 
-    jobs = query.order_by(Generation.created_at.desc()).paginate(
-        page=page, per_page=25, error_out=False
+    jobs = query.order_by(UserContent.created_at.desc()).paginate(
+        page=page, per_page=20, error_out=False
     )
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     rows = []
-    for generation in jobs.items:
-        created = generation.created_at
+    for record in jobs.items:
+        try:
+            meta = json.loads(record.content_metadata or "{}")
+            if not isinstance(meta, dict):
+                meta = {}
+        except (TypeError, ValueError):
+            meta = {}
+
+        parsed = parse_production_script(record.body or "")
+        scene_assets = meta.get("scene_assets") if isinstance(meta.get("scene_assets"), dict) else {}
+        scenes_detail = []
+        total_narration_words = len((parsed.get("opening_vo") or "").split()) + len((parsed.get("conclusion_vo") or "").split())
+        for idx, sc in enumerate(parsed.get("scenes") or [], start=1):
+            s_num = int(sc.get("scene_number") or idx)
+            asset = scene_assets.get(str(s_num)) if isinstance(scene_assets.get(str(s_num)), dict) else {}
+            vo_en = sc.get("vo_en") or ""
+            vo_pcm = sc.get("vo_pcm") or ""
+            total_narration_words += len(vo_en.split())
+            scenes_detail.append({
+                "scene_number": s_num,
+                "title": sc.get("title") or f"Scene {s_num}",
+                "visual_direction": sc.get("visual_direction") or "",
+                "callout": sc.get("callout") or "",
+                "vo_en": vo_en,
+                "vo_pcm": vo_pcm,
+                "asset_url": asset.get("url"),
+                "asset_kind": asset.get("kind"),
+                "asset_source": asset.get("source") or ("attribution" if asset.get("attribution") else ""),
+                "demo": asset.get("demo") or {},
+                "attribution": asset.get("attribution") or {},
+            })
+
+        outputs = meta.get("outputs") if isinstance(meta.get("outputs"), dict) else {}
+        if not outputs and record.file_url:
+            outputs = {"en": record.file_url}
+
+        created = record.created_at
         if created and created.tzinfo:
             created = created.replace(tzinfo=None)
         elapsed = max(0, int((now - created).total_seconds())) if created else None
+
         rows.append({
-            "generation": generation,
-            "username": generation.user.username if generation.user else "Unknown user",
-            "email": generation.user.email if generation.user else "",
+            "record": record,
+            "meta": meta,
+            "parsed": parsed,
+            "scenes": scenes_detail,
+            "outputs": outputs,
+            "actual_durations": meta.get("actual_durations") if isinstance(meta.get("actual_durations"), dict) else {},
+            "total_narration_words": total_narration_words,
+            "username": record.user.username if record.user else "Unknown user",
+            "email": record.user.email if record.user else "",
             "elapsed_seconds": elapsed,
-            "is_image_to_video": generation.generation_type == "image",
         })
 
     return render_template(

@@ -25,9 +25,19 @@ ALLOWED_HOSTS = {
     "cdn.pixabay.com",
     "videos.pexels.com",
     "player.vimeo.com",
+    "archive.org",
+    "images-assets.nasa.gov",
 }
-VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov"}
+VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov", ".ogv"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
+
+_RELEVANCE_STOP_WORDS = {
+    "a", "an", "and", "are", "at", "by", "close", "comparison", "demonstration",
+    "demonstrates", "for", "from", "in", "into", "is", "it", "of", "on", "or",
+    "show", "showing", "the", "to", "using", "with", "video", "footage", "shot",
+    "camera", "scene", "visual", "direction", "macro", "side", "view", "overview",
+    "professional", "high", "definition", "real", "time", "making", "process",
+}
 
 
 class MediaResearchError(ValueError):
@@ -66,17 +76,24 @@ def _normalise_result(item: dict[str, Any], source: str) -> dict[str, Any] | Non
     }
 
 
-def search_wikimedia(query: str, limit: int = 8, session=requests) -> list[dict[str, Any]]:
+def search_wikimedia(
+    query: str,
+    limit: int = 8,
+    session=requests,
+    timeout=TIMEOUT,
+    videos_only: bool = False,
+) -> list[dict[str, Any]]:
     """Search Commons files and return direct URLs with licence metadata."""
     query = _clean_query(query)
+    search_term = f"{query} filetype:video" if videos_only else query
     params = {
         "action": "query", "format": "json", "generator": "search",
-        "gsrsearch": query, "gsrnamespace": 6, "gsrlimit": max(1, min(int(limit), 20)),
-        "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": 640,
+        "gsrsearch": search_term, "gsrnamespace": 6, "gsrlimit": max(1, min(int(limit), 20)),
+        "prop": "imageinfo", "iiprop": "url|mime|extmetadata", "iiurlwidth": 640,
     }
     response = session.get(
         "https://commons.wikimedia.org/w/api.php", params=params,
-        headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT,
+        headers={"User-Agent": USER_AGENT}, timeout=timeout,
     )
     response.raise_for_status()
     payload = response.json()
@@ -85,6 +102,11 @@ def search_wikimedia(query: str, limit: int = 8, session=requests) -> list[dict[
     for page in pages.values():
         info = (page.get("imageinfo") or [{}])[0]
         meta = info.get("extmetadata") or {}
+        mime = str(info.get("mime") or "").lower()
+        ext = os.path.splitext(urlparse(info.get("url") or "").path)[1].lower()
+        is_video = mime.startswith("video/") or (not mime.startswith("audio/") and ext in VIDEO_EXTENSIONS)
+        if videos_only and not is_video:
+            continue
 
         def field(name: str) -> str:
             return str((meta.get(name) or {}).get("value") or "")
@@ -98,12 +120,17 @@ def search_wikimedia(query: str, limit: int = 8, session=requests) -> list[dict[
             "license_url": field("LicenseUrl"),
             "attribution": field("Attribution"),
             "source_page": "https://commons.wikimedia.org/wiki/" + str(page.get("title", "")).replace(" ", "_"),
-            "media_type": "video" if os.path.splitext(urlparse(info.get("url") or "").path)[1].lower() in VIDEO_EXTENSIONS else "image",
+            "media_type": "video" if is_video else "image",
         }
         normalised = _normalise_result(item, "wikimedia_commons")
         if normalised:
             results.append(normalised)
     return results
+
+
+def search_wikimedia_videos(query: str, limit: int = 8, session=requests, timeout=TIMEOUT) -> list[dict[str, Any]]:
+    """Search Wikimedia Commons specifically for openly licensed video files."""
+    return search_wikimedia(query, limit=limit, session=session, timeout=timeout, videos_only=True)
 
 
 def search_openverse(query: str, media_type: str = "images", limit: int = 8, session=requests) -> list[dict[str, Any]]:
@@ -135,7 +162,7 @@ def search_openverse(query: str, media_type: str = "images", limit: int = 8, ses
     return results
 
 
-def search_pixabay(query: str, media_type: str = "all", limit: int = 8, session=requests) -> list[dict[str, Any]]:
+def search_pixabay(query: str, media_type: str = "all", limit: int = 8, session=requests, timeout=TIMEOUT) -> list[dict[str, Any]]:
     """Search Pixabay when the owner supplies a free API key."""
     api_key = (os.environ.get("PIXABAY_API_KEY") or "").strip()
     if not api_key:
@@ -147,7 +174,7 @@ def search_pixabay(query: str, media_type: str = "all", limit: int = 8, session=
     params = {"key": api_key, "q": query, "per_page": max(3, min(int(limit), 20))}
     if media_type == "all":
         params["image_type"] = "all"
-    response = session.get(endpoint, params=params, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT)
+    response = session.get(endpoint, params=params, headers={"User-Agent": USER_AGENT}, timeout=timeout)
     response.raise_for_status()
     results = []
     for item in response.json().get("hits", []):
@@ -167,6 +194,223 @@ def search_pixabay(query: str, media_type: str = "all", limit: int = 8, session=
         if normalised:
             results.append(normalised)
     return results
+
+
+def search_pexels_videos(query: str, limit: int = 8, session=requests, timeout=TIMEOUT) -> list[dict[str, Any]]:
+    """Search Pexels videos when PEXELS_API_KEY is configured."""
+    api_key = (os.environ.get("PEXELS_API_KEY") or "").strip()
+    if not api_key:
+        return []
+    query = _clean_query(query)
+    response = session.get(
+        "https://api.pexels.com/videos/search",
+        params={"query": query, "per_page": max(1, min(int(limit), 15)), "orientation": "landscape"},
+        headers={"Authorization": api_key, "User-Agent": USER_AGENT},
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    results = []
+    for item in response.json().get("videos", []):
+        files = sorted(
+            (entry for entry in (item.get("video_files") or []) if entry.get("link")),
+            key=lambda entry: (entry.get("width") or 0) * (entry.get("height") or 0),
+            reverse=True,
+        )
+        if not files:
+            continue
+        preferred = next((f for f in files if (f.get("width") or 0) <= 1920), files[0])
+        slug_title = re.sub(r"[-_]+", " ", urlparse(item.get("url") or "").path.strip("/").split("/")[-1])
+        slug_title = re.sub(r"\b\d+\b$", "", slug_title).strip()
+        normalised = _normalise_result({
+            "title": slug_title or "Pexels video",
+            "url": preferred.get("link"),
+            "thumbnail": item.get("image"),
+            "creator": (item.get("user") or {}).get("name"),
+            "license": "Pexels License",
+            "license_url": "https://www.pexels.com/license/",
+            "source_page": item.get("url"),
+            "media_type": "video",
+        }, "pexels")
+        if normalised:
+            results.append(normalised)
+    return results
+
+
+def search_internet_archive_videos(query: str, limit: int = 4, session=requests, timeout=TIMEOUT) -> list[dict[str, Any]]:
+    """Search public Internet Archive moving-image items and resolve licensed MP4 files."""
+    query = _clean_query(query)
+    response = session.get(
+        "https://archive.org/advancedsearch.php",
+        params={
+            "q": f'mediatype:movies AND ({query})',
+            "fl[]": ["identifier", "title", "licenseurl", "creator"],
+            "rows": max(1, min(int(limit), 6)),
+            "page": 1,
+            "output": "json",
+        },
+        headers={"User-Agent": USER_AGENT},
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    docs = (response.json().get("response") or {}).get("docs") or []
+    results = []
+    for doc in docs:
+        identifier = str(doc.get("identifier") or "").strip()
+        license_url = doc.get("licenseurl") or ""
+        if not identifier or not license_url:
+            continue
+        try:
+            meta_resp = session.get(
+                f"https://archive.org/metadata/{identifier}",
+                headers={"User-Agent": USER_AGENT},
+                timeout=timeout,
+            )
+            meta_resp.raise_for_status()
+            metadata = meta_resp.json()
+        except Exception:
+            continue
+        metadata_license = (metadata.get("metadata") or {}).get("licenseurl") or license_url
+        if not metadata_license:
+            continue
+        candidates = [
+            entry for entry in (metadata.get("files") or [])
+            if str(entry.get("name") or "").lower().endswith((".mp4", ".webm", ".mov"))
+            and not entry.get("private")
+            and entry.get("source") != "metadata"
+        ]
+        candidates.sort(key=lambda e: ("mp4" in str(e.get("name", "")).lower(), int(e.get("size") or 0) > 0), reverse=True)
+        if not candidates:
+            continue
+        filename = str(candidates[0].get("name") or "")
+        normalised = _normalise_result({
+            "title": doc.get("title") or identifier,
+            "url": f"https://archive.org/download/{identifier}/{filename}",
+            "creator": doc.get("creator") or (metadata.get("metadata") or {}).get("creator", ""),
+            "license": str(metadata_license),
+            "license_url": str(metadata_license),
+            "source_page": f"https://archive.org/details/{identifier}",
+            "media_type": "video",
+        }, "internet_archive")
+        if normalised:
+            results.append(normalised)
+    return results
+
+
+def search_nasa_videos(query: str, limit: int = 4, session=requests, timeout=TIMEOUT) -> list[dict[str, Any]]:
+    """Search NASA's public media API and resolve downloadable video assets."""
+    query = _clean_query(query)
+    response = session.get(
+        "https://images-api.nasa.gov/search",
+        params={"q": query, "media_type": "video", "page": 1, "page_size": max(1, min(int(limit), 6))},
+        headers={"User-Agent": USER_AGENT},
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    items = (response.json().get("collection") or {}).get("items") or []
+    results = []
+    for item in items:
+        data = (item.get("data") or [{}])[0]
+        nasa_id = str(data.get("nasa_id") or "").strip()
+        title = data.get("title") or ""
+        if not nasa_id or not title:
+            continue
+        try:
+            manifest = session.get(
+                f"https://images-api.nasa.gov/asset/{nasa_id}",
+                headers={"User-Agent": USER_AGENT},
+                timeout=timeout,
+            )
+            manifest.raise_for_status()
+            asset_items = (manifest.json().get("collection") or {}).get("items") or []
+        except Exception:
+            continue
+        video_urls = [
+            str(entry.get("href") or "")
+            for entry in asset_items
+            if urlparse(str(entry.get("href") or "")).hostname == "images-assets.nasa.gov"
+            and re.search(r"\.(mp4|mov|webm)(?:$|[?#])", str(entry.get("href") or ""), re.I)
+        ]
+        if not video_urls:
+            continue
+        video_urls.sort(key=lambda u: (".mp4" in u.lower(), "medium" in u.lower()), reverse=True)
+        normalised = _normalise_result({
+            "title": title,
+            "url": video_urls[0],
+            "creator": data.get("secondary_creator") or data.get("center") or "NASA",
+            "license": "NASA media — verify item-specific credit and usage notes",
+            "license_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+            "source_page": f"https://images.nasa.gov/details/{nasa_id}",
+            "media_type": "video",
+        }, "nasa")
+        if normalised:
+            results.append(normalised)
+    return results
+
+
+def _relevance_terms(value: str) -> set[str]:
+    """Return meaningful, lightly normalized words for conservative title matching."""
+    terms = set()
+    for word in re.findall(r"[a-z0-9]+", str(value or "").lower()):
+        if len(word) < 3 or word in _RELEVANCE_STOP_WORDS:
+            continue
+        if len(word) > 4 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+            word = word[:-1]
+        terms.add(word)
+    return terms
+
+
+def is_relevant_media_result(query: str, item: dict[str, Any], minimum_matches: int = 2) -> bool:
+    """Reject technically valid media whose title does not describe the requested subject."""
+    query_terms = _relevance_terms(query)
+    title_terms = _relevance_terms(item.get("title") or "")
+    if not query_terms or not title_terms:
+        return False
+    matched = len(query_terms & title_terms)
+    required = min(max(1, minimum_matches), len(query_terms))
+    item["relevance_matches"] = matched
+    item["relevance_terms"] = len(query_terms)
+    return matched >= required and (matched / len(query_terms)) >= 0.5
+
+
+def search_educational_videos(query: str, limit: int = 8, timeout=(3, 5)) -> dict[str, Any]:
+    """Search verified moving-video providers with bounded timeouts and strict relevance checks."""
+    query = _clean_query(query)
+    providers = [
+        ("pexels", search_pexels_videos),
+        ("pixabay", lambda q, limit=limit, timeout=timeout: search_pixabay(q, media_type="video", limit=limit, timeout=timeout)),
+        ("wikimedia_commons", search_wikimedia_videos),
+        ("nasa", search_nasa_videos),
+        ("internet_archive", search_internet_archive_videos),
+    ]
+    results: list[dict[str, Any]] = []
+    attempts: list[dict[str, Any]] = []
+    for name, fn in providers:
+        try:
+            items = fn(query, limit=limit, timeout=timeout)
+            attempts.append({"provider": name, "count": len(items), "ok": True})
+            results.extend(items)
+        except Exception as exc:
+            attempts.append({"provider": name, "count": 0, "ok": False, "error": str(exc)[:140]})
+
+    seen = set()
+    unique: list[dict[str, Any]] = []
+    for item in results:
+        if item.get("media_type") != "video":
+            continue
+        url = item["download_url"]
+        if url in seen:
+            continue
+        seen.add(url)
+        relevant = is_relevant_media_result(query, item)
+        item["relevant"] = relevant
+        item["relevance"] = round(
+            (item.get("relevance_matches") or 0) / max(1, item.get("relevance_terms") or 1),
+            2,
+        )
+        unique.append(item)
+
+    unique.sort(key=lambda item: (bool(item.get("relevant")), item["relevance"], bool(item.get("license"))), reverse=True)
+    return {"results": unique[: max(1, min(int(limit) * 2, 24))], "attempts": attempts}
 
 
 def search_educational_media(query: str, media_type: str = "all", limit: int = 8) -> list[dict[str, Any]]:

@@ -1,15 +1,16 @@
 name: Afrigen video queue
-# Scheduled workflow lives on the default branch; always run the isolated Educational Studio feature-branch worker.
+# Scheduled workflow runs on the default branch to process queued Educational Studio jobs.
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
-      - feature/educational-studio-media-research
     paths:
       - ".github/workflows/afrigen-video-queue.yml"
       - "services/instructional_video.py"
+      - "services/educational_motion_renderer.py"
+      - "services/educational_media_research.py"
       - "run_video_job.py"
   schedule:
     - cron: "*/5 * * * *"
@@ -25,8 +26,6 @@ jobs:
     steps:
       - name: Checkout Educational Studio worker code
         uses: actions/checkout@v4
-        with:
-          ref: feature/educational-studio-media-research
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -51,4 +50,6 @@ jobs:
           SUPABASE_STORAGE_BUCKET: generated-media
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: python run_video_job.py
