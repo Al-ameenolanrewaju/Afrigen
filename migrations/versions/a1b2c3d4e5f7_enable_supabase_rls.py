@@ -86,6 +86,8 @@ ALL_TABLES = (
     "edu_scene_assets",
     "edu_project_versions",
     "edu_production_jobs",
+    "edu_media_generation_jobs",
+    "edu_ai_usage_logs",
 )
 
 
