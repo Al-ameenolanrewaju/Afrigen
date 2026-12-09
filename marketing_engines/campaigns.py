@@ -106,10 +106,17 @@ def approve_campaign_with_event(*, tenant_id, campaign_id, actor_id, note=None):
         campaign_id=campaign.id, tenant_id=tenant_id, decision="approved",
         note=(note or "")[:2000] or None, decided_by=actor_id,
     ))
-    db.session.add(V2CampaignEvent(
+    event = V2CampaignEvent(
         campaign_id=campaign.id, tenant_id=tenant_id,
         event_type="campaign.approved", payload={}, actor_id=actor_id,
-    ))
+    )
+    db.session.add(event)
+    db.session.flush()
+    from marketing_engines.automation import fire_event_workflows
+    fire_event_workflows(
+        tenant_id=tenant_id, event_type="campaign.approved",
+        event_id=event.id, payload={"campaign_id": campaign.id},
+    )
     db.session.flush()
     return campaign
 
