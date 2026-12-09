@@ -42,7 +42,6 @@ def execute_campaign(*, campaign_id, publisher_handlers):
     ).scalars().all()
 
     failures = []
-    retryable_failure = False
     for item in items:
         handler = publisher_handlers.get(item.channel)
         if handler is None:
@@ -61,8 +60,27 @@ def execute_campaign(*, campaign_id, publisher_handlers):
             item.status = "published"
             db.session.commit()
             continue
-        if delivery and delivery.status == "leased" and delivery.lease_expires_at and _as_utc(delivery.lease_expires_at) > _now():
-            raise RuntimeError("Campaign delivery is already leased by another worker.")
+        if delivery and delivery.status == "unknown":
+            item.status = "failed"
+            failures.append("Previous publish outcome is unknown; reconcile with the provider before retrying.")
+            db.session.commit()
+            continue
+        if delivery and delivery.status == "failed":
+            item.status = "failed"
+            failures.append(delivery.last_error or "Previous publish attempt failed; manual review is required.")
+            db.session.commit()
+            continue
+        if delivery and delivery.status == "leased" and delivery.lease_expires_at:
+            if _as_utc(delivery.lease_expires_at) > _now():
+                raise RuntimeError("Campaign delivery is already leased by another worker.")
+            delivery.status = "unknown"
+            delivery.last_error = "Worker lease expired after publication began; provider outcome is unknown. Reconcile before retrying."
+            delivery.lease_owner = None
+            delivery.lease_expires_at = None
+            item.status = "failed"
+            failures.append(delivery.last_error)
+            db.session.commit()
+            continue
         if delivery is None:
             delivery = V2CampaignDelivery(
                 tenant_id=campaign.tenant_id,
@@ -116,8 +134,6 @@ def execute_campaign(*, campaign_id, publisher_handlers):
             delivery.lease_expires_at = None
             item.status = "failed"
             failures.append(str(exc)[:500])
-            if delivery.attempts < 3:
-                retryable_failure = True
             db.session.commit()
 
     remaining = V2CampaignItem.query.filter(
@@ -125,10 +141,7 @@ def execute_campaign(*, campaign_id, publisher_handlers):
         V2CampaignItem.status.in_(("approved", "scheduled", "publishing")),
     ).count()
     failed = V2CampaignItem.query.filter_by(campaign_id=campaign.id, status="failed").count()
-    campaign.status = (
-        "running" if retryable_failure
-        else ("failed" if failed and not remaining else ("completed" if not remaining else "running"))
-    )
+    campaign.status = "failed" if failed and not remaining else ("completed" if not remaining else "running")
     if campaign.status in ("failed", "completed"):
         campaign.completed_at = _now()
     event = V2CampaignEvent(
@@ -147,8 +160,6 @@ def execute_campaign(*, campaign_id, publisher_handlers):
             payload={"campaign_id": campaign.id},
         )
     db.session.commit()
-    if retryable_failure:
-        raise RuntimeError("One or more campaign deliveries failed and will be retried.")
     return campaign
 
 
