@@ -1,0 +1,231 @@
+"""Authenticated HTTP API for the new marketing engines.
+
+This API is additive and namespaced; legacy routes remain available during parity work.
+"""
+from datetime import datetime
+from flask import Blueprint, jsonify, request
+from flask_login import current_user, login_required
+
+from marketing_engines.services import (
+    DomainError, create_brand, create_campaign, approve_campaign, schedule_campaign,
+)
+from marketing_engines.automation import (
+    create_validated_workflow, activate_workflow, fire_workflow,
+)
+from marketing_engines.v2_models import V2Brand, V2Campaign, V2Workflow
+
+marketing_v2_bp = Blueprint("marketing_v2", __name__)
+
+
+def _error(message, status=400):
+    return jsonify({"ok": False, "error": message}), status
+
+
+def _json_object():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else None
+
+
+@marketing_v2_bp.route("/brands", methods=["GET"])
+@login_required
+def list_brands():
+    rows = V2Brand.query.filter_by(tenant_id=current_user.id).order_by(V2Brand.created_at.desc()).all()
+    return jsonify({"ok": True, "brands": [
+        {"id": row.id, "name": row.name, "status": row.status,
+         "current_version_id": row.current_version_id,
+         "created_at": row.created_at.isoformat() if row.created_at else None}
+        for row in rows
+    ]})
+
+
+@marketing_v2_bp.route("/brands", methods=["POST"])
+@login_required
+def post_brand():
+    data = _json_object()
+    if data is None:
+        return _error("A JSON object is required.")
+    try:
+        brand, version = create_brand(
+            tenant_id=current_user.id,
+            name=data.get("name"),
+            identity=data.get("identity"),
+            voice=data.get("voice"),
+            audience=data.get("audience"),
+            channels=data.get("channels"),
+            guidelines=data.get("guidelines"),
+        )
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "brand": {
+            "id": brand.id, "name": brand.name,
+            "version_id": version.id, "version": version.version,
+        }}), 201
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc))
+    except Exception:
+        from models import db
+        db.session.rollback()
+        raise
+
+
+@marketing_v2_bp.route("/campaigns", methods=["GET"])
+@login_required
+def list_campaigns():
+    rows = V2Campaign.query.filter_by(tenant_id=current_user.id).order_by(V2Campaign.created_at.desc()).limit(100).all()
+    return jsonify({"ok": True, "campaigns": [
+        {"id": row.id, "title": row.title, "objective": row.objective,
+         "brand_id": row.brand_id, "status": row.status,
+         "scheduled_at": row.scheduled_at.isoformat() if row.scheduled_at else None,
+         "created_at": row.created_at.isoformat() if row.created_at else None}
+        for row in rows
+    ]})
+
+
+@marketing_v2_bp.route("/campaigns", methods=["POST"])
+@login_required
+def post_campaign():
+    data = _json_object()
+    if data is None:
+        return _error("A JSON object is required.")
+    try:
+        campaign = create_campaign(
+            tenant_id=current_user.id,
+            title=data.get("title"),
+            objective=data.get("objective"),
+            brand_id=data.get("brand_id"),
+            brief=data.get("brief"),
+        )
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "campaign": {
+            "id": campaign.id, "title": campaign.title,
+            "status": campaign.status, "brand_snapshot": campaign.brand_snapshot,
+        }}), 201
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc))
+    except Exception:
+        from models import db
+        db.session.rollback()
+        raise
+
+
+@marketing_v2_bp.route("/campaigns/<campaign_id>/approve", methods=["POST"])
+@login_required
+def post_campaign_approval(campaign_id):
+    try:
+        campaign = approve_campaign(tenant_id=current_user.id, campaign_id=campaign_id)
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "campaign_id": campaign.id, "status": campaign.status})
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if str(exc) == "Campaign not found." else 409)
+
+
+@marketing_v2_bp.route("/campaigns/<campaign_id>/schedule", methods=["POST"])
+@login_required
+def post_campaign_schedule(campaign_id):
+    data = _json_object()
+    if not data or not isinstance(data.get("scheduled_at"), str):
+        return _error("scheduled_at ISO-8601 timestamp is required.")
+    try:
+        scheduled_at = datetime.fromisoformat(data["scheduled_at"].replace("Z", "+00:00"))
+        campaign = schedule_campaign(
+            tenant_id=current_user.id,
+            campaign_id=campaign_id,
+            scheduled_at=scheduled_at,
+        )
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "campaign_id": campaign.id,
+                        "status": campaign.status, "scheduled_at": campaign.scheduled_at.isoformat()})
+    except (ValueError, DomainError) as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc))
+    except Exception:
+        from models import db
+        db.session.rollback()
+        raise
+
+
+@marketing_v2_bp.route("/workflows", methods=["GET"])
+@login_required
+def list_workflows():
+    rows = V2Workflow.query.filter_by(tenant_id=current_user.id).order_by(V2Workflow.created_at.desc()).limit(100).all()
+    return jsonify({"ok": True, "workflows": [
+        {"id": row.id, "name": row.name, "status": row.status,
+         "current_version": row.current_version,
+         "created_at": row.created_at.isoformat() if row.created_at else None}
+        for row in rows
+    ]})
+
+
+@marketing_v2_bp.route("/workflows", methods=["POST"])
+@login_required
+def post_workflow():
+    data = _json_object()
+    if data is None:
+        return _error("A JSON object is required.")
+    try:
+        workflow, version = create_validated_workflow(
+            tenant_id=current_user.id, name=data.get("name"),
+            description=data.get("description"), definition=data.get("definition"),
+        )
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "workflow": {
+            "id": workflow.id, "name": workflow.name,
+            "status": workflow.status, "version_id": version.id,
+        }}), 201
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc))
+    except Exception:
+        from models import db
+        db.session.rollback()
+        raise
+
+
+@marketing_v2_bp.route("/workflows/<workflow_id>/activate", methods=["POST"])
+@login_required
+def post_workflow_activation(workflow_id):
+    try:
+        workflow = activate_workflow(tenant_id=current_user.id, workflow_id=workflow_id)
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "workflow_id": workflow.id, "status": workflow.status})
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if str(exc) == "Workflow not found." else 409)
+
+
+@marketing_v2_bp.route("/workflows/<workflow_id>/runs", methods=["POST"])
+@login_required
+def post_workflow_run(workflow_id):
+    data = _json_object() or {}
+    try:
+        run, created = fire_workflow(
+            tenant_id=current_user.id, workflow_id=workflow_id,
+            trigger_payload=data.get("payload") or {},
+            idempotency_key=request.headers.get("Idempotency-Key") or data.get("idempotency_key"),
+        )
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "run_id": run.id, "status": run.status,
+                        "created": created}), 202 if created else 200
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if str(exc) == "Active workflow not found." else 409)
+    except Exception:
+        from models import db
+        db.session.rollback()
+        raise
