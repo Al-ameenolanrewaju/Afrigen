@@ -45,13 +45,6 @@
           </select>
         </div>
         <div class="col-md-3">
-          <label for="educationalVisualMode" class="form-label text-white fw-semibold">Visual engine</label>
-          <select id="educationalVisualMode" name="visual_mode" class="form-select">
-            <option value="hybrid" selected>Existing Footage + FAL Motion Fallback</option>
-            <option value="demonstration">Animated Step-by-Step Demonstrations Only</option>
-          </select>
-        </div>
-        <div class="col-md-3">
           <label for="educationalDuration" class="form-label text-white fw-semibold">Video duration</label>
           <select id="educationalDuration" name="target_duration_minutes" class="form-select">
             <option value="1">1 minute</option>
@@ -253,7 +246,6 @@
         body: JSON.stringify({
           prompt:value,
           language_mode:document.getElementById('educationalLanguageMode').value,
-          visual_mode:document.getElementById('educationalVisualMode').value,
           voice_id:document.getElementById('educationalVoiceId').value,
           target_duration_minutes:Number(document.getElementById('educationalDuration').value),
           production_mode: direct ? 'direct' : 'manual'
