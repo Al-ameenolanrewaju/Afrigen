@@ -1,5 +1,5 @@
 """Campaign execution runner; provider adapters are injected and idempotent."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 
 from models import db
@@ -31,7 +31,7 @@ def execute_campaign(*, campaign_id, publisher_handlers):
     items = db.session.execute(
         select(V2CampaignItem).where(
             V2CampaignItem.campaign_id == campaign.id,
-            V2CampaignItem.status.in_(("approved", "scheduled", "failed")),
+            V2CampaignItem.status.in_(("approved", "scheduled", "failed", "publishing")),
         ).order_by(V2CampaignItem.created_at.asc())
     ).scalars().all()
 
@@ -55,6 +55,8 @@ def execute_campaign(*, campaign_id, publisher_handlers):
             item.status = "published"
             db.session.commit()
             continue
+        if delivery and delivery.status == "leased" and delivery.lease_expires_at and delivery.lease_expires_at > _now():
+            continue
         if delivery is None:
             delivery = V2CampaignDelivery(
                 tenant_id=campaign.tenant_id,
@@ -69,7 +71,7 @@ def execute_campaign(*, campaign_id, publisher_handlers):
 
         delivery.status = "leased"
         delivery.lease_owner = "campaign-runner"
-        delivery.lease_expires_at = _now()
+        delivery.lease_expires_at = _now() + timedelta(minutes=5)
         delivery.attempts += 1
         item.status = "publishing"
         db.session.commit()
