@@ -30,14 +30,33 @@ def marketing_db():
         db.session.rollback()
         # Remove only test-owned v2 rows; never drop shared application tables.
         from marketing_engines.v2_models import (
-            V2Brand, V2BrandVersion, V2Campaign, V2Workflow,
-            V2WorkflowVersion, V2WorkflowRun, V2JobOutbox,
+            V2Brand, V2BrandVersion, V2BrandAsset, V2Campaign, V2CampaignItem,
+            V2Workflow, V2WorkflowVersion, V2WorkflowRun, V2JobOutbox,
+        )
+        from marketing_engines.v2_execution_models import (
+            V2CampaignApproval, V2CampaignDelivery, V2CampaignEvent,
+            V2WorkflowStep, V2WorkflowStepAttempt,
         )
         tenant_id = user.id
+        campaign_ids = db.session.query(V2Campaign.id).filter_by(tenant_id=tenant_id)
+        item_ids = db.session.query(V2CampaignItem.id).filter(V2CampaignItem.campaign_id.in_(campaign_ids))
+        workflow_ids = db.session.query(V2Workflow.id).filter_by(tenant_id=tenant_id)
+        run_ids = db.session.query(V2WorkflowRun.id).filter(V2WorkflowRun.tenant_id == tenant_id)
+        step_ids = db.session.query(V2WorkflowStep.id).filter(V2WorkflowStep.run_id.in_(run_ids))
+        V2WorkflowStepAttempt.query.filter(V2WorkflowStepAttempt.step_id.in_(step_ids)).delete(synchronize_session=False)
+        V2WorkflowStep.query.filter(V2WorkflowStep.run_id.in_(run_ids)).delete(synchronize_session=False)
         V2JobOutbox.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
         V2WorkflowRun.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
+        V2WorkflowVersion.query.filter(V2WorkflowVersion.workflow_id.in_(workflow_ids)).delete(synchronize_session=False)
         V2Workflow.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
+        V2CampaignDelivery.query.filter(V2CampaignDelivery.campaign_item_id.in_(item_ids)).delete(synchronize_session=False)
+        V2CampaignApproval.query.filter(V2CampaignApproval.campaign_id.in_(campaign_ids)).delete(synchronize_session=False)
+        V2CampaignEvent.query.filter(V2CampaignEvent.campaign_id.in_(campaign_ids)).delete(synchronize_session=False)
+        V2CampaignItem.query.filter(V2CampaignItem.campaign_id.in_(campaign_ids)).delete(synchronize_session=False)
         V2Campaign.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
+        brand_ids = db.session.query(V2Brand.id).filter_by(tenant_id=tenant_id)
+        V2BrandAsset.query.filter(V2BrandAsset.brand_id.in_(brand_ids)).delete(synchronize_session=False)
+        V2BrandVersion.query.filter(V2BrandVersion.brand_id.in_(brand_ids)).delete(synchronize_session=False)
         V2Brand.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
         db.session.commit()
 
