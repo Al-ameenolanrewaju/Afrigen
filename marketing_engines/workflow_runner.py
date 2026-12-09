@@ -1,0 +1,179 @@
+"""Durable workflow runner with explicit, injected side-effect handlers.
+
+No provider calls are made by this module unless a handler is supplied by the
+application's provider adapter. Handlers must honor the supplied idempotency key.
+"""
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import select
+
+from models import db
+from marketing_engines.v2_models import V2WorkflowRun, V2WorkflowVersion
+from marketing_engines.v2_execution_models import V2WorkflowStep, V2WorkflowStepAttempt
+
+
+class WorkflowExecutionError(RuntimeError):
+    pass
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _get_path(data, path):
+    current = data
+    for part in str(path).split("."):
+        if not isinstance(current, dict) or part not in current:
+            return None
+        current = current[part]
+    return current
+
+
+def _evaluate_condition(config, context):
+    path = config.get("path")
+    if not isinstance(path, str) or not path:
+        raise WorkflowExecutionError("Condition requires a context path.")
+    actual = _get_path(context, path)
+    operator = config.get("operator", "equals")
+    expected = config.get("value")
+    if operator == "equals":
+        return actual == expected
+    if operator == "not_equals":
+        return actual != expected
+    if operator == "exists":
+        return actual is not None
+    if operator == "contains":
+        try:
+            return expected in actual
+        except TypeError:
+            return False
+    raise WorkflowExecutionError("Unsupported condition operator.")
+
+
+def execute_workflow_run(*, run_id, handlers=None):
+    """Execute a queued run in ordered steps; external handlers are injected.
+
+    Each handler receives (config, context, idempotency_key) and must be
+    idempotent. The same key is reused after worker crashes/retries.
+    """
+    handlers = handlers or {}
+    run = db.session.execute(
+        select(V2WorkflowRun).where(V2WorkflowRun.id == run_id).with_for_update()
+    ).scalar_one_or_none()
+    if run is None:
+        raise WorkflowExecutionError("Workflow run not found.")
+    if run.status in ("succeeded", "failed", "cancelled"):
+        return run
+    run.status = "running"
+    run.started_at = run.started_at or _now()
+    run.attempts += 1
+    db.session.commit()
+
+    version = db.session.get(V2WorkflowVersion, run.workflow_version_id)
+    if version is None:
+        _finish_run(run_id, "failed", "Workflow version is unavailable.")
+        raise WorkflowExecutionError("Workflow version is unavailable.")
+
+    definition = version.definition or {}
+    steps = definition.get("steps") or []
+    try:
+        for spec in sorted(steps, key=lambda item: item.get("position", 0)):
+            key = spec["key"]
+            step = db.session.execute(
+                select(V2WorkflowStep).where(
+                    V2WorkflowStep.run_id == run_id,
+                    V2WorkflowStep.step_key == key,
+                ).with_for_update()
+            ).scalar_one_or_none()
+            if step and step.status == "succeeded":
+                continue
+            if step is None:
+                step = V2WorkflowStep(
+                    run_id=run_id,
+                    step_key=key,
+                    step_type=spec["type"],
+                    position=int(spec.get("position", 0)),
+                    status="pending",
+                    input_payload=deepcopy(spec.get("config") or {}),
+                    idempotency_key=f"workflow-step:{run_id}:{key}",
+                )
+                db.session.add(step)
+                db.session.flush()
+
+            attempt_number = (
+                db.session.query(V2WorkflowStepAttempt)
+                .filter_by(step_id=step.id)
+                .count() + 1
+            )
+            attempt = V2WorkflowStepAttempt(
+                step_id=step.id,
+                attempt_number=attempt_number,
+                status="running",
+                input_snapshot=deepcopy(step.input_payload or {}),
+                started_at=_now(),
+            )
+            step.status = "running"
+            step.started_at = step.started_at or _now()
+            db.session.add(attempt)
+            db.session.commit()
+
+            config = deepcopy(spec.get("config") or {})
+            context = deepcopy(run.context or {})
+            try:
+                kind = spec["type"]
+                if kind == "condition":
+                    output = {"matched": _evaluate_condition(config, context)}
+                elif kind == "delay":
+                    seconds = int(config.get("seconds", 0))
+                    if seconds < 0 or seconds > 2592000:
+                        raise WorkflowExecutionError("Delay must be between 0 and 30 days.")
+                    output = {"delay_seconds": seconds, "scheduled_at": (_now() + timedelta(seconds=seconds)).isoformat()}
+                    if seconds:
+                        raise WorkflowExecutionError("Delayed continuation is not yet enabled for this workflow version.")
+                else:
+                    handler = handlers.get(kind)
+                    if handler is None:
+                        raise WorkflowExecutionError(f"No approved handler configured for step type: {kind}.")
+                    output = handler(config, context, step.idempotency_key)
+                if output is None:
+                    output = {}
+                if not isinstance(output, dict):
+                    raise WorkflowExecutionError("Workflow action handlers must return an object.")
+                step.output_payload = deepcopy(output)
+                step.status = "succeeded"
+                step.finished_at = _now()
+                attempt.status = "succeeded"
+                attempt.output_snapshot = deepcopy(output)
+                attempt.finished_at = _now()
+                run.context = {**(run.context or {}), key: deepcopy(output)}
+                db.session.commit()
+            except Exception as exc:
+                step.status = "failed"
+                step.last_error = str(exc)[:4000]
+                attempt.status = "failed"
+                attempt.error_message = str(exc)[:4000]
+                attempt.finished_at = _now()
+                run.status = "failed"
+                run.last_error_code = "STEP_FAILED"
+                run.last_error_message = str(exc)[:4000]
+                run.finished_at = _now()
+                db.session.commit()
+                raise
+
+        _finish_run(run_id, "succeeded", None)
+    except Exception:
+        raise
+    return db.session.get(V2WorkflowRun, run_id)
+
+
+def _finish_run(run_id, status, error):
+    run = db.session.execute(
+        select(V2WorkflowRun).where(V2WorkflowRun.id == run_id).with_for_update()
+    ).scalar_one_or_none()
+    if run is None:
+        return
+    run.status = status
+    run.finished_at = _now()
+    run.last_error_message = error
+    db.session.commit()
