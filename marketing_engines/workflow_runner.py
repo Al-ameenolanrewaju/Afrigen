@@ -100,6 +100,17 @@ def execute_workflow_run(*, run_id, handlers=None, worker_id="workflow-worker"):
             ).scalar_one_or_none()
             if step and step.status in ("succeeded", "skipped"):
                 continue
+            if step and step.status == "running" and step.step_type == "publish_social":
+                step.status = "failed"
+                step.last_error = "Previous worker stopped during social publication; provider outcome is unknown. Reconcile before retrying."
+                run.status = "failed"
+                run.last_error_code = "PUBLISH_OUTCOME_UNKNOWN"
+                run.last_error_message = step.last_error
+                run.finished_at = _now()
+                run.lease_owner = None
+                run.lease_expires_at = None
+                db.session.commit()
+                return db.session.get(V2WorkflowRun, run_id)
             if step and step.status == "waiting":
                 if step.available_at and _as_utc(step.available_at) > _now():
                     run.status = "waiting"
@@ -215,6 +226,8 @@ def execute_workflow_run(*, run_id, handlers=None, worker_id="workflow-worker"):
                 run.last_error_message = str(exc)[:4000]
                 run.finished_at = _now()
                 db.session.commit()
+                if step.step_type == "publish_social":
+                    return db.session.get(V2WorkflowRun, run_id)
                 raise
 
         _finish_run(run_id, "succeeded", None)
