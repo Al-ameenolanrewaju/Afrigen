@@ -1,0 +1,128 @@
+import pytest
+
+from app import app
+from models import db, User
+from marketing_engines.services import (
+    DomainError, create_brand, create_campaign, approve_campaign, schedule_campaign,
+)
+from marketing_engines.automation import create_validated_workflow, activate_workflow, fire_workflow
+from marketing_engines.v2_models import V2Campaign, V2WorkflowRun
+
+
+@pytest.fixture()
+def marketing_db():
+    app.config.update(TESTING=True)
+    with app.app_context():
+        db.create_all()
+        user = User.query.filter_by(email="marketing-v2-test@example.invalid").first()
+        if user is None:
+            user = User(
+                username="marketing_v2_test",
+                email="marketing-v2-test@example.invalid",
+                password="not-a-real-password",
+            )
+            db.session.add(user)
+            db.session.commit()
+        yield user
+        db.session.rollback()
+        # Remove only test-owned v2 rows; never drop shared application tables.
+        from marketing_engines.v2_models import (
+            V2Brand, V2BrandVersion, V2Campaign, V2Workflow,
+            V2WorkflowVersion, V2WorkflowRun, V2JobOutbox,
+        )
+        tenant_id = user.id
+        V2JobOutbox.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
+        V2WorkflowRun.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
+        V2Workflow.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
+        V2Campaign.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
+        V2Brand.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
+        db.session.commit()
+
+
+def test_brand_versions_are_snapshotted_in_campaign(marketing_db):
+    user = marketing_db
+    with app.app_context():
+        brand, first = create_brand(
+            tenant_id=user.id,
+            name="Test brand",
+            voice={"tone": "clear"},
+            identity={"primary_color": "#111111"},
+        )
+        campaign = create_campaign(
+            tenant_id=user.id,
+            title="Launch",
+            objective="Introduce a new product",
+            brand_id=brand.id,
+        )
+        assert campaign.brand_version_id == first.id
+        assert campaign.brand_snapshot["voice"]["tone"] == "clear"
+        _, second = create_brand_version_for_test(user.id, brand.id)
+        assert second.version == 2
+        assert campaign.brand_snapshot["identity"]["primary_color"] == "#111111"
+
+
+def create_brand_version_for_test(tenant_id, brand_id):
+    from marketing_engines.services import create_brand_version
+    return create_brand_version(
+        tenant_id=tenant_id,
+        brand_id=brand_id,
+        voice={"tone": "confident"},
+    )
+
+
+def test_campaign_requires_approval_before_scheduling(marketing_db):
+    user = marketing_db
+    with app.app_context():
+        campaign = create_campaign(
+            tenant_id=user.id, title="Draft", objective="Test scheduling"
+        )
+        with pytest.raises(DomainError):
+            schedule_campaign(
+                tenant_id=user.id,
+                campaign_id=campaign.id,
+                scheduled_at=__import__("datetime").datetime.now(
+                    __import__("datetime").timezone.utc
+                ) + __import__("datetime").timedelta(hours=1),
+            )
+        approved = approve_campaign(tenant_id=user.id, campaign_id=campaign.id)
+        assert approved.status == "approved"
+
+
+def test_brand_and_campaign_tenant_isolation(marketing_db):
+    user = marketing_db
+    with app.app_context():
+        brand, _ = create_brand(tenant_id=user.id, name="Private brand")
+        with pytest.raises(DomainError):
+            create_campaign(
+                tenant_id=user.id + 999999,
+                title="Intrusion",
+                objective="Should not see brand",
+                brand_id=brand.id,
+            )
+
+
+def test_workflow_run_is_idempotent(marketing_db):
+    user = marketing_db
+    definition = {
+        "trigger": {"type": "manual"},
+        "steps": [{"key": "draft-copy", "type": "generate_text", "config": {"brief": "hello"}}],
+    }
+    with app.app_context():
+        workflow, _ = create_validated_workflow(
+            tenant_id=user.id, name="Draft copy", definition=definition
+        )
+        activate_workflow(tenant_id=user.id, workflow_id=workflow.id)
+        first, created = fire_workflow(
+            tenant_id=user.id, workflow_id=workflow.id,
+            trigger_payload={"source": "test"}, idempotency_key="marketing-v2-test-run",
+        )
+        again, created_again = fire_workflow(
+            tenant_id=user.id, workflow_id=workflow.id,
+            trigger_payload={"source": "test"}, idempotency_key="marketing-v2-test-run",
+        )
+        assert created is True
+        assert created_again is False
+        assert first.id == again.id
+        assert V2WorkflowRun.query.filter_by(
+            idempotency_key="marketing-v2-test-run"
+        ).count() == 1
