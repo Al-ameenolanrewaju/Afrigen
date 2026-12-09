@@ -1,0 +1,74 @@
+"""Versioned workflow definition validation and durable run creation."""
+from copy import deepcopy
+from marketing_engines.services import DomainError, create_workflow, enqueue_workflow_run
+from marketing_engines.v2_models import V2Workflow
+
+
+ALLOWED_TRIGGERS = {"manual", "campaign.approved", "campaign.completed", "schedule"}
+ALLOWED_STEP_TYPES = {"condition", "delay", "generate_text", "generate_image", "send_email", "publish_social", "webhook"}
+
+
+def validate_definition(definition):
+    if not isinstance(definition, dict):
+        raise DomainError("Workflow definition must be an object.")
+    trigger = definition.get("trigger")
+    if not isinstance(trigger, dict) or trigger.get("type") not in ALLOWED_TRIGGERS:
+        raise DomainError("Workflow trigger is not supported.")
+    steps = definition.get("steps")
+    if not isinstance(steps, list) or len(steps) > 100:
+        raise DomainError("Workflow must contain between 1 and 100 steps.")
+    seen = set()
+    normalized = []
+    for position, raw in enumerate(steps):
+        if not isinstance(raw, dict):
+            raise DomainError(f"Step {position + 1} must be an object.")
+        key = raw.get("key")
+        kind = raw.get("type")
+        if not isinstance(key, str) or not key.strip() or len(key) > 120:
+            raise DomainError(f"Step {position + 1} requires a valid key.")
+        if key in seen:
+            raise DomainError(f"Duplicate workflow step key: {key}.")
+        if kind not in ALLOWED_STEP_TYPES:
+            raise DomainError(f"Unsupported workflow step type: {kind}.")
+        seen.add(key)
+        config = raw.get("config") or {}
+        if not isinstance(config, dict):
+            raise DomainError(f"Step {key} config must be an object.")
+        normalized.append({"key": key, "type": kind, "config": deepcopy(config), "position": position})
+    return {"trigger": deepcopy(trigger), "steps": normalized, "version": 1}
+
+
+def create_validated_workflow(*, tenant_id, name, definition, description=None):
+    normalized = validate_definition(definition)
+    return create_workflow(
+        tenant_id=tenant_id, name=name, description=description, definition=normalized
+    )
+
+
+def activate_workflow(*, tenant_id, workflow_id):
+    from sqlalchemy import select
+    from models import db
+    workflow = db.session.execute(
+        select(V2Workflow).where(
+            V2Workflow.id == workflow_id,
+            V2Workflow.tenant_id == tenant_id,
+        ).with_for_update()
+    ).scalar_one_or_none()
+    if workflow is None:
+        raise DomainError("Workflow not found.")
+    if workflow.status not in ("draft", "paused"):
+        raise DomainError("Only draft or paused workflows can be activated.")
+    workflow.status = "active"
+    db.session.flush()
+    return workflow
+
+
+def fire_workflow(*, tenant_id, workflow_id, trigger_payload, idempotency_key):
+    if not isinstance(trigger_payload or {}, dict):
+        raise DomainError("Trigger payload must be an object.")
+    return enqueue_workflow_run(
+        tenant_id=tenant_id,
+        workflow_id=workflow_id,
+        trigger_payload=trigger_payload or {},
+        idempotency_key=idempotency_key,
+    )
