@@ -74,3 +74,12 @@ The worker currently wires existing social publisher adapters and workflow text/
 ## Verification state
 
 A draft pull request exists for CI/review. No CI workflow run was returned by GitHub for the branch head at the time of this update; tests have been authored but are not yet reported as passing. No production migration, deployment, merge or legacy cutover has been performed.
+
+
+## Safety and recovery behavior
+
+- Campaign publication attempts are persisted separately from campaign content. A failed or uncertain delivery is not automatically reposted. A retry requires an explicit `confirmed_not_published=true` acknowledgement through the campaign item retry endpoint.
+- If a worker lease expires after publication has started, the delivery is marked `unknown` and requires reconciliation rather than risking a duplicate post.
+- Workflow social-publishing steps use the same fail-closed principle: a worker crash during a social side effect is marked as an unknown outcome, not blindly replayed.
+- Text-generation and internal workflow steps may be retried through the durable outbox; external side effects are not blindly replayed.
+- Scheduled workflows are one-time, timezone-aware schedules. Campaign approval/completion events can trigger active workflows. Pausing a workflow blocks queued runs from starting.
