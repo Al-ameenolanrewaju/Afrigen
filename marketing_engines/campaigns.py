@@ -71,7 +71,7 @@ def queue_campaign_execution(*, tenant_id, campaign_id):
         raise DomainError("Campaign not found.")
     if campaign.status not in ("approved", "scheduled"):
         raise DomainError("Campaign must be approved or scheduled before execution.")
-    if campaign.status == "scheduled" and campaign.scheduled_at and campaign.scheduled_at > utcnow():
+    if campaign.status == "scheduled" and campaign.scheduled_at and (campaign.scheduled_at.replace(tzinfo=timezone.utc) if campaign.scheduled_at.tzinfo is None else campaign.scheduled_at) > utcnow():
         raise DomainError("Campaign execution time has not arrived.")
     existing_job = db.session.execute(
         select(V2JobOutbox).where(
