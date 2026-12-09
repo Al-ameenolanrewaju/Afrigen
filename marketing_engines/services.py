@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from models import db
 from marketing_engines.v2_models import (
-    V2Brand, V2BrandVersion, V2Campaign, V2Workflow,
+    V2Brand, V2BrandVersion, V2BrandAsset, V2Campaign, V2Workflow,
     V2WorkflowVersion, V2WorkflowRun, V2JobOutbox,
 )
 
