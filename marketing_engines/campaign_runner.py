@@ -1,0 +1,125 @@
+"""Campaign execution runner; provider adapters are injected and idempotent."""
+from datetime import datetime, timezone
+from sqlalchemy import select
+
+from models import db
+from marketing_engines.v2_models import V2Campaign, V2CampaignItem
+from marketing_engines.v2_execution_models import V2CampaignDelivery, V2CampaignEvent
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def execute_campaign(*, campaign_id, publisher_handlers):
+    campaign = db.session.execute(
+        select(V2Campaign).where(V2Campaign.id == campaign_id).with_for_update()
+    ).scalar_one_or_none()
+    if campaign is None:
+        raise ValueError("Campaign not found.")
+    if campaign.status in ("completed", "cancelled", "failed"):
+        return campaign
+    if campaign.status not in ("approved", "scheduled", "running"):
+        raise ValueError("Campaign is not approved for execution.")
+    if campaign.scheduled_at and campaign.scheduled_at > _now():
+        raise ValueError("Campaign is not due yet.")
+
+    campaign.status = "running"
+    campaign.started_at = campaign.started_at or _now()
+    db.session.commit()
+
+    items = db.session.execute(
+        select(V2CampaignItem).where(
+            V2CampaignItem.campaign_id == campaign.id,
+            V2CampaignItem.status.in_(("approved", "scheduled", "failed")),
+        ).order_by(V2CampaignItem.created_at.asc())
+    ).scalars().all()
+
+    failures = []
+    for item in items:
+        handler = publisher_handlers.get(item.channel)
+        if handler is None:
+            failures.append(f"No publisher configured for {item.channel}")
+            item.status = "failed"
+            db.session.commit()
+            continue
+
+        delivery_key = f"campaign-item:{item.id}:publish"
+        delivery = db.session.execute(
+            select(V2CampaignDelivery).where(
+                V2CampaignDelivery.idempotency_key == delivery_key
+            ).with_for_update()
+        ).scalar_one_or_none()
+        if delivery and delivery.status == "published":
+            item.status = "published"
+            db.session.commit()
+            continue
+        if delivery is None:
+            delivery = V2CampaignDelivery(
+                tenant_id=campaign.tenant_id,
+                campaign_item_id=item.id,
+                provider=item.channel,
+                status="pending",
+                idempotency_key=delivery_key,
+                scheduled_at=item.scheduled_at,
+            )
+            db.session.add(delivery)
+            db.session.flush()
+
+        delivery.status = "leased"
+        delivery.lease_owner = "campaign-runner"
+        delivery.lease_expires_at = _now()
+        delivery.attempts += 1
+        item.status = "publishing"
+        db.session.commit()
+
+        try:
+            result = handler(
+                deepcopy_safe(item.content),
+                delivery.idempotency_key,
+                campaign.brand_snapshot or {},
+            )
+            if not isinstance(result, dict):
+                raise ValueError("Publisher must return a result object.")
+            delivery.status = "published"
+            delivery.provider_reference = str(result.get("id") or result.get("reference") or "")[:255] or None
+            delivery.response_metadata = result
+            delivery.published_at = _now()
+            delivery.lease_owner = None
+            delivery.lease_expires_at = None
+            item.status = "published"
+            db.session.add(V2CampaignEvent(
+                campaign_id=campaign.id, tenant_id=campaign.tenant_id,
+                event_type="item.published",
+                payload={"item_id": item.id, "channel": item.channel},
+            ))
+            db.session.commit()
+        except Exception as exc:
+            delivery.status = "failed"
+            delivery.last_error = str(exc)[:4000]
+            delivery.lease_owner = None
+            delivery.lease_expires_at = None
+            item.status = "failed"
+            failures.append(str(exc)[:500])
+            db.session.commit()
+
+    remaining = V2CampaignItem.query.filter(
+        V2CampaignItem.campaign_id == campaign.id,
+        V2CampaignItem.status.in_(("approved", "scheduled", "publishing")),
+    ).count()
+    failed = V2CampaignItem.query.filter_by(campaign_id=campaign.id, status="failed").count()
+    campaign.status = "failed" if failed and not remaining else ("completed" if not remaining else "running")
+    if campaign.status in ("failed", "completed"):
+        campaign.completed_at = _now()
+    db.session.add(V2CampaignEvent(
+        campaign_id=campaign.id, tenant_id=campaign.tenant_id,
+        event_type=f"campaign.{campaign.status}",
+        payload={"failed_items": failed, "errors": failures[:20]},
+    ))
+    db.session.commit()
+    return campaign
+
+
+def deepcopy_safe(value):
+    import copy
+    return copy.deepcopy(value or {})
