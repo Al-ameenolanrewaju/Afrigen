@@ -7,11 +7,11 @@ from marketing_engines.services import (
     DomainError, create_brand, create_campaign, approve_campaign, schedule_campaign,
 )
 from marketing_engines.automation import create_validated_workflow, activate_workflow, fire_workflow
-from marketing_engines.campaigns import create_campaign_item, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution
+from marketing_engines.campaigns import create_campaign_item, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery
 from marketing_engines.campaign_runner import execute_campaign
 from marketing_engines.services import create_brand_asset
 from marketing_engines.v2_models import V2Campaign, V2WorkflowRun, V2JobOutbox
-from marketing_engines.v2_execution_models import V2WorkflowStep
+from marketing_engines.v2_execution_models import V2WorkflowStep, V2CampaignDelivery
 from marketing_engines.workflow_runner import execute_workflow_run
 
 
@@ -256,3 +256,38 @@ def test_scheduled_workflow_creates_delayed_outbox_job(marketing_db):
         assert workflow.status == "active"
         assert run.status == "queued"
         assert job.available_at is not None
+
+
+
+def test_campaign_delivery_retry_requires_explicit_confirmation(marketing_db):
+    user = marketing_db
+    with app.app_context():
+        campaign = create_campaign(
+            tenant_id=user.id, title="Retry review",
+            objective="Avoid duplicate posting",
+        )
+        item = create_campaign_item(
+            tenant_id=user.id, campaign_id=campaign.id,
+            channel="facebook", content_kind="post",
+            content={"caption": "Review before retry"},
+        )
+        delivery = V2CampaignDelivery(
+            tenant_id=user.id, campaign_item_id=item.id, provider="facebook",
+            status="failed", idempotency_key=f"test-delivery:{item.id}",
+            response_metadata={}, attempts=1,
+        )
+        db.session.add(delivery)
+        db.session.commit()
+
+        with pytest.raises(DomainError):
+            retry_campaign_delivery(
+                tenant_id=user.id, campaign_id=campaign.id, item_id=item.id,
+                confirmed_not_published=False,
+            )
+        campaign, item, delivery = retry_campaign_delivery(
+            tenant_id=user.id, campaign_id=campaign.id, item_id=item.id,
+            confirmed_not_published=True,
+        )
+        assert campaign.status == "approved"
+        assert item.status == "approved"
+        assert delivery.status == "pending"
