@@ -135,7 +135,7 @@ def upgrade():
             sa.Column("last_error", sa.Text()),
             sa.Column("published_at", TS),
             sa.Column("created_at", TS, nullable=False),
-            sa.CheckConstraint("status IN ('pending','leased','published','failed','cancelled')", name="ck_v2_campaign_delivery_status"),
+            sa.CheckConstraint("status IN ('pending','leased','published','failed','cancelled','unknown')", name="ck_v2_campaign_delivery_status"),
         )
         op.create_index("ix_v2_campaign_deliveries_ready", "v2_campaign_deliveries", ["status", "scheduled_at"])
 
