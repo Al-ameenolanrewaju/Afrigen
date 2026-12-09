@@ -249,9 +249,10 @@ def test_scheduled_workflow_creates_delayed_outbox_job(marketing_db):
         )
         activate_workflow(tenant_id=user.id, workflow_id=workflow.id)
         run = V2WorkflowRun.query.filter_by(workflow_id=workflow.id).one()
-        job = V2JobOutbox.query.filter_by(topic="workflow.execute").filter(
-            V2JobOutbox.payload["run_id"].as_string() == run.id
-        ).one()
+        job = next(
+            row for row in V2JobOutbox.query.filter_by(tenant_id=user.id, topic="workflow.execute").all()
+            if row.payload.get("run_id") == run.id
+        )
         assert workflow.status == "active"
         assert run.status == "queued"
         assert job.available_at is not None
