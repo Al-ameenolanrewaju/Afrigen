@@ -132,8 +132,14 @@ def generate_campaign_item_content(*, tenant_id, campaign_id, channel, content_k
         raise DomainError("Campaign not found.")
     if campaign.status not in ("draft", "pending_approval", "approved"):
         raise DomainError("Campaign content cannot be generated after execution starts.")
+    if channel not in ALLOWED_CHANNELS:
+        raise DomainError("Unsupported campaign channel.")
+    if content_kind not in ALLOWED_CONTENT_KINDS:
+        raise DomainError("Unsupported campaign content kind.")
     if not isinstance(creative_brief, str) or not creative_brief.strip():
         raise DomainError("A creative brief is required for content generation.")
+    if len(creative_brief) > 8000:
+        raise DomainError("Creative brief must be 8000 characters or fewer.")
     from services.provider_manager import provider_manager
     brand = campaign.brand_snapshot or {}
     prompt = (
