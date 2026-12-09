@@ -34,6 +34,8 @@ def validate_definition(definition):
         config = raw.get("config") or {}
         if not isinstance(config, dict):
             raise DomainError(f"Step {key} config must be an object.")
+        if "when" in config and not isinstance(config["when"], dict):
+            raise DomainError(f"Step {key} when condition must be an object.")
         normalized.append({"key": key, "type": kind, "config": deepcopy(config), "position": position})
     return {"trigger": deepcopy(trigger), "steps": normalized, "version": 1}
 
