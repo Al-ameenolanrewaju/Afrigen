@@ -4,7 +4,7 @@ from marketing_engines.services import DomainError, create_workflow, enqueue_wor
 from marketing_engines.v2_models import V2Workflow
 
 
-ALLOWED_TRIGGERS = {"manual", "campaign.approved", "campaign.completed", "schedule"}
+ALLOWED_TRIGGERS = {"manual", "campaign.approved", "campaign.completed"}
 ALLOWED_STEP_TYPES = {"condition", "delay", "generate_text", "publish_social"}
 
 
@@ -72,3 +72,47 @@ def fire_workflow(*, tenant_id, workflow_id, trigger_payload, idempotency_key):
         trigger_payload=trigger_payload or {},
         idempotency_key=idempotency_key,
     )
+
+
+
+def fire_event_workflows(*, tenant_id, event_type, event_id, payload=None):
+    """Enqueue active workflows subscribed to a domain event exactly once."""
+    from sqlalchemy import select
+    from models import db
+    from marketing_engines.v2_models import V2Workflow, V2WorkflowVersion
+    if event_type not in {"campaign.approved", "campaign.completed"}:
+        return []
+    workflows = db.session.execute(
+        select(V2Workflow).where(
+            V2Workflow.tenant_id == tenant_id,
+            V2Workflow.status == "active",
+        )
+    ).scalars().all()
+    queued = []
+    event_payload = payload if isinstance(payload, dict) else {}
+    for workflow in workflows:
+        version = db.session.execute(
+            select(V2WorkflowVersion).where(
+                V2WorkflowVersion.workflow_id == workflow.id,
+                V2WorkflowVersion.version == workflow.current_version,
+            )
+        ).scalar_one_or_none()
+        if version is None:
+            continue
+        trigger = (version.definition or {}).get("trigger") or {}
+        if trigger.get("type") != event_type:
+            continue
+        filters = trigger.get("filters") or {}
+        if not isinstance(filters, dict):
+            continue
+        if any(event_payload.get(key) != value for key, value in filters.items()):
+            continue
+        run, created = enqueue_workflow_run(
+            tenant_id=tenant_id,
+            workflow_id=workflow.id,
+            trigger_payload={"event_type": event_type, "event_id": event_id, **event_payload},
+            idempotency_key=f"event:{event_id}:workflow:{workflow.id}",
+        )
+        if created:
+            queued.append(run.id)
+    return queued
