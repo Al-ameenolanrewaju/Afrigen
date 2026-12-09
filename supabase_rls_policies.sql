@@ -84,7 +84,21 @@ DECLARE
         'edu_project_versions',
         'edu_production_jobs',
         'edu_media_generation_jobs',
-        'edu_ai_usage_logs'
+        'edu_ai_usage_logs',
+        'v2_brands',
+        'v2_brand_versions',
+        'v2_brand_assets',
+        'v2_campaigns',
+        'v2_campaign_items',
+        'v2_campaign_approvals',
+        'v2_campaign_deliveries',
+        'v2_campaign_events',
+        'v2_workflows',
+        'v2_workflow_versions',
+        'v2_workflow_runs',
+        'v2_workflow_steps',
+        'v2_workflow_step_attempts',
+        'v2_job_outbox'
     ];
     has_service_role BOOLEAN;
     has_anon_role BOOLEAN;
