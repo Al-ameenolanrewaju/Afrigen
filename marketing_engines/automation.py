@@ -2,7 +2,7 @@
 from copy import deepcopy
 from datetime import datetime, timezone
 from marketing_engines.services import DomainError, create_workflow, enqueue_workflow_run
-from marketing_engines.v2_models import V2Workflow
+from marketing_engines.v2_models import V2Workflow, V2WorkflowVersion
 
 
 ALLOWED_TRIGGERS = {"manual", "campaign.approved", "campaign.completed", "schedule"}
