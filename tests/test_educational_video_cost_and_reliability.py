@@ -24,6 +24,7 @@ from models import (
     db,
 )
 from services.edu_editor import (
+    calculate_educational_credit_cost,
     approve_project_for_production,
     create_edu_project_from_script,
     generate_replacement_asset,
@@ -584,3 +585,11 @@ def test_editor_replacement_ai_video_uses_non_kling_fal_and_refunds_on_failure(m
                 idempotency_key="rep-vid-fail-1",
             )
         assert db.session.get(User, uid).credits == 20  # Deducted 10, refunded 10!
+
+
+def test_educational_video_production_cost_is_ten_credits_per_minute():
+    assert calculate_educational_credit_cost(1) == 10
+    assert calculate_educational_credit_cost(2) == 20
+    assert calculate_educational_credit_cost(3) == 30
+    assert calculate_educational_credit_cost(10) == 100
+    assert calculate_educational_credit_cost(30) == 300
