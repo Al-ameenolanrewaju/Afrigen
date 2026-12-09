@@ -161,7 +161,7 @@ def execute_workflow_run(*, run_id, handlers=None):
                     handler = handlers.get(kind)
                     if handler is None:
                         raise WorkflowExecutionError(f"No approved handler configured for step type: {kind}.")
-                    output = handler(config, context, step.idempotency_key)
+                    output = handler(run.tenant_id, config, context, step.idempotency_key)
                 if output is None:
                     output = {}
                 if not isinstance(output, dict):
