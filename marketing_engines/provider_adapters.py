@@ -48,4 +48,7 @@ def existing_social_publishers():
             return result
         return publish
 
-    return {provider: make_handler(provider) for provider in supported}
+    handlers = {provider: make_handler(provider) for provider in supported}
+    if "x" not in handlers and "twitter" in handlers:
+        handlers["x"] = handlers["twitter"]
+    return handlers
