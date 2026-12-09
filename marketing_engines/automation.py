@@ -1,10 +1,11 @@
 """Versioned workflow definition validation and durable run creation."""
 from copy import deepcopy
+from datetime import datetime, timezone
 from marketing_engines.services import DomainError, create_workflow, enqueue_workflow_run
 from marketing_engines.v2_models import V2Workflow
 
 
-ALLOWED_TRIGGERS = {"manual", "campaign.approved", "campaign.completed"}
+ALLOWED_TRIGGERS = {"manual", "campaign.approved", "campaign.completed", "schedule"}
 ALLOWED_STEP_TYPES = {"condition", "delay", "generate_text", "publish_social"}
 
 
@@ -14,6 +15,18 @@ def validate_definition(definition):
     trigger = definition.get("trigger")
     if not isinstance(trigger, dict) or trigger.get("type") not in ALLOWED_TRIGGERS:
         raise DomainError("Workflow trigger is not supported.")
+    if trigger.get("type") == "schedule":
+        at = trigger.get("at")
+        if not isinstance(at, str):
+            raise DomainError("Scheduled workflows require an ISO-8601 trigger.at timestamp.")
+        try:
+            parsed_at = datetime.fromisoformat(at.replace("Z", "+00:00"))
+        except ValueError:
+            raise DomainError("Workflow schedule timestamp is invalid.")
+        if parsed_at.tzinfo is None:
+            raise DomainError("Workflow schedule timestamp must include a timezone.")
+        if parsed_at <= datetime.now(timezone.utc):
+            raise DomainError("Workflow schedule must be in the future.")
     steps = definition.get("steps")
     if not isinstance(steps, list) or not steps or len(steps) > 100:
         raise DomainError("Workflow must contain between 1 and 100 steps.")
@@ -61,6 +74,26 @@ def activate_workflow(*, tenant_id, workflow_id):
     if workflow.status not in ("draft", "paused"):
         raise DomainError("Only draft or paused workflows can be activated.")
     workflow.status = "active"
+    db.session.flush()
+    version = db.session.execute(
+        select(V2WorkflowVersion).where(
+            V2WorkflowVersion.workflow_id == workflow.id,
+            V2WorkflowVersion.version == workflow.current_version,
+        )
+    ).scalar_one_or_none()
+    if version is not None:
+        trigger = (version.definition or {}).get("trigger") or {}
+        if trigger.get("type") == "schedule":
+            scheduled_at = datetime.fromisoformat(trigger["at"].replace("Z", "+00:00"))
+            if scheduled_at <= datetime.now(timezone.utc):
+                raise DomainError("Workflow schedule must still be in the future when activated.")
+            enqueue_workflow_run(
+                tenant_id=tenant_id,
+                workflow_id=workflow.id,
+                trigger_payload={"event_type": "schedule", "scheduled_at": scheduled_at.isoformat()},
+                idempotency_key=f"schedule:{workflow.id}:{version.id}:{int(scheduled_at.timestamp())}",
+                available_at=scheduled_at,
+            )
     db.session.flush()
     return workflow
 
