@@ -6,6 +6,9 @@ from marketing_engines.services import (
     DomainError, create_brand, create_campaign, approve_campaign, schedule_campaign,
 )
 from marketing_engines.automation import create_validated_workflow, activate_workflow, fire_workflow
+from marketing_engines.campaigns import create_campaign_item, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution
+from marketing_engines.campaign_runner import execute_campaign
+from marketing_engines.services import create_brand_asset
 from marketing_engines.v2_models import V2Campaign, V2WorkflowRun
 
 
@@ -126,3 +129,47 @@ def test_workflow_run_is_idempotent(marketing_db):
         assert V2WorkflowRun.query.filter_by(
             idempotency_key="marketing-v2-test-run"
         ).count() == 1
+
+
+
+def test_campaign_approval_and_provider_delivery(marketing_db):
+    user = marketing_db
+    with app.app_context():
+        campaign = create_campaign(
+            tenant_id=user.id, title="Campaign delivery",
+            objective="Publish approved launch message",
+        )
+        approve_campaign_with_event(
+            tenant_id=user.id, campaign_id=campaign.id, actor_id=user.id,
+        )
+        item = create_campaign_item(
+            tenant_id=user.id, campaign_id=campaign.id,
+            channel="facebook", content_kind="post",
+            content={"caption": "A reviewed campaign post"},
+        )
+        approve_campaign_item(tenant_id=user.id, item_id=item.id)
+        queue_campaign_execution(tenant_id=user.id, campaign_id=campaign.id)
+        db.session.commit()
+
+        def publisher(tenant_id, content, idempotency_key, brand_snapshot):
+            assert tenant_id == user.id
+            assert content["caption"] == "A reviewed campaign post"
+            assert idempotency_key.startswith("campaign-item:")
+            return {"ok": True, "id": "remote-123"}
+
+        result = execute_campaign(
+            campaign_id=campaign.id, publisher_handlers={"facebook": publisher}
+        )
+        assert result.status == "completed"
+        assert item.status == "published"
+
+
+def test_brand_asset_rejects_non_https_url(marketing_db):
+    user = marketing_db
+    with app.app_context():
+        brand, _ = create_brand(tenant_id=user.id, name="Asset test")
+        with pytest.raises(DomainError):
+            create_brand_asset(
+                tenant_id=user.id, brand_id=brand.id,
+                asset_kind="logo", storage_url="http://example.com/logo.png",
+            )
