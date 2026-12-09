@@ -11,7 +11,7 @@ from marketing_engines.services import (
     create_brand_asset, list_brand_assets, create_brand_version,
 )
 from marketing_engines.automation import (
-    create_validated_workflow, activate_workflow, fire_workflow,
+    create_validated_workflow, activate_workflow, pause_workflow, fire_workflow,
 )
 from marketing_engines.campaigns import create_campaign_item, generate_campaign_item_content, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery
 from marketing_engines.v2_execution_models import V2CampaignDelivery, V2CampaignEvent
@@ -410,6 +410,21 @@ def post_workflow_activation(workflow_id):
         db.session.rollback()
         return _error(str(exc), 404 if str(exc) == "Workflow not found." else 409)
 
+
+
+
+@marketing_v2_bp.route("/workflows/<workflow_id>/pause", methods=["POST"])
+@login_required
+def post_workflow_pause(workflow_id):
+    try:
+        workflow = pause_workflow(tenant_id=current_user.id, workflow_id=workflow_id)
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "workflow_id": workflow.id, "status": workflow.status})
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if str(exc) == "Workflow not found." else 409)
 
 @marketing_v2_bp.route("/workflows/<workflow_id>/runs", methods=["POST"])
 @login_required
