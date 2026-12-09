@@ -5,7 +5,7 @@ from marketing_engines.v2_models import V2Workflow
 
 
 ALLOWED_TRIGGERS = {"manual", "campaign.approved", "campaign.completed", "schedule"}
-ALLOWED_STEP_TYPES = {"condition", "delay", "generate_text", "generate_image", "send_email", "publish_social", "webhook"}
+ALLOWED_STEP_TYPES = {"condition", "delay", "generate_text", "publish_social"}
 
 
 def validate_definition(definition):
