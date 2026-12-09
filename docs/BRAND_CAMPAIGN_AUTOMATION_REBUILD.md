@@ -53,3 +53,24 @@ Use UUID primary identifiers, indexed tenant IDs, JSONB for versioned structured
 - No redesign of unrelated UI.
 - No automatic social posting without the user's existing approval preferences.
 - No merge to main or production deploy without explicit permission.
+
+
+## Implemented v2 surface
+
+- Authenticated API namespace: `/api/v2/marketing`
+- Brand endpoints: create/list, immutable version creation, asset create/list.
+- Campaign endpoints: create/list, AI copy generation, item approval, campaign approval, schedule and queue execution.
+- Automation endpoints: create/list, activate, manual run; campaign approval/completion events enqueue subscribed workflows.
+- Workflow actions currently implemented: condition guards, durable delay, AI text generation and social publishing through registered existing provider adapters.
+- Dedicated worker entrypoint: `python -m marketing_engines.worker`
+- New schema migration: `migrations/versions/mktv2_20261210_create_marketing_engines_v2.py`
+
+## Worker deployment contract
+
+Deploy the worker as a separate background process only after the v2 migration has been reviewed and applied to a non-production database. The web process and worker share the same application configuration and database. Configure provider credentials exactly as required by the existing connected-account adapters. Do not run a second copy of legacy marketing schedulers as a substitute for the v2 worker.
+
+The worker currently wires existing social publisher adapters and workflow text/social actions. Email, WhatsApp, website publishing, image generation and external webhook actions are deliberately not exposed as executable workflow steps until their consent, billing, security and provider contracts are implemented and tested.
+
+## Verification state
+
+A draft pull request exists for CI/review. No CI workflow run was returned by GitHub for the branch head at the time of this update; tests have been authored but are not yet reported as passing. No production migration, deployment, merge or legacy cutover has been performed.
