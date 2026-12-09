@@ -89,9 +89,9 @@ def _naive_utcnow() -> datetime:
 
 
 def calculate_educational_credit_cost(target_duration_minutes: int) -> int:
-    """Duration-based pricing: 10 credits for minute 1, +5 per extra minute."""
+    """Real FAL video production: 10 credits per selected minute."""
     minutes = max(1, int(target_duration_minutes or 1))
-    return 10 + ((minutes - 1) * 5)
+    return minutes * 10
 
 
 def _text_hash(value: str) -> str:
