@@ -100,7 +100,7 @@ def fail_job(*, job_id, worker_id, error):
 def process_one(*, worker_id, dispatcher, lease_seconds=90):
     """Run one job. Returns False when idle, True when a job was attempted.
 
-    dispatcher(topic, payload, idempotency_key) must be idempotent and should
+    dispatcher(topic, payload, idempotency_key, worker_id) must be idempotent and should
     raise only for retryable failures. Permanent failures should be classified
     and sent to a dead-letter state by the dispatcher policy in a later layer.
     """
@@ -108,7 +108,7 @@ def process_one(*, worker_id, dispatcher, lease_seconds=90):
     if job is None:
         return False
     try:
-        dispatcher(job.topic, job.payload or {}, job.dedupe_key)
+        dispatcher(job.topic, job.payload or {}, job.dedupe_key, worker_id)
     except Exception as exc:
         fail_job(job_id=job.id, worker_id=worker_id, error=exc)
         raise
