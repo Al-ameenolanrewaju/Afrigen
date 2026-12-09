@@ -104,3 +104,45 @@ def approve_campaign_with_event(*, tenant_id, campaign_id, actor_id, note=None):
     ))
     db.session.flush()
     return campaign
+
+
+def generate_campaign_item_content(*, tenant_id, campaign_id, channel, content_kind, creative_brief):
+    campaign = db.session.execute(
+        select(V2Campaign).where(
+            V2Campaign.id == campaign_id,
+            V2Campaign.tenant_id == tenant_id,
+        )
+    ).scalar_one_or_none()
+    if campaign is None:
+        raise DomainError("Campaign not found.")
+    if campaign.status not in ("draft", "pending_approval", "approved"):
+        raise DomainError("Campaign content cannot be generated after execution starts.")
+    if not isinstance(creative_brief, str) or not creative_brief.strip():
+        raise DomainError("A creative brief is required for content generation.")
+    from services.provider_manager import provider_manager
+    brand = campaign.brand_snapshot or {}
+    prompt = (
+        "Create one publication-ready marketing asset. Return only valid JSON with "
+        "keys caption, hashtags, call_to_action, and title. Do not invent factual "
+        "claims, prices, testimonials, or guarantees.\n"
+        f"Channel: {channel}\nFormat: {content_kind}\n"
+        f"Campaign title: {campaign.title}\nObjective: {campaign.objective}\n"
+        f"Brand identity and voice: {brand}\n"
+        f"Creative brief: {creative_brief.strip()}"
+    )
+    raw = provider_manager.generate_text("Campaign creative", [
+        {"role": "system", "content": "You are a careful marketing copywriter. Output valid JSON only."},
+        {"role": "user", "content": prompt},
+    ])
+    import json
+    try:
+        generated = json.loads(raw)
+    except (TypeError, ValueError):
+        raise DomainError("Content generation returned invalid structured content.")
+    if not isinstance(generated, dict) or not isinstance(generated.get("caption"), str) or not generated["caption"].strip():
+        raise DomainError("Content generation did not return a usable caption.")
+    generated["caption"] = generated["caption"].strip()
+    return create_campaign_item(
+        tenant_id=tenant_id, campaign_id=campaign_id,
+        channel=channel, content_kind=content_kind, content=generated,
+    )
