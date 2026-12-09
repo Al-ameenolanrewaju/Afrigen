@@ -15,7 +15,7 @@ def validate_definition(definition):
     if not isinstance(trigger, dict) or trigger.get("type") not in ALLOWED_TRIGGERS:
         raise DomainError("Workflow trigger is not supported.")
     steps = definition.get("steps")
-    if not isinstance(steps, list) or len(steps) > 100:
+    if not isinstance(steps, list) or not steps or len(steps) > 100:
         raise DomainError("Workflow must contain between 1 and 100 steps.")
     seen = set()
     normalized = []
