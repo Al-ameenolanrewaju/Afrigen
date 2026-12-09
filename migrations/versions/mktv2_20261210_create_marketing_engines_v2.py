@@ -271,12 +271,21 @@ def upgrade():
         for table in tables:
             op.execute(sa.text(f'ALTER TABLE public."{table}" ENABLE ROW LEVEL SECURITY'))
             op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM PUBLIC'))
-            op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM anon'))
-            op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM authenticated'))
-            op.execute(sa.text(
-                f'CREATE POLICY "{table}_service_role_all" ON public."{table}" '
-                'FOR ALL TO service_role USING (true) WITH CHECK (true)'
-            ))
+            op.execute(sa.text(f"""
+                DO $
+                BEGIN
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+                        EXECUTE 'REVOKE ALL ON TABLE public."{table}" FROM anon';
+                    END IF;
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+                        EXECUTE 'REVOKE ALL ON TABLE public."{table}" FROM authenticated';
+                    END IF;
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+                        EXECUTE 'CREATE POLICY "{table}_service_role_all" ON public."{table}" FOR ALL TO service_role USING (true) WITH CHECK (true)';
+                    END IF;
+                END
+                $;
+            """))
 
 
 def downgrade():
