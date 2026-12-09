@@ -13,7 +13,7 @@ from marketing_engines.services import (
 from marketing_engines.automation import (
     create_validated_workflow, activate_workflow, fire_workflow,
 )
-from marketing_engines.campaigns import create_campaign_item, generate_campaign_item_content, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution
+from marketing_engines.campaigns import create_campaign_item, generate_campaign_item_content, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery
 from marketing_engines.v2_execution_models import V2CampaignDelivery, V2CampaignEvent
 from marketing_engines.v2_models import V2Brand, V2Campaign, V2Workflow, V2WorkflowRun, V2WorkflowVersion
 
@@ -307,6 +307,29 @@ def post_campaign_item(campaign_id):
         db.session.rollback()
         return _error(str(exc), 404 if str(exc) == "Campaign not found." else 400)
 
+
+
+
+@marketing_v2_bp.route("/campaigns/<campaign_id>/items/<item_id>/retry", methods=["POST"])
+@login_required
+def post_campaign_delivery_retry(campaign_id, item_id):
+    data = _json_object() or {}
+    try:
+        campaign, item, delivery = retry_campaign_delivery(
+            tenant_id=current_user.id,
+            campaign_id=campaign_id,
+            item_id=item_id,
+            confirmed_not_published=data.get("confirmed_not_published"),
+        )
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "campaign_id": campaign.id,
+                        "item_id": item.id, "delivery_id": delivery.id,
+                        "status": "queued_for_retry"}), 202
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if "not found" in str(exc).lower() else 409)
 
 @marketing_v2_bp.route("/campaign-items/<item_id>/approve", methods=["POST"])
 @login_required
