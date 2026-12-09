@@ -485,12 +485,45 @@ def script_studio_generate():
             scene_media_hints=lesson.get("scene_media_hints"),
         )
         redirect_url = url_for("edu_editor.editor", project_id=project.id)
+        credit_cost = calculate_educational_credit_cost(target_duration_minutes)
+
+        # Optional one-prompt production path. The existing editor-first path remains
+        # unchanged for customers who want to review and manually edit their lesson.
+        if payload.get("production_mode") == "direct":
+            from services.edu_editor import (
+                approve_project_for_production,
+                submit_approved_project_for_production,
+            )
+            approve_project_for_production(project, current_user.id)
+            queued, production = submit_approved_project_for_production(
+                current_app._get_current_object(),
+                project,
+                current_user.id,
+                idempotency_key=f"edu-prompt-direct:{project.id}",
+                sync=bool(current_app.config.get("TESTING")),
+            )
+            if not queued:
+                status_code = int(production.pop("status_code", 400))
+                return jsonify({
+                    "ok": False, "project_id": project.id,
+                    "redirect_url": redirect_url, "credit_cost": credit_cost,
+                    **production,
+                }), status_code
+            return jsonify({
+                "ok": True, "project_id": project.id, "redirect_url": redirect_url,
+                "scenes": len(project.scenes), "credit_cost": credit_cost,
+                "status": production.get("status", "queued"),
+                "job_id": production.get("job_id"),
+                "edu_job_id": production.get("edu_job_id"),
+                "message": "Your educational video is queued for production.",
+            }), 202
+
         return jsonify({
             "ok": True,
             "project_id": project.id,
             "redirect_url": redirect_url,
             "scenes": len(project.scenes),
-            "credit_cost": calculate_educational_credit_cost(target_duration_minutes),
+            "credit_cost": credit_cost,
             "status": project.status,
             "message": "Storyboard ready! Opening the Hybrid Educational Editor.",
         }), 201
