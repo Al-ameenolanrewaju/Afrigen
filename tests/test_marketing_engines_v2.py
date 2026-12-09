@@ -10,6 +10,8 @@ from marketing_engines.campaigns import create_campaign_item, approve_campaign_i
 from marketing_engines.campaign_runner import execute_campaign
 from marketing_engines.services import create_brand_asset
 from marketing_engines.v2_models import V2Campaign, V2WorkflowRun
+from marketing_engines.v2_execution_models import V2WorkflowStep
+from marketing_engines.workflow_runner import execute_workflow_run
 
 
 @pytest.fixture()
@@ -192,3 +194,41 @@ def test_brand_asset_rejects_non_https_url(marketing_db):
                 tenant_id=user.id, brand_id=brand.id,
                 asset_kind="logo", storage_url="http://example.com/logo.png",
             )
+
+
+
+def test_workflow_condition_can_skip_action(marketing_db):
+    user = marketing_db
+    definition = {
+        "trigger": {"type": "manual"},
+        "steps": [{
+            "key": "conditional-copy",
+            "type": "generate_text",
+            "config": {
+                "prompt": "This must not run",
+                "when": {"path": "trigger.enabled", "operator": "equals", "value": True},
+            },
+        }],
+    }
+    with app.app_context():
+        workflow, _ = create_validated_workflow(
+            tenant_id=user.id, name="Conditional workflow", definition=definition
+        )
+        activate_workflow(tenant_id=user.id, workflow_id=workflow.id)
+        run, _ = fire_workflow(
+            tenant_id=user.id, workflow_id=workflow.id,
+            trigger_payload={"enabled": False},
+            idempotency_key="marketing-v2-condition-run",
+        )
+        db.session.commit()
+
+        def must_not_run(*_args):
+            raise AssertionError("Conditionally skipped action was executed.")
+
+        completed = execute_workflow_run(
+            run_id=run.id, handlers={"generate_text": must_not_run},
+            worker_id="test-worker",
+        )
+        step = V2WorkflowStep.query.filter_by(run_id=run.id, step_key="conditional-copy").one()
+        assert completed.status == "succeeded"
+        assert step.status == "skipped"
