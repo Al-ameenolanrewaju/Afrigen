@@ -12,6 +12,7 @@ from marketing_engines.services import (
 from marketing_engines.automation import (
     create_validated_workflow, activate_workflow, fire_workflow,
 )
+from marketing_engines.campaigns import create_campaign_item, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution
 from marketing_engines.v2_models import V2Brand, V2Campaign, V2Workflow
 
 marketing_v2_bp = Blueprint("marketing_v2", __name__)
@@ -117,7 +118,7 @@ def post_campaign():
 @login_required
 def post_campaign_approval(campaign_id):
     try:
-        campaign = approve_campaign(tenant_id=current_user.id, campaign_id=campaign_id)
+        campaign = approve_campaign_with_event(tenant_id=current_user.id, campaign_id=campaign_id, actor_id=current_user.id, note=(_json_object() or {}).get("note"))
         from models import db
         db.session.commit()
         return jsonify({"ok": True, "campaign_id": campaign.id, "status": campaign.status})
@@ -153,6 +154,59 @@ def post_campaign_schedule(campaign_id):
         db.session.rollback()
         raise
 
+
+
+
+@marketing_v2_bp.route("/campaigns/<campaign_id>/items", methods=["POST"])
+@login_required
+def post_campaign_item(campaign_id):
+    data = _json_object()
+    if data is None:
+        return _error("A JSON object is required.")
+    try:
+        item = create_campaign_item(
+            tenant_id=current_user.id, campaign_id=campaign_id,
+            channel=data.get("channel"), content_kind=data.get("content_kind", "post"),
+            content=data.get("content"),
+        )
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "item": {
+            "id": item.id, "channel": item.channel,
+            "content_kind": item.content_kind, "status": item.status,
+        }}), 201
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if str(exc) == "Campaign not found." else 400)
+
+
+@marketing_v2_bp.route("/campaign-items/<item_id>/approve", methods=["POST"])
+@login_required
+def post_campaign_item_approval(item_id):
+    try:
+        item = approve_campaign_item(tenant_id=current_user.id, item_id=item_id)
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "item_id": item.id, "status": item.status})
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if str(exc) == "Campaign item not found." else 409)
+
+
+@marketing_v2_bp.route("/campaigns/<campaign_id>/execute", methods=["POST"])
+@login_required
+def post_campaign_execution(campaign_id):
+    try:
+        campaign = queue_campaign_execution(tenant_id=current_user.id, campaign_id=campaign_id)
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "campaign_id": campaign.id, "status": campaign.status}), 202
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if str(exc) == "Campaign not found." else 409)
 
 @marketing_v2_bp.route("/workflows", methods=["GET"])
 @login_required
