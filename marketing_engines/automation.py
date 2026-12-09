@@ -151,3 +151,22 @@ def fire_event_workflows(*, tenant_id, event_type, event_id, payload=None):
         if created:
             queued.append(run.id)
     return queued
+
+
+
+def pause_workflow(*, tenant_id, workflow_id):
+    from sqlalchemy import select
+    from models import db
+    workflow = db.session.execute(
+        select(V2Workflow).where(
+            V2Workflow.id == workflow_id,
+            V2Workflow.tenant_id == tenant_id,
+        ).with_for_update()
+    ).scalar_one_or_none()
+    if workflow is None:
+        raise DomainError("Workflow not found.")
+    if workflow.status != "active":
+        raise DomainError("Only active workflows can be paused.")
+    workflow.status = "paused"
+    db.session.flush()
+    return workflow
