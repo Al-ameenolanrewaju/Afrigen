@@ -272,7 +272,7 @@ def upgrade():
             op.execute(sa.text(f'ALTER TABLE public."{table}" ENABLE ROW LEVEL SECURITY'))
             op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM PUBLIC'))
             op.execute(sa.text(f"""
-                DO $
+                DO $body$
                 BEGIN
                     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
                         EXECUTE 'REVOKE ALL ON TABLE public."{table}" FROM anon';
@@ -284,7 +284,7 @@ def upgrade():
                         EXECUTE 'CREATE POLICY "{table}_service_role_all" ON public."{table}" FOR ALL TO service_role USING (true) WITH CHECK (true)';
                     END IF;
                 END
-                $;
+                $body$;
             """))
 
 
