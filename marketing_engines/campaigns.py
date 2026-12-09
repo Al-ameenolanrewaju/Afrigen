@@ -6,7 +6,7 @@ from sqlalchemy import select
 from models import db
 from marketing_engines.services import DomainError, utcnow
 from marketing_engines.v2_models import V2Campaign, V2CampaignItem, V2JobOutbox
-from marketing_engines.v2_execution_models import V2CampaignEvent, V2CampaignApproval
+from marketing_engines.v2_execution_models import V2CampaignEvent, V2CampaignApproval, V2CampaignDelivery
 
 
 ALLOWED_CHANNELS = {"facebook", "instagram", "linkedin", "x", "whatsapp", "email", "website"}
@@ -173,3 +173,61 @@ def generate_campaign_item_content(*, tenant_id, campaign_id, channel, content_k
         tenant_id=tenant_id, campaign_id=campaign_id,
         channel=channel, content_kind=content_kind, content=generated,
     )
+
+
+
+def retry_campaign_delivery(*, tenant_id, campaign_id, item_id, confirmed_not_published):
+    if confirmed_not_published is not True:
+        raise DomainError("Explicit confirmation that the post is not published is required.")
+    item = db.session.execute(
+        select(V2CampaignItem)
+        .join(V2Campaign, V2Campaign.id == V2CampaignItem.campaign_id)
+        .where(
+            V2CampaignItem.id == item_id,
+            V2Campaign.id == campaign_id,
+            V2Campaign.tenant_id == tenant_id,
+        )
+        .with_for_update()
+    ).scalar_one_or_none()
+    if item is None:
+        raise DomainError("Campaign item not found.")
+    delivery = db.session.execute(
+        select(V2CampaignDelivery).where(
+            V2CampaignDelivery.campaign_item_id == item.id
+        ).with_for_update()
+    ).scalar_one_or_none()
+    if delivery is None or delivery.status not in ("failed", "unknown"):
+        raise DomainError("Only failed or uncertain deliveries can be manually retried.")
+    campaign = db.session.execute(
+        select(V2Campaign).where(
+            V2Campaign.id == campaign_id,
+            V2Campaign.tenant_id == tenant_id,
+        ).with_for_update()
+    ).scalar_one_or_none()
+    if campaign is None:
+        raise DomainError("Campaign not found.")
+
+    delivery.status = "pending"
+    delivery.last_error = None
+    delivery.lease_owner = None
+    delivery.lease_expires_at = None
+    item.status = "approved"
+    campaign.status = "approved"
+    campaign.completed_at = None
+    retry_key = f"campaign.execute:{campaign.id}:manual-retry:{delivery.id}:{delivery.attempts + 1}"
+    db.session.add(V2JobOutbox(
+        tenant_id=tenant_id,
+        topic="campaign.execute",
+        payload={"campaign_id": campaign.id},
+        dedupe_key=retry_key,
+        status="pending",
+        available_at=utcnow(),
+    ))
+    db.session.add(V2CampaignEvent(
+        campaign_id=campaign.id, tenant_id=tenant_id,
+        event_type="delivery.manual_retry_requested",
+        payload={"item_id": item.id, "delivery_id": delivery.id},
+        actor_id=tenant_id,
+    ))
+    db.session.flush()
+    return campaign, item, delivery
