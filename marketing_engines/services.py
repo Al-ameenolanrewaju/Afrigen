@@ -33,6 +33,14 @@ def _required_text(value, field, limit):
     return value
 
 
+def _json_dict(value, field):
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise DomainError(f"{field} must be a JSON object.")
+    return deepcopy(value)
+
+
 def create_brand(*, tenant_id, name, identity=None, voice=None,
                  audience=None, channels=None, guidelines=None):
     name = _required_text(name, "Brand name", 160)
@@ -43,11 +51,11 @@ def create_brand(*, tenant_id, name, identity=None, voice=None,
     version = V2BrandVersion(
         brand_id=brand.id,
         version=1,
-        identity=deepcopy(identity or {}),
-        voice=deepcopy(voice or {}),
-        audience=deepcopy(audience or {}),
-        channels=deepcopy(channels or {}),
-        guidelines=deepcopy(guidelines or {}),
+        identity=_json_dict(identity, "Brand identity"),
+        voice=_json_dict(voice, "Brand voice"),
+        audience=_json_dict(audience, "Brand audience"),
+        channels=_json_dict(channels, "Brand channels"),
+        guidelines=_json_dict(guidelines, "Brand guidelines"),
         created_by=tenant_id,
     )
     db.session.add(version)
@@ -79,11 +87,11 @@ def create_brand_version(*, tenant_id, brand_id, identity=None, voice=None,
     version = V2BrandVersion(
         brand_id=brand.id,
         version=version_number,
-        identity=deepcopy(identity if identity is not None else (latest.identity if latest else {})),
-        voice=deepcopy(voice if voice is not None else (latest.voice if latest else {})),
-        audience=deepcopy(audience if audience is not None else (latest.audience if latest else {})),
-        channels=deepcopy(channels if channels is not None else (latest.channels if latest else {})),
-        guidelines=deepcopy(guidelines if guidelines is not None else (latest.guidelines if latest else {})),
+        identity=_json_dict(identity if identity is not None else (latest.identity if latest else {}), "Brand identity"),
+        voice=_json_dict(voice if voice is not None else (latest.voice if latest else {}), "Brand voice"),
+        audience=_json_dict(audience if audience is not None else (latest.audience if latest else {}), "Brand audience"),
+        channels=_json_dict(channels if channels is not None else (latest.channels if latest else {}), "Brand channels"),
+        guidelines=_json_dict(guidelines if guidelines is not None else (latest.guidelines if latest else {}), "Brand guidelines"),
         created_by=tenant_id,
     )
     db.session.add(version)
@@ -130,7 +138,7 @@ def create_campaign(*, tenant_id, title, objective, brand_id=None, brief=None):
         brand_version_id=version.id if version else None,
         title=title,
         objective=objective,
-        brief=deepcopy(brief or {}),
+        brief=_json_dict(brief, "Campaign brief"),
         brand_snapshot=snapshot,
         status="draft",
     )
@@ -297,7 +305,7 @@ def create_brand_asset(*, tenant_id, brand_id, asset_kind, storage_url, metadata
         raise DomainError("Brand not found.")
     asset = V2BrandAsset(
         brand_id=brand.id, asset_kind=asset_kind,
-        storage_url=storage_url, metadata_json=deepcopy(metadata or {}),
+        storage_url=storage_url, metadata_json=_json_dict(metadata, "Asset metadata"),
     )
     db.session.add(asset)
     db.session.flush()
