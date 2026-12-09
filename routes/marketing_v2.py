@@ -14,7 +14,8 @@ from marketing_engines.automation import (
     create_validated_workflow, activate_workflow, fire_workflow,
 )
 from marketing_engines.campaigns import create_campaign_item, generate_campaign_item_content, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution
-from marketing_engines.v2_models import V2Brand, V2Campaign, V2Workflow
+from marketing_engines.v2_execution_models import V2CampaignDelivery, V2CampaignEvent
+from marketing_engines.v2_models import V2Brand, V2Campaign, V2Workflow, V2WorkflowRun, V2WorkflowVersion
 
 marketing_v2_bp = Blueprint("marketing_v2", __name__)
 
@@ -176,6 +177,62 @@ def post_campaign():
         db.session.rollback()
         raise
 
+
+
+
+@marketing_v2_bp.route("/campaigns/<campaign_id>", methods=["GET"])
+@login_required
+def get_campaign_detail(campaign_id):
+    campaign = V2Campaign.query.filter_by(id=campaign_id, tenant_id=current_user.id).first()
+    if campaign is None:
+        return _error("Campaign not found.", 404)
+    from marketing_engines.v2_models import V2CampaignItem
+    items = V2CampaignItem.query.filter_by(campaign_id=campaign.id).order_by(V2CampaignItem.created_at.asc()).all()
+    events = V2CampaignEvent.query.filter_by(campaign_id=campaign.id).order_by(V2CampaignEvent.created_at.desc()).limit(100).all()
+    deliveries = V2CampaignDelivery.query.join(
+        V2CampaignItem, V2CampaignItem.id == V2CampaignDelivery.campaign_item_id
+    ).filter(V2CampaignItem.campaign_id == campaign.id).all()
+    return jsonify({"ok": True, "campaign": {
+        "id": campaign.id, "title": campaign.title, "objective": campaign.objective,
+        "status": campaign.status, "brief": campaign.brief,
+        "brand_snapshot": campaign.brand_snapshot,
+        "scheduled_at": campaign.scheduled_at.isoformat() if campaign.scheduled_at else None,
+        "created_at": campaign.created_at.isoformat() if campaign.created_at else None,
+        "items": [{
+            "id": item.id, "channel": item.channel, "content_kind": item.content_kind,
+            "content": item.content, "status": item.status,
+            "scheduled_at": item.scheduled_at.isoformat() if item.scheduled_at else None,
+        } for item in items],
+        "deliveries": [{
+            "id": delivery.id, "item_id": delivery.campaign_item_id,
+            "provider": delivery.provider, "status": delivery.status,
+            "provider_reference": delivery.provider_reference,
+            "attempts": delivery.attempts, "last_error": delivery.last_error,
+            "published_at": delivery.published_at.isoformat() if delivery.published_at else None,
+        } for delivery in deliveries],
+        "events": [{
+            "type": event.event_type, "payload": event.payload,
+            "created_at": event.created_at.isoformat() if event.created_at else None,
+        } for event in events],
+    }})
+
+
+@marketing_v2_bp.route("/workflows/<workflow_id>/runs", methods=["GET"])
+@login_required
+def get_workflow_runs(workflow_id):
+    workflow = V2Workflow.query.filter_by(id=workflow_id, tenant_id=current_user.id).first()
+    if workflow is None:
+        return _error("Workflow not found.", 404)
+    runs = V2WorkflowRun.query.filter_by(
+        workflow_id=workflow.id, tenant_id=current_user.id
+    ).order_by(V2WorkflowRun.created_at.desc()).limit(100).all()
+    return jsonify({"ok": True, "runs": [{
+        "id": run.id, "status": run.status, "attempts": run.attempts,
+        "trigger": run.trigger_payload, "context": run.context,
+        "last_error": run.last_error_message,
+        "created_at": run.created_at.isoformat() if run.created_at else None,
+        "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+    } for run in runs]})
 
 @marketing_v2_bp.route("/campaigns/<campaign_id>/approve", methods=["POST"])
 @login_required
