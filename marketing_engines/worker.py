@@ -13,6 +13,7 @@ from models import db
 from marketing_engines.dispatcher import build_dispatcher
 from marketing_engines.outbox_worker import process_one
 from marketing_engines.provider_adapters import existing_social_publishers
+from marketing_engines.workflow_handlers import existing_workflow_handlers
 
 logger = logging.getLogger("marketing_v2_worker")
 _STOP = False
@@ -28,7 +29,7 @@ def run_forever(*, poll_seconds=2, worker_id=None, workflow_handlers=None):
     worker_id = worker_id or os.environ.get("MARKETING_V2_WORKER_ID") or f"marketing-v2-{os.getpid()}"
     dispatcher = build_dispatcher(
         campaign_publishers=existing_social_publishers(),
-        workflow_handlers=workflow_handlers or {},
+        workflow_handlers=workflow_handlers or existing_workflow_handlers(),
     )
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
