@@ -11,6 +11,12 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+def _as_utc(value):
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
 def execute_campaign(*, campaign_id, publisher_handlers):
     campaign = db.session.execute(
         select(V2Campaign).where(V2Campaign.id == campaign_id).with_for_update()
@@ -21,7 +27,7 @@ def execute_campaign(*, campaign_id, publisher_handlers):
         return campaign
     if campaign.status not in ("approved", "scheduled", "running"):
         raise ValueError("Campaign is not approved for execution.")
-    if campaign.scheduled_at and campaign.scheduled_at > _now():
+    if campaign.scheduled_at and _as_utc(campaign.scheduled_at) > _now():
         raise ValueError("Campaign is not due yet.")
 
     campaign.status = "running"
@@ -55,7 +61,7 @@ def execute_campaign(*, campaign_id, publisher_handlers):
             item.status = "published"
             db.session.commit()
             continue
-        if delivery and delivery.status == "leased" and delivery.lease_expires_at and delivery.lease_expires_at > _now():
+        if delivery and delivery.status == "leased" and delivery.lease_expires_at and _as_utc(delivery.lease_expires_at) > _now():
             raise RuntimeError("Campaign delivery is already leased by another worker.")
         if delivery is None:
             delivery = V2CampaignDelivery(
