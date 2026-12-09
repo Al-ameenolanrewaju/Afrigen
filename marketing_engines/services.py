@@ -1,0 +1,272 @@
+"""Application services for the isolated v2 marketing domains.
+
+Functions flush but do not commit; transaction boundaries belong to the caller.
+"""
+from copy import deepcopy
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from models import db
+from marketing_engines.v2_models import (
+    V2Brand, V2BrandVersion, V2Campaign, V2Workflow,
+    V2WorkflowVersion, V2WorkflowRun, V2JobOutbox,
+)
+
+
+class DomainError(ValueError):
+    """A safe, expected domain validation or authorization failure."""
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+def _required_text(value, field, limit):
+    if not isinstance(value, str) or not value.strip():
+        raise DomainError(f"{field} is required.")
+    value = value.strip()
+    if len(value) > limit:
+        raise DomainError(f"{field} must be {limit} characters or fewer.")
+    return value
+
+
+def create_brand(*, tenant_id, name, identity=None, voice=None,
+                 audience=None, channels=None, guidelines=None):
+    name = _required_text(name, "Brand name", 160)
+    brand = V2Brand(tenant_id=tenant_id, name=name, status="active")
+    db.session.add(brand)
+    db.session.flush()
+
+    version = V2BrandVersion(
+        brand_id=brand.id,
+        version=1,
+        identity=deepcopy(identity or {}),
+        voice=deepcopy(voice or {}),
+        audience=deepcopy(audience or {}),
+        channels=deepcopy(channels or {}),
+        guidelines=deepcopy(guidelines or {}),
+        created_by=tenant_id,
+    )
+    db.session.add(version)
+    db.session.flush()
+    brand.current_version_id = version.id
+    db.session.flush()
+    return brand, version
+
+
+def create_brand_version(*, tenant_id, brand_id, identity=None, voice=None,
+                         audience=None, channels=None, guidelines=None):
+    brand = db.session.execute(
+        select(V2Brand).where(
+            V2Brand.id == brand_id,
+            V2Brand.tenant_id == tenant_id,
+            V2Brand.status == "active",
+        ).with_for_update()
+    ).scalar_one_or_none()
+    if brand is None:
+        raise DomainError("Brand not found.")
+
+    latest = db.session.execute(
+        select(V2BrandVersion)
+        .where(V2BrandVersion.brand_id == brand.id)
+        .order_by(V2BrandVersion.version.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    version_number = (latest.version if latest else 0) + 1
+    version = V2BrandVersion(
+        brand_id=brand.id,
+        version=version_number,
+        identity=deepcopy(identity if identity is not None else (latest.identity if latest else {})),
+        voice=deepcopy(voice if voice is not None else (latest.voice if latest else {})),
+        audience=deepcopy(audience if audience is not None else (latest.audience if latest else {})),
+        channels=deepcopy(channels if channels is not None else (latest.channels if latest else {})),
+        guidelines=deepcopy(guidelines if guidelines is not None else (latest.guidelines if latest else {})),
+        created_by=tenant_id,
+    )
+    db.session.add(version)
+    db.session.flush()
+    brand.current_version_id = version.id
+    db.session.flush()
+    return brand, version
+
+
+def create_campaign(*, tenant_id, title, objective, brand_id=None, brief=None):
+    title = _required_text(title, "Campaign title", 200)
+    objective = _required_text(objective, "Campaign objective", 10000)
+    brand = None
+    version = None
+    snapshot = {}
+    if brand_id:
+        brand = db.session.execute(
+            select(V2Brand).where(
+                V2Brand.id == brand_id,
+                V2Brand.tenant_id == tenant_id,
+                V2Brand.status == "active",
+            )
+        ).scalar_one_or_none()
+        if brand is None:
+            raise DomainError("Brand not found.")
+        if brand.current_version_id:
+            version = db.session.get(V2BrandVersion, brand.current_version_id)
+            if version is None or version.brand_id != brand.id:
+                raise DomainError("Brand version is unavailable.")
+            snapshot = {
+                "brand_id": brand.id,
+                "brand_version_id": version.id,
+                "version": version.version,
+                "identity": deepcopy(version.identity or {}),
+                "voice": deepcopy(version.voice or {}),
+                "audience": deepcopy(version.audience or {}),
+                "channels": deepcopy(version.channels or {}),
+                "guidelines": deepcopy(version.guidelines or {}),
+            }
+
+    campaign = V2Campaign(
+        tenant_id=tenant_id,
+        brand_id=brand.id if brand else None,
+        brand_version_id=version.id if version else None,
+        title=title,
+        objective=objective,
+        brief=deepcopy(brief or {}),
+        brand_snapshot=snapshot,
+        status="draft",
+    )
+    db.session.add(campaign)
+    db.session.flush()
+    return campaign
+
+
+def approve_campaign(*, tenant_id, campaign_id):
+    campaign = db.session.execute(
+        select(V2Campaign).where(
+            V2Campaign.id == campaign_id,
+            V2Campaign.tenant_id == tenant_id,
+        ).with_for_update()
+    ).scalar_one_or_none()
+    if campaign is None:
+        raise DomainError("Campaign not found.")
+    if campaign.status not in ("draft", "pending_approval"):
+        raise DomainError("Only draft campaigns can be approved.")
+    campaign.status = "approved"
+    campaign.approved_at = utcnow()
+    db.session.flush()
+    return campaign
+
+
+def schedule_campaign(*, tenant_id, campaign_id, scheduled_at):
+    if not isinstance(scheduled_at, datetime) or scheduled_at.tzinfo is None:
+        raise DomainError("scheduled_at must be a timezone-aware datetime.")
+    if scheduled_at <= utcnow():
+        raise DomainError("Campaign schedule must be in the future.")
+    campaign = db.session.execute(
+        select(V2Campaign).where(
+            V2Campaign.id == campaign_id,
+            V2Campaign.tenant_id == tenant_id,
+        ).with_for_update()
+    ).scalar_one_or_none()
+    if campaign is None:
+        raise DomainError("Campaign not found.")
+    if campaign.status != "approved":
+        raise DomainError("Campaign must be approved before scheduling.")
+    campaign.status = "scheduled"
+    campaign.scheduled_at = scheduled_at.astimezone(timezone.utc)
+    db.session.add(V2JobOutbox(
+        tenant_id=tenant_id,
+        topic="campaign.execute",
+        payload={"campaign_id": campaign.id},
+        dedupe_key=f"campaign.execute:{campaign.id}",
+        status="pending",
+        available_at=campaign.scheduled_at,
+    ))
+    db.session.flush()
+    return campaign
+
+
+def create_workflow(*, tenant_id, name, definition, description=None):
+    name = _required_text(name, "Workflow name", 160)
+    if not isinstance(definition, dict) or not isinstance(definition.get("steps"), list):
+        raise DomainError("Workflow definition must contain a steps list.")
+    workflow = V2Workflow(
+        tenant_id=tenant_id,
+        name=name,
+        description=(description or "").strip() or None,
+        status="draft",
+        current_version=1,
+    )
+    db.session.add(workflow)
+    db.session.flush()
+    version = V2WorkflowVersion(
+        workflow_id=workflow.id,
+        version=1,
+        definition=deepcopy(definition),
+    )
+    db.session.add(version)
+    db.session.flush()
+    return workflow, version
+
+
+def enqueue_workflow_run(*, tenant_id, workflow_id, trigger_payload=None,
+                         idempotency_key):
+    idempotency_key = _required_text(idempotency_key, "Idempotency key", 200)
+    workflow = db.session.execute(
+        select(V2Workflow).where(
+            V2Workflow.id == workflow_id,
+            V2Workflow.tenant_id == tenant_id,
+            V2Workflow.status == "active",
+        )
+    ).scalar_one_or_none()
+    if workflow is None:
+        raise DomainError("Active workflow not found.")
+    version = db.session.execute(
+        select(V2WorkflowVersion).where(
+            V2WorkflowVersion.workflow_id == workflow.id,
+            V2WorkflowVersion.version == workflow.current_version,
+        )
+    ).scalar_one_or_none()
+    if version is None:
+        raise DomainError("Workflow version is unavailable.")
+
+    existing = db.session.execute(
+        select(V2WorkflowRun).where(
+            V2WorkflowRun.idempotency_key == idempotency_key
+        )
+    ).scalar_one_or_none()
+    if existing:
+        if existing.tenant_id != tenant_id or existing.workflow_id != workflow.id:
+            raise DomainError("Idempotency key is already in use.")
+        return existing, False
+
+    run = V2WorkflowRun(
+        workflow_id=workflow.id,
+        workflow_version_id=version.id,
+        tenant_id=tenant_id,
+        trigger_payload=deepcopy(trigger_payload or {}),
+        context={},
+        status="queued",
+        idempotency_key=idempotency_key,
+        available_at=utcnow(),
+    )
+    db.session.add(run)
+    db.session.add(V2JobOutbox(
+        tenant_id=tenant_id,
+        topic="workflow.execute",
+        payload={"run_id": run.id},
+        dedupe_key=f"workflow.execute:{idempotency_key}",
+        status="pending",
+    ))
+    try:
+        db.session.flush()
+    except IntegrityError:
+        db.session.rollback()
+        existing = db.session.execute(
+            select(V2WorkflowRun).where(
+                V2WorkflowRun.idempotency_key == idempotency_key
+            )
+        ).scalar_one_or_none()
+        if existing and existing.tenant_id == tenant_id and existing.workflow_id == workflow.id:
+            return existing, False
+        raise
+    return run, True
