@@ -219,6 +219,7 @@ def create_workflow(*, tenant_id, name, definition, description=None):
 def enqueue_workflow_run(*, tenant_id, workflow_id, trigger_payload=None,
                          idempotency_key, available_at=None):
     idempotency_key = _required_text(idempotency_key, "Idempotency key", 200)
+    trigger_payload = _json_dict(trigger_payload, "Workflow trigger payload")
     if available_at is None:
         available_at = utcnow()
     if not isinstance(available_at, datetime) or available_at.tzinfo is None:
