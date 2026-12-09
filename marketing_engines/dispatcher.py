@@ -16,7 +16,7 @@ def build_dispatcher(*, campaign_publishers=None, workflow_handlers=None):
     campaign_publishers = campaign_publishers or {}
     workflow_handlers = workflow_handlers or {}
 
-    def dispatch(topic, payload, idempotency_key):
+    def dispatch(topic, payload, idempotency_key, worker_id="marketing-v2-worker"):
         if not isinstance(payload, dict):
             raise ValueError("Marketing job payload must be an object.")
         if topic == "campaign.execute":
@@ -32,7 +32,7 @@ def build_dispatcher(*, campaign_publishers=None, workflow_handlers=None):
             run_id = payload.get("run_id")
             if not run_id:
                 raise ValueError(f"{topic} requires run_id.")
-            execute_workflow_run(run_id=run_id, handlers=workflow_handlers)
+            execute_workflow_run(run_id=run_id, handlers=workflow_handlers, worker_id=worker_id)
             return
         raise UnsupportedMarketingJob(f"Unsupported marketing job topic: {topic}")
 
