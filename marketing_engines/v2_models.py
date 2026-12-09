@@ -25,10 +25,6 @@ def _utcnow():
 
 class V2Brand(db.Model):
     __tablename__ = "v2_brands"
-    __table_args__ = (
-        Index("ix_v2_brands_tenant_status", "tenant_id", "status"),
-    )
-
     id = db.Column(db.String(36), primary_key=True, default=_uuid)
     tenant_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     name = db.Column(db.String(160), nullable=False)
