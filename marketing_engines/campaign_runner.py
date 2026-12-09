@@ -77,7 +77,7 @@ def execute_campaign(*, campaign_id, publisher_handlers):
 
         delivery.status = "leased"
         delivery.lease_owner = "campaign-runner"
-        delivery.lease_expires_at = _now() + timedelta(minutes=5)
+        delivery.lease_expires_at = _now() + timedelta(minutes=15)
         delivery.attempts += 1
         item.status = "publishing"
         db.session.commit()
