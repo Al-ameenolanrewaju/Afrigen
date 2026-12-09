@@ -1,4 +1,5 @@
 import pytest
+from datetime import datetime, timezone, timedelta
 
 from app import app
 from models import db, User
@@ -9,7 +10,7 @@ from marketing_engines.automation import create_validated_workflow, activate_wor
 from marketing_engines.campaigns import create_campaign_item, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution
 from marketing_engines.campaign_runner import execute_campaign
 from marketing_engines.services import create_brand_asset
-from marketing_engines.v2_models import V2Campaign, V2WorkflowRun
+from marketing_engines.v2_models import V2Campaign, V2WorkflowRun, V2JobOutbox
 from marketing_engines.v2_execution_models import V2WorkflowStep
 from marketing_engines.workflow_runner import execute_workflow_run
 
@@ -232,3 +233,25 @@ def test_workflow_condition_can_skip_action(marketing_db):
         step = V2WorkflowStep.query.filter_by(run_id=run.id, step_key="conditional-copy").one()
         assert completed.status == "succeeded"
         assert step.status == "skipped"
+
+
+
+def test_scheduled_workflow_creates_delayed_outbox_job(marketing_db):
+    user = marketing_db
+    scheduled_at = datetime.now(timezone.utc) + timedelta(hours=1)
+    definition = {
+        "trigger": {"type": "schedule", "at": scheduled_at.isoformat()},
+        "steps": [{"key": "scheduled-copy", "type": "generate_text", "config": {"prompt": "Prepare a campaign summary"}}],
+    }
+    with app.app_context():
+        workflow, _ = create_validated_workflow(
+            tenant_id=user.id, name="Scheduled workflow", definition=definition
+        )
+        activate_workflow(tenant_id=user.id, workflow_id=workflow.id)
+        run = V2WorkflowRun.query.filter_by(workflow_id=workflow.id).one()
+        job = V2JobOutbox.query.filter_by(topic="workflow.execute").filter(
+            V2JobOutbox.payload["run_id"].as_string() == run.id
+        ).one()
+        assert workflow.status == "active"
+        assert run.status == "queued"
+        assert job.available_at is not None
