@@ -21,6 +21,12 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+def _as_utc(value):
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
 def _get_path(data, path):
     current = data
     for part in str(path).split("."):
@@ -95,7 +101,7 @@ def execute_workflow_run(*, run_id, handlers=None, worker_id="workflow-worker"):
             if step and step.status in ("succeeded", "skipped"):
                 continue
             if step and step.status == "waiting":
-                if step.available_at and step.available_at > _now():
+                if step.available_at and _as_utc(step.available_at) > _now():
                     run.status = "waiting"
                     run.lease_owner = None
                     run.lease_expires_at = None
