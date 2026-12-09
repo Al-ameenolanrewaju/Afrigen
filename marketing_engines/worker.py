@@ -38,7 +38,7 @@ def run_forever(*, poll_seconds=2, worker_id=None, workflow_handlers=None):
     while not _STOP:
         try:
             with app.app_context():
-                worked = process_one(worker_id=worker_id, dispatcher=dispatcher)
+                worked = process_one(worker_id=worker_id, dispatcher=dispatcher, lease_seconds=900)
             if not worked:
                 time.sleep(max(1, min(int(poll_seconds), 30)))
         except Exception:
