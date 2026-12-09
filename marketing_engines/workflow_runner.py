@@ -92,7 +92,7 @@ def execute_workflow_run(*, run_id, handlers=None, worker_id="workflow-worker"):
                     V2WorkflowStep.step_key == key,
                 ).with_for_update()
             ).scalar_one_or_none()
-            if step and step.status == "succeeded":
+            if step and step.status in ("succeeded", "skipped"):
                 continue
             if step and step.status == "waiting":
                 if step.available_at and step.available_at > _now():
