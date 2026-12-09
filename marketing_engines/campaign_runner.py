@@ -88,8 +88,11 @@ def execute_campaign(*, campaign_id, publisher_handlers):
             if result.get("ok") is not True:
                 raise ValueError(str(result.get("error") or "Provider rejected publication."))
             delivery.status = "published"
-            delivery.provider_reference = str(result.get("id") or result.get("reference") or "")[:255] or None
-            delivery.response_metadata = result
+            delivery.provider_reference = str(result.get("id") or result.get("reference") or result.get("post_id") or "")[:255] or None
+            delivery.response_metadata = {
+                key: result[key] for key in ("ok", "status", "id", "reference", "post_id", "url", "post_url")
+                if key in result
+            }
             delivery.published_at = _now()
             delivery.lease_owner = None
             delivery.lease_expires_at = None
