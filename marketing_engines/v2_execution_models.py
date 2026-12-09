@@ -24,7 +24,7 @@ class V2CampaignApproval(db.Model):
 class V2CampaignDelivery(db.Model):
     __tablename__ = "v2_campaign_deliveries"
     __table_args__ = (
-        CheckConstraint("status IN ('pending','leased','published','failed','cancelled')", name="ck_v2_campaign_delivery_status"),
+        CheckConstraint("status IN ('pending','leased','published','failed','cancelled','unknown')", name="ck_v2_campaign_delivery_status"),
         UniqueConstraint("idempotency_key", name="uq_v2_campaign_delivery_idempotency"),
         Index("ix_v2_campaign_deliveries_ready", "status", "scheduled_at"),
     )
