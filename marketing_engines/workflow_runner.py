@@ -71,7 +71,7 @@ def execute_workflow_run(*, run_id, handlers=None, worker_id="workflow-worker"):
         raise WorkflowExecutionError("Workflow run not found.")
     if run.status in ("succeeded", "cancelled"):
         return run
-    if run.lease_owner and run.lease_owner != worker_id and run.lease_expires_at and run.lease_expires_at > _now():
+    if run.lease_owner and run.lease_owner != worker_id and run.lease_expires_at and _as_utc(run.lease_expires_at) > _now():
         raise WorkflowExecutionError("Workflow run is currently leased by another worker.")
     run.status = "running"
     if not run.context:
