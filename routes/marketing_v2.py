@@ -8,6 +8,7 @@ from flask_login import current_user, login_required
 
 from marketing_engines.services import (
     DomainError, create_brand, create_campaign, approve_campaign, schedule_campaign,
+    create_brand_asset, list_brand_assets, create_brand_version,
 )
 from marketing_engines.automation import (
     create_validated_workflow, activate_workflow, fire_workflow,
@@ -70,6 +71,68 @@ def post_brand():
         db.session.rollback()
         raise
 
+
+
+
+@marketing_v2_bp.route("/brands/<brand_id>/versions", methods=["POST"])
+@login_required
+def post_brand_version(brand_id):
+    data = _json_object()
+    if data is None:
+        return _error("A JSON object is required.")
+    try:
+        brand, version = create_brand_version(
+            tenant_id=current_user.id, brand_id=brand_id,
+            identity=data.get("identity"), voice=data.get("voice"),
+            audience=data.get("audience"), channels=data.get("channels"),
+            guidelines=data.get("guidelines"),
+        )
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "brand_id": brand.id,
+                        "version_id": version.id, "version": version.version}), 201
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404)
+
+
+@marketing_v2_bp.route("/brands/<brand_id>/assets", methods=["GET"])
+@login_required
+def get_brand_assets(brand_id):
+    try:
+        assets = list_brand_assets(tenant_id=current_user.id, brand_id=brand_id)
+        return jsonify({"ok": True, "assets": [
+            {"id": asset.id, "kind": asset.asset_kind, "url": asset.storage_url,
+             "metadata": asset.metadata_json,
+             "created_at": asset.created_at.isoformat() if asset.created_at else None}
+            for asset in assets
+        ]})
+    except DomainError as exc:
+        return _error(str(exc), 404)
+
+
+@marketing_v2_bp.route("/brands/<brand_id>/assets", methods=["POST"])
+@login_required
+def post_brand_asset(brand_id):
+    data = _json_object()
+    if data is None:
+        return _error("A JSON object is required.")
+    try:
+        asset = create_brand_asset(
+            tenant_id=current_user.id, brand_id=brand_id,
+            asset_kind=data.get("kind"), storage_url=data.get("url"),
+            metadata=data.get("metadata"),
+        )
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "asset": {
+            "id": asset.id, "kind": asset.asset_kind, "url": asset.storage_url,
+        }}), 201
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if str(exc) == "Brand not found." else 400)
 
 @marketing_v2_bp.route("/campaigns", methods=["GET"])
 @login_required
