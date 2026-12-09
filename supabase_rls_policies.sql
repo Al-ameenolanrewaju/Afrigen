@@ -82,7 +82,9 @@ DECLARE
         'edu_scenes',
         'edu_scene_assets',
         'edu_project_versions',
-        'edu_production_jobs'
+        'edu_production_jobs',
+        'edu_media_generation_jobs',
+        'edu_ai_usage_logs'
     ];
     has_service_role BOOLEAN;
     has_anon_role BOOLEAN;

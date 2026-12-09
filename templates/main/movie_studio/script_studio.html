@@ -45,13 +45,6 @@
           </select>
         </div>
         <div class="col-md-3">
-          <label for="educationalVisualMode" class="form-label text-white fw-semibold">Visual engine</label>
-          <select id="educationalVisualMode" name="visual_mode" class="form-select">
-            <option value="hybrid" selected>Moving Demonstrations + Free Footage (Zero FAL)</option>
-            <option value="demonstration">Animated Step-by-Step Demonstrations Only</option>
-          </select>
-        </div>
-        <div class="col-md-3">
           <label for="educationalDuration" class="form-label text-white fw-semibold">Video duration</label>
           <select id="educationalDuration" name="target_duration_minutes" class="form-select">
             <option value="1">1 minute</option>
@@ -70,12 +63,15 @@
         </div>
       </div>
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
-        <div class="small text-warning fw-semibold" id="educationalCreditCost" aria-live="polite">Final production cost (charged only on approval &amp; render): 20 credits</div>
-        <div class="small edu-muted">Storyboard preparation &amp; editing are free · 10 credits min 1 + 5/extra min</div>
+        <div class="small text-warning fw-semibold" id="educationalCreditCost" aria-live="polite">Final production cost: 10 credits per minute</div>
+        <div class="small edu-muted">Storyboard preparation &amp; editing are free · 10 credits per minute</div>
       </div>
-      <div class="d-flex justify-content-end mt-3">
-        <button id="educationalGenerateButton" type="submit" class="btn edu-generate w-100">
-          <i class="fa-solid fa-wand-magic-sparkles me-2"></i>Prepare Storyboard &amp; Open Editor
+      <div class="d-grid gap-2 mt-3">
+        <button id="educationalGenerateButton" type="submit" class="btn btn-outline-warning w-100">
+          <i class="fa-solid fa-sliders me-2"></i>Prepare Storyboard &amp; Open Manual Editor
+        </button>
+        <button id="educationalDirectGenerateButton" type="button" class="btn edu-generate w-100">
+          <i class="fa-solid fa-wand-magic-sparkles me-2"></i>Generate Video Now
         </button>
       </div>
       <div id="educationalPromptStatus" class="small mt-3" role="status" aria-live="polite"></div>
@@ -175,8 +171,8 @@
 
   const updateCreditCost = () => {
     const minutes = Number(duration?.value || 3);
-    const credits = 10 + ((minutes - 1) * 5);
-    if (costPreview) costPreview.textContent = 'Final production cost (charged only when you produce): ' + credits + ' credits';
+    const credits = minutes * 10;
+    if (costPreview) costPreview.textContent = 'Final production cost (' + minutes + ' min): ' + credits + ' credits';
   };
   duration?.addEventListener('change', updateCreditCost);
   updateCreditCost();
@@ -223,8 +219,8 @@
     poll();
     window.setInterval(poll, 4000);
   });
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
+  const directButton = document.getElementById('educationalDirectGenerateButton');
+  const runGeneration = async (direct) => {
     const value = prompt.value.trim();
     if (!value) {
       status.className = 'small mt-3 text-warning';
@@ -232,10 +228,15 @@
       prompt.focus();
       return;
     }
-    button.disabled = true;
-    button.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Preparing storyboard...';
+    const activeButton = direct ? directButton : button;
+    const otherButton = direct ? button : directButton;
+    if (activeButton) activeButton.disabled = true;
+    if (otherButton) otherButton.disabled = true;
+    if (activeButton) activeButton.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>' + (direct ? 'Generating video...' : 'Preparing storyboard...');
     status.className = 'small mt-3 text-info';
-    status.textContent = 'Planning your lesson and preparing the editable storyboard (no credits charged yet).';
+    status.textContent = direct
+      ? 'Creating your lesson and queuing the final video. Credits are charged once when production is accepted.'
+      : 'Planning your lesson and preparing the editable storyboard. No credits are charged yet.';
 
     try {
       const csrf = form.querySelector('input[name="csrf_token"]')?.value || '';
@@ -245,23 +246,39 @@
         body: JSON.stringify({
           prompt:value,
           language_mode:document.getElementById('educationalLanguageMode').value,
-          visual_mode:document.getElementById('educationalVisualMode').value,
           voice_id:document.getElementById('educationalVoiceId').value,
-          target_duration_minutes:Number(document.getElementById('educationalDuration').value)
+          target_duration_minutes:Number(document.getElementById('educationalDuration').value),
+          production_mode: direct ? 'direct' : 'manual'
         })
       });
       const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error(data.error || 'We could not prepare your storyboard.');
-      status.className = 'small mt-3 text-success';
-      status.textContent = 'Storyboard prepared! Opening the Hybrid Editor...';
+      if (!response.ok || !data.ok) throw new Error(data.error || 'We could not start your educational video.');
+      if (direct) {
+        status.className = 'small mt-3 text-success';
+        status.textContent = 'Video queued successfully. Opening your project and production status...';
+      } else {
+        status.className = 'small mt-3 text-success';
+        status.textContent = 'Storyboard prepared! Opening the Hybrid Editor...';
+      }
       window.location.href = data.redirect_url || ('/movie-studio/educational-editor/' + data.project_id);
     } catch (error) {
       status.className = 'small mt-3 text-danger';
       status.textContent = error.message || 'Something went wrong. Please try again.';
-      button.disabled = false;
-      button.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles me-2"></i>Prepare Storyboard & Open Editor';
+      if (button) {
+        button.disabled = false;
+        button.innerHTML = '<i class="fa-solid fa-sliders me-2"></i>Prepare Storyboard & Open Manual Editor';
+      }
+      if (directButton) {
+        directButton.disabled = false;
+        directButton.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles me-2"></i>Generate Video Now';
+      }
     }
+  };
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    runGeneration(false);
   });
+  directButton?.addEventListener('click', () => runGeneration(true));
 })();
 </script>
 {% endblock %}

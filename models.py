@@ -1793,4 +1793,104 @@ class EduProductionJob(db.Model):
         return f"<EduProductionJob {self.id} proj={self.project_id} status={self.status}>"
 
 
+class EduMediaGenerationJob(db.Model):
+    """Persistent scene-level media generation job for Educational Video only.
+
+    Tracks FAL.ai video and Cloudflare image jobs across worker restarts,
+    prevents duplicate provider submissions via idempotency_key + provider_job_id,
+    and preserves completed scene outputs during scene-level recovery.
+    """
+    __tablename__ = "edu_media_generation_jobs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    project_id = db.Column(
+        db.Integer, db.ForeignKey("edu_projects.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    scene_id = db.Column(
+        db.Integer, db.ForeignKey("edu_scenes.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    user_content_id = db.Column(
+        db.Integer, db.ForeignKey("user_contents.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    edu_production_job_id = db.Column(
+        db.Integer, db.ForeignKey("edu_production_jobs.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+
+    scene_number = db.Column(db.Integer, nullable=False, default=1)
+    media_category = db.Column(db.String(20), nullable=False, default="video")  # image | video
+    generation_mode = db.Column(db.String(30), nullable=False, default="text_to_video")  # text_to_video | image_to_video | image
+    idempotency_key = db.Column(db.String(180), unique=True, nullable=False)
+    content_hash = db.Column(db.String(64), nullable=False, index=True)
+
+    provider = db.Column(db.String(40), nullable=False, default="fal_ai")
+    model_id = db.Column(db.String(160), nullable=True)
+    fallback_model_id = db.Column(db.String(160), nullable=True)
+    provider_job_id = db.Column(db.String(200), nullable=True, index=True)
+
+    # pending | submitted | processing | completed | pending_recovery | failed
+    status = db.Column(db.String(30), nullable=False, default="pending", index=True)
+    attempt_count = db.Column(db.Integer, nullable=False, default=0)
+    max_attempts = db.Column(db.Integer, nullable=False, default=3)
+    next_retry_at = db.Column(db.DateTime, nullable=True, index=True)
+
+    prompt = db.Column(db.Text, nullable=True)
+    source_image_url = db.Column(db.String(1000), nullable=True)
+    duration_seconds = db.Column(db.Float, nullable=True)
+    aspect_ratio = db.Column(db.String(20), nullable=False, default="16:9")
+
+    provider_video_url = db.Column(db.String(1000), nullable=True)
+    storage_url = db.Column(db.String(1000), nullable=True)
+    validation_json = db.Column(db.Text, nullable=True)
+
+    estimated_cost_usd = db.Column(db.Float, nullable=False, default=0.0)
+    credit_cost = db.Column(db.Integer, nullable=False, default=0)
+    credit_charged = db.Column(db.Boolean, nullable=False, default=False)
+    credit_refunded = db.Column(db.Boolean, nullable=False, default=False)
+
+    error_message = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = db.Column(
+        db.DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+    submitted_at = db.Column(db.DateTime, nullable=True)
+    completed_at = db.Column(db.DateTime, nullable=True)
+
+    project = db.relationship("EduProject", foreign_keys=[project_id])
+    scene = db.relationship("EduScene", foreign_keys=[scene_id])
+    user = db.relationship("User", foreign_keys=[user_id])
+
+    def __repr__(self):
+        return f"<EduMediaGenerationJob {self.id} scene={self.scene_number} status={self.status}>"
+
+
+class EduAIUsageLog(db.Model):
+    """Token, model, and cost telemetry isolated to Educational Video."""
+    __tablename__ = "edu_ai_usage_logs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True, index=True)
+    project_id = db.Column(db.Integer, nullable=True, index=True)
+    scene_id = db.Column(db.Integer, nullable=True)
+
+    task_type = db.Column(db.String(80), nullable=False, index=True)
+    provider = db.Column(db.String(40), nullable=False)
+    model_id = db.Column(db.String(160), nullable=False)
+
+    prompt_tokens = db.Column(db.Integer, nullable=False, default=0)
+    completion_tokens = db.Column(db.Integer, nullable=False, default=0)
+    total_tokens = db.Column(db.Integer, nullable=False, default=0)
+    estimated_cost_usd = db.Column(db.Float, nullable=False, default=0.0)
+    status = db.Column(db.String(30), nullable=False, default="success")
+    metadata_json = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    def __repr__(self):
+        return f"<EduAIUsageLog {self.id} {self.task_type} {self.model_id}>"
+
+
+
 

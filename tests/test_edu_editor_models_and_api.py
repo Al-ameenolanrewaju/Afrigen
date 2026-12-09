@@ -373,6 +373,6 @@ def test_approval_invalidation_and_idempotent_production_submission():
     assert r3.status_code == 200 and r3.get_json()["duplicate"] is True
 
     with app.app_context():
-        assert db.session.get(User, uid).credits == 15  # 30 - 15 = 15 (charged once!)
+        assert db.session.get(User, uid).credits == 10  # 30 - 20 = 10 (2 minutes, charged once!)
         assert EduProductionJob.query.filter_by(project_id=project_id).count() == 1
         assert UserContent.query.filter_by(source="script_studio", user_id=uid).count() == 1

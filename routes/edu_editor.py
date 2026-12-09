@@ -371,6 +371,7 @@ def generate_media(project_id: int, scene_id: int):
             duration=str(payload.get("duration") or "5"),
             confirm_credit_cost=bool(payload.get("confirm_credit_cost", False)),
             idempotency_key=str(payload.get("idempotency_key") or ""),
+            image_url=payload.get("image_url"),
         )
         return jsonify({"ok": True, **res})
     except EduEditorError as exc:

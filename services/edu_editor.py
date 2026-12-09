@@ -89,9 +89,9 @@ def _naive_utcnow() -> datetime:
 
 
 def calculate_educational_credit_cost(target_duration_minutes: int) -> int:
-    """Duration-based pricing: 10 credits for minute 1, +5 per extra minute."""
+    """Real FAL video production: 10 credits per selected minute."""
     minutes = max(1, int(target_duration_minutes or 1))
-    return 10 + ((minutes - 1) * 5)
+    return minutes * 10
 
 
 def _text_hash(value: str) -> str:
@@ -234,30 +234,40 @@ def _estimate_scene_duration(vo_en: str, vo_pcm: str, planned_duration: float = 
     return round(max(4.0, min(180.0, (words / 2.4) + 0.8)), 1)
 
 
-def _create_default_demo_asset(project: EduProject, scene: EduScene, user_id: int) -> EduSceneAsset:
+def _create_default_demo_asset(
+    project: EduProject,
+    scene: EduScene,
+    user_id: int,
+    *,
+    media_hint: Optional[str] = None,
+) -> EduSceneAsset:
+    from services.educational_video_gen import classify_educational_scene_media
+
+    scene_dict = {
+        "title": scene.title,
+        "visual_direction": scene.visual_direction or scene.description or "",
+        "callout": scene.callout or "",
+        "vo_en": scene.vo_en or "",
+        "vo_pcm": scene.vo_pcm or "",
+    }
     plan = build_fallback_demonstration_plan(
-        {
-            "title": scene.title,
-            "visual_direction": scene.visual_direction or scene.description or "",
-            "callout": scene.callout or "",
-            "vo_en": scene.vo_en or "",
-            "vo_pcm": scene.vo_pcm or "",
-        },
+        scene_dict,
         course=project.course or "",
         lesson=project.lesson or project.title or "",
     )
+    media_category = classify_educational_scene_media(scene_dict, explicit_hint=media_hint)
     poster_url = f"/movie-studio/educational-editor/{project.id}/scenes/{scene.id}/poster.svg"
     asset = EduSceneAsset(
         project_id=project.id,
         scene_id=scene.id,
         user_id=user_id,
-        asset_kind="video",
+        asset_kind="video" if media_category == "video" else "image",
         source_type="generated_demo",
         url=poster_url,
         thumbnail_url=poster_url,
         provider="afrigen_motion_demo",
-        title=f"{scene.title} (Animated Demo)"[:255],
-        attribution_json=json.dumps({"demo_plan": plan}),
+        title=f"{scene.title} ({'Video' if media_category == 'video' else 'Image'} Scene)"[:255],
+        attribution_json=json.dumps({"demo_plan": plan, "media_category": media_category}),
         duration_seconds=scene.duration_seconds,
         credit_cost=0,
         is_ai_generated=False,
@@ -278,6 +288,7 @@ def create_edu_project_from_script(
     visual_mode: str = "hybrid",
     voice_id: str = "en-NG-AbeoNeural",
     target_duration_minutes: int = 3,
+    scene_media_hints: Optional[Dict[int, str]] = None,
 ) -> EduProject:
     """Create a complete editable EduProject + EduScenes + v1 snapshot without rendering."""
     parsed = parse_production_script(raw_script)
@@ -339,6 +350,7 @@ def create_edu_project_from_script(
         vo_en: str,
         vo_pcm: str,
         planned_duration: float = 0.0,
+        media_hint: Optional[str] = None,
     ):
         nonlocal order_idx
         est_dur = _estimate_scene_duration(vo_en, vo_pcm, planned_duration)
@@ -364,7 +376,7 @@ def create_edu_project_from_script(
         _sync_all_scene_subtitles(scene, lang)
         db.session.add(scene)
         db.session.flush()
-        _create_default_demo_asset(project, scene, user_id)
+        _create_default_demo_asset(project, scene, user_id, media_hint=media_hint)
         created_scenes.append(scene)
         order_idx += 1
 
@@ -381,16 +393,19 @@ def create_edu_project_from_script(
             vo_pcm=opening_vo if lang in {"pcm", "both"} else "",
         )
 
+    hints = scene_media_hints or {}
     for idx, sc in enumerate(scenes_data, start=1):
+        s_num = int(sc.get("scene_number") or idx)
         _add_scene_row(
             section_type="scene",
-            scene_number=int(sc.get("scene_number") or idx),
+            scene_number=s_num,
             title=sc.get("title") or f"Scene {idx}",
             visual_direction=sc.get("visual_direction") or "",
             callout=sc.get("callout") or "",
             vo_en=sc.get("vo_en") or "",
             vo_pcm=sc.get("vo_pcm") or "",
             planned_duration=float(sc.get("planned_duration") or 0.0),
+            media_hint=hints.get(s_num) or hints.get(idx),
         )
 
     conclusion_vo = (parsed.get("conclusion_vo") or "").strip()
@@ -1368,6 +1383,7 @@ def generate_replacement_asset(
     duration: str = "5",
     confirm_credit_cost: bool = False,
     idempotency_key: str = "",
+    image_url: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Generate a replacement visual for a single scene with explicit credit confirmation."""
     if kind not in {"demo", "ai_image", "ai_video"}:
@@ -1431,9 +1447,11 @@ def generate_replacement_asset(
         charged = True
         db.session.commit()
 
+    attribution_meta: Dict[str, Any] = {}
     try:
         if kind == "ai_image":
             from services.cloudflare_ai import generate_cloudflare_image
+            from services.educational_prompt import record_educational_ai_usage
             res = generate_cloudflare_image(
                 prompt=f"{clean_prompt}. Wide 16:9 educational illustration, crisp studio lighting, no text.",
                 aspect_ratio="16:9",
@@ -1444,33 +1462,69 @@ def generate_replacement_asset(
             asset_kind = "image"
             source_type = "ai_image"
             provider = res.get("provider") or "cloudflare_workers_ai"
+            record_educational_ai_usage(
+                task_type="image_generation",
+                provider=provider,
+                model_id=os.environ.get("CLOUDFLARE_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell"),
+                estimated_cost_usd=0.0,
+                status="success",
+                user_id=user_id,
+                project_id=project.id,
+                scene_id=scene.id,
+            )
         else:
-            from services.video import generate_video
-            res = generate_video(
-                prompt=f"{clean_prompt}. 16:9 educational cinematography, smooth stable motion, no text.",
-                style="realistic",
-                aspect_ratio="16:9",
-                duration=clip_dur,
-                allow_fal=True,
-                max_attempts=1,
+            from services.educational_video_gen import generate_educational_video_persistent
+            src_img = (image_url or "").strip() or None
+            if src_img and not _is_trusted_media_url(src_img):
+                raise EduEditorError("Source image URL for image-to-video is not from an approved media source.")
+            fal_idem = idem or f"edu-scene-replace:{project.id}:{scene.id}:{uuid.uuid4().hex[:12]}"
+            res = generate_educational_video_persistent(
+                user_id=user_id,
+                prompt=f"{clean_prompt}. 16:9 educational cinematography, smooth real-world motion, no text.",
+                idempotency_key=fal_idem,
+                scene_number=int(scene.scene_number or 1),
+                project_id=project.id,
+                scene_id=scene.id,
+                duration_seconds=int(clip_dur),
+                aspect_ratio=project.aspect_ratio or "16:9",
+                source_image_url=src_img,
+                credit_cost=effective_cost,
+                credit_charged=charged,
+                reuse_unchanged=True,
             )
             if not res or not res.get("success") or not res.get("video_url"):
                 raise RuntimeError((res or {}).get("error") or "AI video generation failed.")
             asset_url = res["video_url"]
             asset_kind = "video"
             source_type = "ai_video"
-            provider = "fal_ai"
+            provider = res.get("model_id") or "minimax/h3-max-turbo"
+            attribution_meta = {
+                "provider_job_id": res.get("provider_job_id"),
+                "validation": res.get("validation") or {},
+                "estimated_cost_usd": res.get("estimated_cost_usd", 0.0),
+                "reused": bool(res.get("reused")),
+            }
     except Exception as exc:
         if charged:
-            payer = db.session.get(User, user_id)
-            if payer:
-                payer.credits = int(payer.credits or 0) + effective_cost
-                db.session.add(CreditLedger(
-                    user_id=user_id,
-                    delta=effective_cost,
-                    reason=f"Refund failed Educational Editor {kind} (scene {scene.id})",
-                ))
-                db.session.commit()
+            refund_tag = f" [{idem}]" if idem else ""
+            refund_reason = f"Refund failed Educational Editor {kind} (scene {scene.id}){refund_tag}"
+            already_refunded = bool(
+                idem and CreditLedger.query.filter(
+                    CreditLedger.user_id == user_id,
+                    CreditLedger.delta > 0,
+                    CreditLedger.reason.like(f"%[{idem}]%"),
+                ).first()
+            )
+            if not already_refunded:
+                payer = db.session.get(User, user_id)
+                if payer:
+                    payer.credits = int(payer.credits or 0) + effective_cost
+                    db.session.add(CreditLedger(
+                        user_id=user_id,
+                        delta=effective_cost,
+                        reason=refund_reason,
+                    ))
+                    db.session.commit()
         raise EduEditorError(str(exc)) from exc
 
     asset = EduSceneAsset(
@@ -1481,8 +1535,10 @@ def generate_replacement_asset(
         source_type=source_type,
         url=asset_url,
         thumbnail_url=asset_url if asset_kind == "image" else "",
-        provider=provider,
+        provider=provider[:60],
         title=clean_prompt[:180],
+        attribution_json=json.dumps(attribution_meta) if attribution_meta else None,
+        duration_seconds=float(clip_dur) if asset_kind == "video" else None,
         credit_cost=effective_cost,
         is_ai_generated=True,
     )
