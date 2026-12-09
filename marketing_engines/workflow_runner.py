@@ -63,7 +63,7 @@ def execute_workflow_run(*, run_id, handlers=None):
     ).scalar_one_or_none()
     if run is None:
         raise WorkflowExecutionError("Workflow run not found.")
-    if run.status in ("succeeded", "failed", "cancelled"):
+    if run.status in ("succeeded", "cancelled"):
         return run
     run.status = "running"
     run.started_at = run.started_at or _now()
