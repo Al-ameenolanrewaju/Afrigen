@@ -68,6 +68,8 @@ def execute_workflow_run(*, run_id, handlers=None, worker_id="workflow-worker"):
     if run.lease_owner and run.lease_owner != worker_id and run.lease_expires_at and run.lease_expires_at > _now():
         raise WorkflowExecutionError("Workflow run is currently leased by another worker.")
     run.status = "running"
+    if not run.context:
+        run.context = {"trigger": deepcopy(run.trigger_payload or {})}
     run.lease_owner = worker_id
     run.lease_expires_at = _now() + timedelta(minutes=15)
     run.started_at = run.started_at or _now()
@@ -138,6 +140,18 @@ def execute_workflow_run(*, run_id, handlers=None, worker_id="workflow-worker"):
             context = deepcopy(run.context or {})
             try:
                 kind = spec["type"]
+                guard = config.get("when")
+                if guard is not None and not _evaluate_condition(guard, context):
+                    output = {"skipped": True, "reason": "condition_not_met"}
+                    step.output_payload = deepcopy(output)
+                    step.status = "skipped"
+                    step.finished_at = _now()
+                    attempt.status = "skipped"
+                    attempt.output_snapshot = deepcopy(output)
+                    attempt.finished_at = _now()
+                    run.context = {**(run.context or {}), key: deepcopy(output)}
+                    db.session.commit()
+                    continue
                 if kind == "condition":
                     output = {"matched": _evaluate_condition(config, context)}
                 elif kind == "delay":
