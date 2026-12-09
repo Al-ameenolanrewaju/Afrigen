@@ -75,12 +75,15 @@ def execute_campaign(*, campaign_id, publisher_handlers):
 
         try:
             result = handler(
+                campaign.tenant_id,
                 deepcopy_safe(item.content),
                 delivery.idempotency_key,
                 campaign.brand_snapshot or {},
             )
             if not isinstance(result, dict):
                 raise ValueError("Publisher must return a result object.")
+            if result.get("ok") is not True:
+                raise ValueError(str(result.get("error") or "Provider rejected publication."))
             delivery.status = "published"
             delivery.provider_reference = str(result.get("id") or result.get("reference") or "")[:255] or None
             delivery.response_metadata = result
