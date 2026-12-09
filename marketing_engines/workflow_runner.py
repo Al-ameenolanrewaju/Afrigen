@@ -60,7 +60,7 @@ def _evaluate_condition(config, context):
 def execute_workflow_run(*, run_id, handlers=None, worker_id="workflow-worker"):
     """Execute a queued run in ordered steps; external handlers are injected.
 
-    Each handler receives (config, context, idempotency_key) and must be
+    Each handler receives (tenant_id, config, context, idempotency_key) and must be
     idempotent. The same key is reused after worker crashes/retries.
     """
     handlers = handlers or {}
