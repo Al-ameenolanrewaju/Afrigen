@@ -13,7 +13,7 @@ from marketing_engines.services import (
 from marketing_engines.automation import (
     create_validated_workflow, activate_workflow, fire_workflow,
 )
-from marketing_engines.campaigns import create_campaign_item, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution
+from marketing_engines.campaigns import create_campaign_item, generate_campaign_item_content, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution
 from marketing_engines.v2_models import V2Brand, V2Campaign, V2Workflow
 
 marketing_v2_bp = Blueprint("marketing_v2", __name__)
@@ -227,11 +227,18 @@ def post_campaign_item(campaign_id):
     if data is None:
         return _error("A JSON object is required.")
     try:
-        item = create_campaign_item(
-            tenant_id=current_user.id, campaign_id=campaign_id,
-            channel=data.get("channel"), content_kind=data.get("content_kind", "post"),
-            content=data.get("content"),
-        )
+        if data.get("generate") is True:
+            item = generate_campaign_item_content(
+                tenant_id=current_user.id, campaign_id=campaign_id,
+                channel=data.get("channel"), content_kind=data.get("content_kind", "post"),
+                creative_brief=data.get("creative_brief"),
+            )
+        else:
+            item = create_campaign_item(
+                tenant_id=current_user.id, campaign_id=campaign_id,
+                channel=data.get("channel"), content_kind=data.get("content_kind", "post"),
+                content=data.get("content"),
+            )
         from models import db
         db.session.commit()
         return jsonify({"ok": True, "item": {
