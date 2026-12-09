@@ -56,7 +56,7 @@ def execute_campaign(*, campaign_id, publisher_handlers):
             db.session.commit()
             continue
         if delivery and delivery.status == "leased" and delivery.lease_expires_at and delivery.lease_expires_at > _now():
-            continue
+            raise RuntimeError("Campaign delivery is already leased by another worker.")
         if delivery is None:
             delivery = V2CampaignDelivery(
                 tenant_id=campaign.tenant_id,
