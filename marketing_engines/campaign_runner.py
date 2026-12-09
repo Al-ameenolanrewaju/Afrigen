@@ -120,11 +120,21 @@ def execute_campaign(*, campaign_id, publisher_handlers):
     )
     if campaign.status in ("failed", "completed"):
         campaign.completed_at = _now()
-    db.session.add(V2CampaignEvent(
+    event = V2CampaignEvent(
         campaign_id=campaign.id, tenant_id=campaign.tenant_id,
         event_type=f"campaign.{campaign.status}",
         payload={"failed_items": failed, "errors": failures[:20]},
-    ))
+    )
+    db.session.add(event)
+    db.session.flush()
+    if campaign.status == "completed":
+        from marketing_engines.automation import fire_event_workflows
+        fire_event_workflows(
+            tenant_id=campaign.tenant_id,
+            event_type="campaign.completed",
+            event_id=event.id,
+            payload={"campaign_id": campaign.id},
+        )
     db.session.commit()
     if retryable_failure:
         raise RuntimeError("One or more campaign deliveries failed and will be retried.")
