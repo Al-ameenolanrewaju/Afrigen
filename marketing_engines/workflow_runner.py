@@ -51,7 +51,7 @@ def _evaluate_condition(config, context):
     raise WorkflowExecutionError("Unsupported condition operator.")
 
 
-def execute_workflow_run(*, run_id, handlers=None):
+def execute_workflow_run(*, run_id, handlers=None, worker_id="workflow-worker"):
     """Execute a queued run in ordered steps; external handlers are injected.
 
     Each handler receives (config, context, idempotency_key) and must be
@@ -65,7 +65,11 @@ def execute_workflow_run(*, run_id, handlers=None):
         raise WorkflowExecutionError("Workflow run not found.")
     if run.status in ("succeeded", "cancelled"):
         return run
+    if run.lease_owner and run.lease_owner != worker_id and run.lease_expires_at and run.lease_expires_at > _now():
+        raise WorkflowExecutionError("Workflow run is currently leased by another worker.")
     run.status = "running"
+    run.lease_owner = worker_id
+    run.lease_expires_at = _now() + timedelta(minutes=15)
     run.started_at = run.started_at or _now()
     run.attempts += 1
     db.session.commit()
@@ -91,6 +95,8 @@ def execute_workflow_run(*, run_id, handlers=None):
             if step and step.status == "waiting":
                 if step.available_at and step.available_at > _now():
                     run.status = "waiting"
+                    run.lease_owner = None
+                    run.lease_expires_at = None
                     db.session.commit()
                     return db.session.get(V2WorkflowRun, run_id)
                 step.status = "succeeded"
@@ -147,6 +153,8 @@ def execute_workflow_run(*, run_id, handlers=None):
                         attempt.output_snapshot = deepcopy(output)
                         attempt.finished_at = _now()
                         run.status = "waiting"
+                        run.lease_owner = None
+                        run.lease_expires_at = None
                         db.session.add(V2JobOutbox(
                             tenant_id=run.tenant_id,
                             topic="workflow.resume",
@@ -181,6 +189,8 @@ def execute_workflow_run(*, run_id, handlers=None):
                 attempt.error_message = str(exc)[:4000]
                 attempt.finished_at = _now()
                 run.status = "failed"
+                run.lease_owner = None
+                run.lease_expires_at = None
                 run.last_error_code = "STEP_FAILED"
                 run.last_error_message = str(exc)[:4000]
                 run.finished_at = _now()
@@ -200,6 +210,8 @@ def _finish_run(run_id, status, error):
     if run is None:
         return
     run.status = status
+    run.lease_owner = None
+    run.lease_expires_at = None
     run.finished_at = _now()
     run.last_error_message = error
     db.session.commit()
