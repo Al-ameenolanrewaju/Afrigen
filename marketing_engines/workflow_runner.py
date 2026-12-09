@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 
 from models import db
-from marketing_engines.v2_models import V2WorkflowRun, V2WorkflowVersion
+from marketing_engines.v2_models import V2WorkflowRun, V2WorkflowVersion, V2JobOutbox
 from marketing_engines.v2_execution_models import V2WorkflowStep, V2WorkflowStepAttempt
 
 
@@ -88,6 +88,16 @@ def execute_workflow_run(*, run_id, handlers=None):
             ).scalar_one_or_none()
             if step and step.status == "succeeded":
                 continue
+            if step and step.status == "waiting":
+                if step.available_at and step.available_at > _now():
+                    run.status = "waiting"
+                    db.session.commit()
+                    return db.session.get(V2WorkflowRun, run_id)
+                step.status = "succeeded"
+                step.finished_at = _now()
+                run.context = {**(run.context or {}), key: {"delay_completed": True}}
+                db.session.commit()
+                continue
             if step is None:
                 step = V2WorkflowStep(
                     run_id=run_id,
@@ -130,7 +140,23 @@ def execute_workflow_run(*, run_id, handlers=None):
                         raise WorkflowExecutionError("Delay must be between 0 and 30 days.")
                     output = {"delay_seconds": seconds, "scheduled_at": (_now() + timedelta(seconds=seconds)).isoformat()}
                     if seconds:
-                        raise WorkflowExecutionError("Delayed continuation is not yet enabled for this workflow version.")
+                        step.status = "waiting"
+                        step.available_at = _now() + timedelta(seconds=seconds)
+                        step.output_payload = deepcopy(output)
+                        attempt.status = "succeeded"
+                        attempt.output_snapshot = deepcopy(output)
+                        attempt.finished_at = _now()
+                        run.status = "waiting"
+                        db.session.add(V2JobOutbox(
+                            tenant_id=run.tenant_id,
+                            topic="workflow.resume",
+                            payload={"run_id": run.id},
+                            dedupe_key=f"workflow.resume:{run.id}:{key}:{attempt_number}",
+                            status="pending",
+                            available_at=step.available_at,
+                        ))
+                        db.session.commit()
+                        return db.session.get(V2WorkflowRun, run_id)
                 else:
                     handler = handlers.get(kind)
                     if handler is None:
