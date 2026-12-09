@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 
 from models import db
-from marketing_engines.v2_models import V2WorkflowRun, V2WorkflowVersion, V2JobOutbox
+from marketing_engines.v2_models import V2WorkflowRun, V2WorkflowVersion, V2Workflow, V2JobOutbox
 from marketing_engines.v2_execution_models import V2WorkflowStep, V2WorkflowStepAttempt
 
 
@@ -70,6 +70,14 @@ def execute_workflow_run(*, run_id, handlers=None, worker_id="workflow-worker"):
     if run is None:
         raise WorkflowExecutionError("Workflow run not found.")
     if run.status in ("succeeded", "cancelled"):
+        return run
+    workflow = db.session.get(V2Workflow, run.workflow_id)
+    if workflow is None or workflow.status != "active":
+        run.status = "cancelled"
+        run.finished_at = _now()
+        run.lease_owner = None
+        run.lease_expires_at = None
+        db.session.commit()
         return run
     if run.lease_owner and run.lease_owner != worker_id and run.lease_expires_at and _as_utc(run.lease_expires_at) > _now():
         raise WorkflowExecutionError("Workflow run is currently leased by another worker.")
