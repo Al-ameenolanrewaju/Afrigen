@@ -270,3 +270,45 @@ def enqueue_workflow_run(*, tenant_id, workflow_id, trigger_payload=None,
             return existing, False
         raise
     return run, True
+
+
+def create_brand_asset(*, tenant_id, brand_id, asset_kind, storage_url, metadata=None):
+    from urllib.parse import urlparse
+    allowed_kinds = {"logo", "cover", "product", "campaign_reference", "guideline", "other"}
+    if asset_kind not in allowed_kinds:
+        raise DomainError("Unsupported brand asset type.")
+    storage_url = _required_text(storage_url, "Asset URL", 1200)
+    parsed = urlparse(storage_url)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise DomainError("Brand assets must use an HTTPS storage URL.")
+    brand = db.session.execute(
+        select(V2Brand).where(
+            V2Brand.id == brand_id,
+            V2Brand.tenant_id == tenant_id,
+            V2Brand.status == "active",
+        )
+    ).scalar_one_or_none()
+    if brand is None:
+        raise DomainError("Brand not found.")
+    asset = V2BrandAsset(
+        brand_id=brand.id, asset_kind=asset_kind,
+        storage_url=storage_url, metadata_json=deepcopy(metadata or {}),
+    )
+    db.session.add(asset)
+    db.session.flush()
+    return asset
+
+
+def list_brand_assets(*, tenant_id, brand_id):
+    brand = db.session.execute(
+        select(V2Brand).where(
+            V2Brand.id == brand_id,
+            V2Brand.tenant_id == tenant_id,
+        )
+    ).scalar_one_or_none()
+    if brand is None:
+        raise DomainError("Brand not found.")
+    return db.session.execute(
+        select(V2BrandAsset).where(V2BrandAsset.brand_id == brand.id)
+        .order_by(V2BrandAsset.created_at.desc())
+    ).scalars().all()
