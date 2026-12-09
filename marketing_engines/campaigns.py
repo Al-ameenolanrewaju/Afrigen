@@ -73,6 +73,12 @@ def queue_campaign_execution(*, tenant_id, campaign_id):
         raise DomainError("Campaign must be approved or scheduled before execution.")
     if campaign.status == "scheduled" and campaign.scheduled_at and (campaign.scheduled_at.replace(tzinfo=timezone.utc) if campaign.scheduled_at.tzinfo is None else campaign.scheduled_at) > utcnow():
         raise DomainError("Campaign execution time has not arrived.")
+    approved_items = db.session.query(V2CampaignItem).filter(
+        V2CampaignItem.campaign_id == campaign.id,
+        V2CampaignItem.status.in_(("approved", "scheduled")),
+    ).count()
+    if approved_items == 0:
+        raise DomainError("Approve at least one campaign item before execution.")
     existing_job = db.session.execute(
         select(V2JobOutbox).where(
             V2JobOutbox.dedupe_key == f"campaign.execute:{campaign.id}"
