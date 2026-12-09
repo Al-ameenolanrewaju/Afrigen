@@ -209,8 +209,12 @@ def create_workflow(*, tenant_id, name, definition, description=None):
 
 
 def enqueue_workflow_run(*, tenant_id, workflow_id, trigger_payload=None,
-                         idempotency_key):
+                         idempotency_key, available_at=None):
     idempotency_key = _required_text(idempotency_key, "Idempotency key", 200)
+    if available_at is None:
+        available_at = utcnow()
+    if not isinstance(available_at, datetime) or available_at.tzinfo is None:
+        raise DomainError("available_at must be a timezone-aware datetime.")
     workflow = db.session.execute(
         select(V2Workflow).where(
             V2Workflow.id == workflow_id,
@@ -247,7 +251,7 @@ def enqueue_workflow_run(*, tenant_id, workflow_id, trigger_payload=None,
         context={},
         status="queued",
         idempotency_key=idempotency_key,
-        available_at=utcnow(),
+        available_at=available_at.astimezone(timezone.utc),
     )
     db.session.add(run)
     db.session.add(V2JobOutbox(
@@ -256,6 +260,7 @@ def enqueue_workflow_run(*, tenant_id, workflow_id, trigger_payload=None,
         payload={"run_id": run.id},
         dedupe_key=f"workflow.execute:{idempotency_key}",
         status="pending",
+        available_at=available_at.astimezone(timezone.utc),
     ))
     try:
         db.session.flush()
