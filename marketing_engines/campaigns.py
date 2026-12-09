@@ -73,16 +73,24 @@ def queue_campaign_execution(*, tenant_id, campaign_id):
         raise DomainError("Campaign must be approved or scheduled before execution.")
     if campaign.status == "scheduled" and campaign.scheduled_at and campaign.scheduled_at > utcnow():
         raise DomainError("Campaign execution time has not arrived.")
+    existing_job = db.session.execute(
+        select(V2JobOutbox).where(
+            V2JobOutbox.dedupe_key == f"campaign.execute:{campaign.id}"
+        )
+    ).scalar_one_or_none()
+    if campaign.status == "scheduled" and existing_job is not None:
+        return campaign
     campaign.status = "running"
     campaign.started_at = campaign.started_at or utcnow()
-    db.session.add(V2JobOutbox(
-        tenant_id=tenant_id,
-        topic="campaign.execute",
-        payload={"campaign_id": campaign.id},
-        dedupe_key=f"campaign.execute:{campaign.id}",
-        status="pending",
-        available_at=utcnow(),
-    ))
+    if existing_job is None:
+        db.session.add(V2JobOutbox(
+            tenant_id=tenant_id,
+            topic="campaign.execute",
+            payload={"campaign_id": campaign.id},
+            dedupe_key=f"campaign.execute:{campaign.id}",
+            status="pending",
+            available_at=utcnow(),
+        ))
     db.session.add(V2CampaignEvent(
         campaign_id=campaign.id, tenant_id=tenant_id,
         event_type="campaign.queued", payload={}, actor_id=tenant_id,
