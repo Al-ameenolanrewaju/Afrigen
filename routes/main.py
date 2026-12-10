@@ -3259,7 +3259,10 @@ def fal_webhook():
         # failure we keep the raw (silent) video as a valid fallback.
         if generation.wants_voiceover and not generation.audio_url:
             try:
-                vo_script = generate_video_script(generation.original_prompt)
+                vo_script = generate_video_script(
+                    generation.original_prompt,
+                    visual_prompt=generation.refined_prompt or generation.original_prompt,
+                )
                 audio_url = generate_voiceover(vo_script)
                 generation.audio_url = audio_url
                 if audio_url:
