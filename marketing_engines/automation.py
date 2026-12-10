@@ -1,11 +1,14 @@
 """Versioned workflow definition validation and durable run creation."""
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta, time
+import calendar
+import re
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from marketing_engines.services import DomainError, create_workflow, enqueue_workflow_run
 from marketing_engines.v2_models import V2Workflow, V2WorkflowVersion
 
 
-ALLOWED_TRIGGERS = {"manual", "campaign.approved", "campaign.completed", "schedule"}
+ALLOWED_TRIGGERS = {"manual", "campaign.approved", "campaign.completed", "schedule", "daily", "weekly", "monthly"}
 ALLOWED_STEP_TYPES = {"condition", "delay", "generate_text", "generate_image", "generate_video", "generate_voice", "ai_assistant", "prompt_refinement", "publish_social"}
 
 
@@ -15,18 +18,46 @@ def validate_definition(definition):
     trigger = definition.get("trigger")
     if not isinstance(trigger, dict) or trigger.get("type") not in ALLOWED_TRIGGERS:
         raise DomainError("Workflow trigger is not supported.")
+    trigger = deepcopy(trigger)
+    if trigger.get("type") in ("daily", "weekly", "monthly"):
+        trigger["frequency"] = trigger["type"]
+        trigger["type"] = "schedule"
     if trigger.get("type") == "schedule":
         at = trigger.get("at")
-        if not isinstance(at, str):
-            raise DomainError("Scheduled workflows require an ISO-8601 trigger.at timestamp.")
-        try:
-            parsed_at = datetime.fromisoformat(at.replace("Z", "+00:00"))
-        except ValueError:
-            raise DomainError("Workflow schedule timestamp is invalid.")
-        if parsed_at.tzinfo is None:
-            raise DomainError("Workflow schedule timestamp must include a timezone.")
-        if parsed_at <= datetime.now(timezone.utc):
-            raise DomainError("Workflow schedule must be in the future.")
+        if at is not None:
+            if not isinstance(at, str):
+                raise DomainError("Scheduled trigger.at must be an ISO-8601 timestamp.")
+            try:
+                parsed_at = datetime.fromisoformat(at.replace("Z", "+00:00"))
+            except ValueError:
+                raise DomainError("Workflow schedule timestamp is invalid.")
+            if parsed_at.tzinfo is None:
+                raise DomainError("Workflow schedule timestamp must include a timezone.")
+            if parsed_at <= datetime.now(timezone.utc):
+                raise DomainError("Workflow schedule must be in the future.")
+        else:
+            frequency = trigger.get("frequency")
+            if frequency not in ("daily", "weekly", "monthly"):
+                raise DomainError("Recurring schedules require daily, weekly or monthly frequency.")
+            schedule_time = trigger.get("time")
+            if not isinstance(schedule_time, str) or not re.fullmatch(r"(?:[01]\\d|2[0-3]):[0-5]\\d", schedule_time):
+                raise DomainError("Recurring schedule time must use HH:MM.")
+            zone_name = trigger.get("timezone", "Africa/Lagos")
+            if not isinstance(zone_name, str) or len(zone_name) > 80:
+                raise DomainError("Recurring schedule timezone is invalid.")
+            try:
+                ZoneInfo(zone_name)
+            except ZoneInfoNotFoundError:
+                raise DomainError("Recurring schedule timezone must be a valid IANA timezone.")
+            trigger["timezone"] = zone_name
+            if frequency == "weekly":
+                weekday = trigger.get("day_of_week")
+                if isinstance(weekday, bool) or not isinstance(weekday, int) or not 0 <= weekday <= 6:
+                    raise DomainError("Weekly schedules require day_of_week from 0 (Monday) to 6 (Sunday).")
+            if frequency == "monthly":
+                month_day = trigger.get("day_of_month")
+                if isinstance(month_day, bool) or not isinstance(month_day, int) or not 1 <= month_day <= 31:
+                    raise DomainError("Monthly schedules require day_of_month from 1 to 31.")
     steps = definition.get("steps")
     if not isinstance(steps, list) or not steps or len(steps) > 100:
         raise DomainError("Workflow must contain between 1 and 100 steps.")
@@ -88,9 +119,12 @@ def activate_workflow(*, tenant_id, workflow_id):
     if version is not None:
         trigger = (version.definition or {}).get("trigger") or {}
         if trigger.get("type") == "schedule":
-            scheduled_at = datetime.fromisoformat(trigger["at"].replace("Z", "+00:00"))
-            if scheduled_at <= datetime.now(timezone.utc):
-                raise DomainError("Workflow schedule must still be in the future when activated.")
+            if trigger.get("at"):
+                scheduled_at = datetime.fromisoformat(trigger["at"].replace("Z", "+00:00"))
+                if scheduled_at <= datetime.now(timezone.utc):
+                    raise DomainError("Workflow schedule must still be in the future when activated.")
+            else:
+                scheduled_at = next_scheduled_occurrence(trigger)
             enqueue_workflow_run(
                 tenant_id=tenant_id,
                 workflow_id=workflow.id,
@@ -174,3 +208,76 @@ def pause_workflow(*, tenant_id, workflow_id):
     workflow.status = "paused"
     db.session.flush()
     return workflow
+
+
+def next_scheduled_occurrence(trigger, after=None):
+    """Calculate the next daily, weekly or monthly occurrence in its IANA timezone."""
+    after = after or datetime.now(timezone.utc)
+    if after.tzinfo is None:
+        raise DomainError("Schedule calculation requires a timezone-aware reference time.")
+    zone = ZoneInfo(trigger.get("timezone", "Africa/Lagos"))
+    local_now = after.astimezone(zone)
+    hour, minute = (int(part) for part in trigger["time"].split(":"))
+    frequency = trigger.get("frequency")
+    if frequency == "daily":
+        candidate_date = local_now.date()
+        candidate = datetime.combine(candidate_date, time(hour, minute), tzinfo=zone)
+        if candidate <= local_now:
+            candidate = datetime.combine(candidate_date + timedelta(days=1), time(hour, minute), tzinfo=zone)
+    elif frequency == "weekly":
+        target = trigger["day_of_week"]
+        days = (target - local_now.weekday()) % 7
+        candidate_date = local_now.date() + timedelta(days=days)
+        candidate = datetime.combine(candidate_date, time(hour, minute), tzinfo=zone)
+        if candidate <= local_now:
+            candidate = datetime.combine(candidate_date + timedelta(days=7), time(hour, minute), tzinfo=zone)
+    elif frequency == "monthly":
+        day = trigger["day_of_month"]
+        year, month = local_now.year, local_now.month
+        month_day = min(day, calendar.monthrange(year, month)[1])
+        candidate = datetime.combine(datetime(year, month, month_day).date(), time(hour, minute), tzinfo=zone)
+        if candidate <= local_now:
+            month += 1
+            if month > 12:
+                month = 1
+                year += 1
+            month_day = min(day, calendar.monthrange(year, month)[1])
+            candidate = datetime.combine(datetime(year, month, month_day).date(), time(hour, minute), tzinfo=zone)
+    else:
+        raise DomainError("Unsupported recurring schedule frequency.")
+    return candidate.astimezone(timezone.utc)
+
+
+def enqueue_next_recurring_workflow_run(run):
+    """Schedule the next occurrence after a successful recurring workflow run."""
+    from sqlalchemy import select
+    from models import db
+    from marketing_engines.services import enqueue_workflow_run
+    from marketing_engines.v2_models import V2Workflow, V2WorkflowVersion
+    workflow = db.session.execute(
+        select(V2Workflow).where(
+            V2Workflow.id == run.workflow_id,
+            V2Workflow.tenant_id == run.tenant_id,
+            V2Workflow.status == "active",
+        )
+    ).scalar_one_or_none()
+    if workflow is None:
+        return None
+    version = db.session.execute(select(V2WorkflowVersion).where(
+        V2WorkflowVersion.workflow_id == workflow.id,
+        V2WorkflowVersion.version == workflow.current_version,
+    )).scalar_one_or_none()
+    if version is None:
+        return None
+    trigger = (version.definition or {}).get("trigger") or {}
+    if trigger.get("type") != "schedule" or trigger.get("at"):
+        return None
+    next_at = next_scheduled_occurrence(trigger, after=datetime.now(timezone.utc))
+    return enqueue_workflow_run(
+        tenant_id=run.tenant_id,
+        workflow_id=workflow.id,
+        trigger_payload={"event_type": "schedule", "scheduled_at": next_at.isoformat()},
+        idempotency_key=f"schedule:{workflow.id}:{version.id}:{int(next_at.timestamp())}",
+        available_at=next_at,
+    )
+
