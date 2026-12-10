@@ -1,9 +1,9 @@
 """Campaign execution runner; provider adapters are injected and idempotent."""
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import select
+from sqlalchemy import select, or_
 
 from models import db
-from marketing_engines.v2_models import V2Campaign, V2CampaignItem
+from marketing_engines.v2_models import V2Campaign, V2CampaignItem, V2JobOutbox
 from marketing_engines.v2_execution_models import V2CampaignDelivery, V2CampaignEvent
 
 
@@ -38,11 +38,15 @@ def execute_campaign(*, campaign_id, publisher_handlers):
         select(V2CampaignItem).where(
             V2CampaignItem.campaign_id == campaign.id,
             V2CampaignItem.status.in_(("approved", "scheduled", "failed", "publishing")),
+            or_(V2CampaignItem.scheduled_at.is_(None), V2CampaignItem.scheduled_at <= _now()),
         ).order_by(V2CampaignItem.created_at.asc())
     ).scalars().all()
 
     failures = []
     for item in items:
+        db.session.refresh(campaign)
+        if campaign.status in ("paused", "cancelled"):
+            return campaign
         handler = publisher_handlers.get(item.channel)
         if handler is None:
             failures.append(f"No publisher configured for {item.channel}")
@@ -140,10 +144,27 @@ def execute_campaign(*, campaign_id, publisher_handlers):
         V2CampaignItem.campaign_id == campaign.id,
         V2CampaignItem.status.in_(("approved", "scheduled", "publishing")),
     ).count()
+    future_items = V2CampaignItem.query.filter(
+        V2CampaignItem.campaign_id == campaign.id,
+        V2CampaignItem.status == "scheduled",
+        V2CampaignItem.scheduled_at > _now(),
+    ).order_by(V2CampaignItem.scheduled_at.asc()).all()
     failed = V2CampaignItem.query.filter_by(campaign_id=campaign.id, status="failed").count()
-    campaign.status = "failed" if failed and not remaining else ("completed" if not remaining else "running")
+    campaign.status = "failed" if failed and not remaining else ("completed" if not remaining else ("scheduled" if future_items else "running"))
     if campaign.status in ("failed", "completed"):
         campaign.completed_at = _now()
+    if future_items:
+        next_time = _as_utc(future_items[0].scheduled_at)
+        dedupe = f"campaign.execute:{campaign.id}:item-schedule:{next_time.isoformat()}"
+        existing = db.session.execute(select(V2JobOutbox).where(
+            V2JobOutbox.dedupe_key == dedupe
+        )).scalar_one_or_none()
+        if existing is None:
+            db.session.add(V2JobOutbox(
+                tenant_id=campaign.tenant_id, topic="campaign.execute",
+                payload={"campaign_id": campaign.id}, dedupe_key=dedupe,
+                status="pending", available_at=next_time,
+            ))
     event = V2CampaignEvent(
         campaign_id=campaign.id, tenant_id=campaign.tenant_id,
         event_type=f"campaign.{campaign.status}",
