@@ -265,7 +265,14 @@ def import_legacy_marketing_data(tenant_id):
             counts["review_required"] += 1
             continue
         state = (old.status or "pending").lower()
-        mapped_state = state if state in {"pending", "running", "completed", "failed", "cancelled", "paused"} else "pending"
+        # Legacy work that was in-flight at cutover must not resume in v2.
+        # Preserve the original state in result_payload, but park it for review.
+        if state == "running":
+            mapped_state = "paused"
+        elif state in {"completed", "failed", "cancelled", "paused"}:
+            mapped_state = state
+        else:
+            mapped_state = "pending"
         task = V2CampaignTask(
             campaign_id=new_campaign_id, name=old.name or "Imported task",
             task_type=old.task_type or "legacy_task", provider=old.provider,
