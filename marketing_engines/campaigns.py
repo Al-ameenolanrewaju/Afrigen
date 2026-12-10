@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from models import db
 from marketing_engines.services import DomainError, utcnow
-from marketing_engines.v2_models import V2Campaign, V2CampaignItem, V2JobOutbox
+from marketing_engines.v2_models import V2Campaign, V2CampaignItem, V2CampaignTask, V2CampaignAsset, V2JobOutbox
 from marketing_engines.v2_execution_models import V2CampaignEvent, V2CampaignApproval, V2CampaignDelivery
 
 
@@ -231,3 +231,204 @@ def retry_campaign_delivery(*, tenant_id, campaign_id, item_id, confirmed_not_pu
     ))
     db.session.flush()
     return campaign, item, delivery
+
+
+TASK_TYPES = {"strategy", "research", "blog", "social_copy", "image", "video", "voice", "review", "custom"}
+TASK_STATUSES = {"pending", "running", "retrying", "completed", "failed", "cancelled", "paused"}
+
+
+def _owned_campaign(tenant_id, campaign_id, lock=False):
+    query = select(V2Campaign).where(
+        V2Campaign.id == campaign_id, V2Campaign.tenant_id == tenant_id
+    )
+    if lock:
+        query = query.with_for_update()
+    campaign = db.session.execute(query).scalar_one_or_none()
+    if campaign is None:
+        raise DomainError("Campaign not found.")
+    return campaign
+
+
+def create_campaign_task(*, tenant_id, campaign_id, name, task_type, provider=None,
+                         priority=0, input_payload=None):
+    campaign = _owned_campaign(tenant_id, campaign_id, lock=True)
+    if campaign.status not in ("draft", "approved", "paused"):
+        raise DomainError("Tasks can only be added to a draft, approved or paused campaign.")
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 255:
+        raise DomainError("Task name must be between 1 and 255 characters.")
+    if task_type not in TASK_TYPES:
+        raise DomainError("Unsupported campaign task type.")
+    if isinstance(priority, bool) or not isinstance(priority, int) or priority < 0 or priority > 1000:
+        raise DomainError("Task priority must be an integer between 0 and 1000.")
+    if not isinstance(input_payload or {}, dict):
+        raise DomainError("Task input must be a JSON object.")
+    task = V2CampaignTask(
+        campaign_id=campaign.id, name=name.strip(), task_type=task_type,
+        provider=(provider or "").strip()[:80] or None,
+        priority=priority, input_payload=deepcopy(input_payload or {}),
+        result_payload={}, status="pending", progress=0,
+    )
+    db.session.add(task)
+    db.session.add(V2CampaignEvent(
+        campaign_id=campaign.id, tenant_id=tenant_id,
+        event_type="task.created", payload={"task_type": task_type, "name": task.name},
+        actor_id=tenant_id,
+    ))
+    db.session.flush()
+    return task
+
+
+def update_campaign_task(*, tenant_id, campaign_id, task_id, status=None,
+                         progress=None, result_payload=None, error_message=None):
+    campaign = _owned_campaign(tenant_id, campaign_id, lock=True)
+    task = db.session.execute(select(V2CampaignTask).where(
+        V2CampaignTask.id == task_id, V2CampaignTask.campaign_id == campaign.id
+    ).with_for_update()).scalar_one_or_none()
+    if task is None:
+        raise DomainError("Campaign task not found.")
+    allowed_transitions = {
+        "pending": {"running", "cancelled"},
+        "running": {"completed", "failed", "retrying", "paused", "cancelled"},
+        "retrying": {"running", "failed", "cancelled"},
+        "paused": {"running", "cancelled"},
+        "failed": {"retrying", "cancelled"},
+        "completed": set(),
+        "cancelled": set(),
+    }
+    if status is not None:
+        if status not in TASK_STATUSES:
+            raise DomainError("Invalid campaign task status.")
+        if status != task.status and status not in allowed_transitions[task.status]:
+            raise DomainError(f"Cannot change task from {task.status} to {status}.")
+        task.status = status
+        if status == "running" and task.started_at is None:
+            task.started_at = utcnow()
+        if status == "completed":
+            task.progress = 100
+            task.completed_at = utcnow()
+            task.error_message = None
+        elif status in ("failed", "cancelled"):
+            task.completed_at = utcnow()
+    if progress is not None:
+        if isinstance(progress, bool) or not isinstance(progress, int) or not 0 <= progress <= 100:
+            raise DomainError("Task progress must be an integer from 0 to 100.")
+        if task.status in ("completed", "cancelled"):
+            raise DomainError("Completed or cancelled tasks cannot change progress.")
+        task.progress = progress
+    if result_payload is not None:
+        if not isinstance(result_payload, dict):
+            raise DomainError("Task result must be a JSON object.")
+        task.result_payload = deepcopy(result_payload)
+    if error_message is not None:
+        task.error_message = str(error_message)[:4000] or None
+    db.session.add(V2CampaignEvent(
+        campaign_id=campaign.id, tenant_id=tenant_id,
+        event_type="task.updated",
+        payload={"task_id": task.id, "status": task.status, "progress": task.progress},
+        actor_id=tenant_id,
+    ))
+    db.session.flush()
+    return task
+
+
+def create_campaign_asset(*, tenant_id, campaign_id, asset_type, title=None,
+                          content=None, file_url=None, thumbnail_url=None,
+                          metadata=None, provider=None, generation_seconds=None,
+                          task_id=None, item_id=None):
+    campaign = _owned_campaign(tenant_id, campaign_id)
+    if not isinstance(asset_type, str) or asset_type not in {"text", "image", "video", "audio", "document", "social_post"}:
+        raise DomainError("Unsupported campaign asset type.")
+    if not any((content, file_url, thumbnail_url)):
+        raise DomainError("Campaign asset must contain text or a media URL.")
+    for value in (file_url, thumbnail_url):
+        if value and (not isinstance(value, str) or not value.startswith("https://")):
+            raise DomainError("Campaign asset URLs must use HTTPS.")
+    if not isinstance(metadata or {}, dict):
+        raise DomainError("Asset metadata must be a JSON object.")
+    if task_id:
+        task = db.session.execute(select(V2CampaignTask).where(
+            V2CampaignTask.id == task_id, V2CampaignTask.campaign_id == campaign.id
+        )).scalar_one_or_none()
+        if task is None:
+            raise DomainError("Campaign task not found.")
+    if item_id:
+        item = db.session.execute(select(V2CampaignItem).where(
+            V2CampaignItem.id == item_id, V2CampaignItem.campaign_id == campaign.id
+        )).scalar_one_or_none()
+        if item is None:
+            raise DomainError("Campaign item not found.")
+    if generation_seconds is not None and (isinstance(generation_seconds, bool) or not isinstance(generation_seconds, (int, float)) or generation_seconds < 0):
+        raise DomainError("generation_seconds must be a non-negative number.")
+    asset = V2CampaignAsset(
+        campaign_id=campaign.id, task_id=task_id, item_id=item_id,
+        asset_type=asset_type, title=(title or "")[:255] or None,
+        content=content, file_url=file_url, thumbnail_url=thumbnail_url,
+        metadata_json=deepcopy(metadata or {}), provider=(provider or "")[:100] or None,
+        generation_seconds=generation_seconds,
+    )
+    db.session.add(asset)
+    db.session.add(V2CampaignEvent(
+        campaign_id=campaign.id, tenant_id=tenant_id,
+        event_type="asset.created", payload={"asset_type": asset_type, "task_id": task_id, "item_id": item_id},
+        actor_id=tenant_id,
+    ))
+    db.session.flush()
+    return asset
+
+
+def set_campaign_execution_state(*, tenant_id, campaign_id, action):
+    campaign = _owned_campaign(tenant_id, campaign_id, lock=True)
+    transitions = {
+        "pause": ("running", "paused"),
+        "resume": ("paused", "running"),
+        "cancel": (("draft", "pending_approval", "approved", "scheduled", "running", "paused"), "cancelled"),
+    }
+    if action not in transitions:
+        raise DomainError("Unsupported campaign state action.")
+    expected, target = transitions[action]
+    if isinstance(expected, tuple):
+        if campaign.status not in expected:
+            raise DomainError(f"Cannot cancel a campaign in status {campaign.status}.")
+    elif campaign.status != expected:
+        raise DomainError(f"Cannot {action} a campaign in status {campaign.status}.")
+    campaign.status = target
+    if action == "resume":
+        campaign.started_at = campaign.started_at or utcnow()
+    if action == "cancel":
+        V2CampaignTask.query.filter(
+            V2CampaignTask.campaign_id == campaign.id,
+            V2CampaignTask.status.in_(("pending", "running", "retrying", "paused")),
+        ).update({"status": "cancelled", "completed_at": utcnow()}, synchronize_session=False)
+        V2CampaignItem.query.filter(
+            V2CampaignItem.campaign_id == campaign.id,
+            V2CampaignItem.status.in_(("draft", "pending_approval", "approved", "scheduled")),
+        ).update({"status": "cancelled"}, synchronize_session=False)
+        V2JobOutbox.query.filter(
+            V2JobOutbox.topic == "campaign.execute",
+            V2JobOutbox.payload["campaign_id"].as_string() == campaign.id,
+            V2JobOutbox.status == "pending",
+        ).update({"status": "cancelled"}, synchronize_session=False)
+    db.session.add(V2CampaignEvent(
+        campaign_id=campaign.id, tenant_id=tenant_id,
+        event_type=f"campaign.{action}d" if action != "cancel" else "campaign.cancelled",
+        payload={"status": target}, actor_id=tenant_id,
+    ))
+    db.session.flush()
+    return campaign
+
+
+def campaign_progress(tenant_id, campaign_id):
+    campaign = _owned_campaign(tenant_id, campaign_id)
+    tasks = V2CampaignTask.query.filter_by(campaign_id=campaign.id).all()
+    if not tasks:
+        return {"progress": 0, "total_tasks": 0, "completed_tasks": 0,
+                "failed_tasks": 0, "remaining_tasks": 0, "current_task": None}
+    completed = sum(1 for task in tasks if task.status == "completed")
+    failed = sum(1 for task in tasks if task.status == "failed")
+    progress = round(sum(task.progress for task in tasks) / len(tasks))
+    active = next((task.name for task in sorted(tasks, key=lambda row: row.priority)
+                   if task.status in ("running", "retrying")), None)
+    return {"progress": progress, "total_tasks": len(tasks),
+            "completed_tasks": completed, "failed_tasks": failed,
+            "remaining_tasks": len(tasks) - completed - failed,
+            "current_task": active}
