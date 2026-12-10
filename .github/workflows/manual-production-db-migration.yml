@@ -17,7 +17,7 @@ jobs:
     environment: afrigen
     timeout-minutes: 15
     env:
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DATABASE_URL: ${{ secrets.AFRIGEN_DATABASE_URL }}
       SECRET_KEY: migration-only-placeholder
     steps:
       - name: Check out main
@@ -39,7 +39,7 @@ jobs:
       - name: Verify database secret is configured
         run: |
           test -n "$DATABASE_URL" || {
-            echo "::error::GitHub Environment secret DATABASE_URL is empty or unavailable."
+            echo "::error::GitHub Actions secret AFRIGEN_DATABASE_URL is empty or unavailable."
             exit 1
           }
 
