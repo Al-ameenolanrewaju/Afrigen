@@ -115,6 +115,53 @@ class V2CampaignItem(db.Model):
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow)
 
 
+
+class V2CampaignTask(db.Model):
+    """Durable production-planning task, separate from channel publishing items."""
+    __tablename__ = "v2_campaign_tasks"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','running','retrying','completed','failed','cancelled','paused')", name="ck_v2_campaign_task_status"),
+        CheckConstraint("progress >= 0 AND progress <= 100", name="ck_v2_campaign_task_progress"),
+        Index("ix_v2_campaign_tasks_campaign_priority", "campaign_id", "priority"),
+    )
+    id = db.Column(db.String(36), primary_key=True, default=_uuid)
+    campaign_id = db.Column(db.String(36), db.ForeignKey("v2_campaigns.id", ondelete="CASCADE"), nullable=False)
+    name = db.Column(db.String(255), nullable=False)
+    task_type = db.Column(db.String(60), nullable=False)
+    provider = db.Column(db.String(80), nullable=True)
+    priority = db.Column(db.Integer, nullable=False, default=0)
+    status = db.Column(db.String(20), nullable=False, default="pending")
+    progress = db.Column(db.Integer, nullable=False, default=0)
+    input_payload = db.Column(_JSON, nullable=False, default=dict)
+    result_payload = db.Column(_JSON, nullable=False, default=dict)
+    error_message = db.Column(db.Text, nullable=True)
+    started_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    completed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
+class V2CampaignAsset(db.Model):
+    """Generated campaign output linked to a production task or social content item."""
+    __tablename__ = "v2_campaign_assets"
+    __table_args__ = (
+        Index("ix_v2_campaign_assets_campaign_created", "campaign_id", "created_at"),
+    )
+    id = db.Column(db.String(36), primary_key=True, default=_uuid)
+    campaign_id = db.Column(db.String(36), db.ForeignKey("v2_campaigns.id", ondelete="CASCADE"), nullable=False)
+    task_id = db.Column(db.String(36), db.ForeignKey("v2_campaign_tasks.id", ondelete="SET NULL"), nullable=True)
+    item_id = db.Column(db.String(36), db.ForeignKey("v2_campaign_items.id", ondelete="SET NULL"), nullable=True)
+    asset_type = db.Column(db.String(40), nullable=False)
+    title = db.Column(db.String(255), nullable=True)
+    content = db.Column(db.Text, nullable=True)
+    file_url = db.Column(db.String(1200), nullable=True)
+    thumbnail_url = db.Column(db.String(1200), nullable=True)
+    metadata_json = db.Column(_JSON, nullable=False, default=dict)
+    provider = db.Column(db.String(100), nullable=True)
+    generation_seconds = db.Column(db.Float, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
 class V2Workflow(db.Model):
     __tablename__ = "v2_workflows"
     __table_args__ = (
