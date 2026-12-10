@@ -123,7 +123,10 @@ Explicitly not enabled:
 - Bring forward the existing social automation preferences (global enable/pause, per-platform toggles, daily limits, posting hours, pillar ratios and media generation switches).
 - Add social publishing provider contract tests against mocked connected-account adapters, including media and provider-specific response handling.
 - Wire model preferences, media-generation switches, notifications and posting-hour preferences into the corresponding generation/worker services; preserve legacy settings during a non-destructive import.
+- Add admin reconciliation for external-action outcomes marked unknown, without automatic replays.
 - Complete post-level QA/originality checks and analytics synchronization contracts.
+- Build the v2 workflow editor and legacy workflow import mapper. The old builder does not collect a schedule time, so recurring imports must require an explicit timezone/time instead of silently guessing one.
+- Build the v2 campaign/automation screens against the new APIs; the legacy UI is not yet cut over.
 - Verify legacy campaign planner/executor task types and map each one to a supported v2 task handler; unsupported work must remain visibly blocked rather than silently omitted.
 - Add API-level tests for campaign endpoints, tenant isolation, pause/cancel races and migration upgrade/downgrade on disposable PostgreSQL.
 
