@@ -120,7 +120,7 @@ Explicitly not enabled:
 
 ### Remaining campaign work before parity sign-off
 
-- Bring forward the existing social automation preferences (global enable/pause, per-platform toggles, daily limits, posting hours, pillar ratios and media generation switches).
+- Integrate saved social preferences into generation and worker behavior, including model selection, media-generation switches, notifications and posting-hour enforcement.
 - Add social publishing provider contract tests against mocked connected-account adapters, including media and provider-specific response handling.
 - Wire model preferences, media-generation switches, notifications and posting-hour preferences into the corresponding generation/worker services; preserve legacy settings during a non-destructive import.
 - Add admin reconciliation for external-action outcomes marked unknown, without automatic replays.
