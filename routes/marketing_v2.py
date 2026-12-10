@@ -13,7 +13,7 @@ from marketing_engines.services import (
 )
 from marketing_engines.social_settings import get_or_create_social_settings, update_social_settings, serialize_social_settings
 from marketing_engines.automation import (
-    create_validated_workflow, activate_workflow, pause_workflow, fire_workflow,
+    create_validated_workflow, update_validated_workflow, archive_workflow, activate_workflow, pause_workflow, fire_workflow,
 )
 from marketing_engines.campaigns import (create_campaign_item, generate_campaign_item_content, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery, create_campaign_task, update_campaign_task, create_campaign_asset, set_campaign_execution_state, campaign_progress, update_campaign_item, cancel_campaign_item, schedule_campaign_item, generate_social_campaign_batch)
 from marketing_engines.v2_execution_models import V2CampaignDelivery, V2CampaignEvent, V2WorkflowStep
@@ -830,4 +830,59 @@ def get_workflow_run_detail(workflow_id, run_id):
             "finished_at": step.finished_at.isoformat() if step.finished_at else None,
         } for step in steps],
     }})
+
+
+
+@marketing_v2_bp.route("/workflows/<workflow_id>", methods=["GET", "PATCH"])
+@login_required
+def workflow_detail_or_update(workflow_id):
+    workflow = V2Workflow.query.filter_by(
+        id=workflow_id, tenant_id=current_user.id
+    ).first()
+    if workflow is None:
+        return _error("Workflow not found.", 404)
+    if request.method == "GET":
+        version = V2WorkflowVersion.query.filter_by(
+            workflow_id=workflow.id, version=workflow.current_version
+        ).first()
+        return jsonify({"ok": True, "workflow": {
+            "id": workflow.id, "name": workflow.name,
+            "description": workflow.description, "status": workflow.status,
+            "current_version": workflow.current_version,
+            "definition": version.definition if version else None,
+        }})
+    data = _json_object()
+    if data is None or not isinstance(data.get("definition"), dict):
+        return _error("An updated workflow definition object is required.")
+    try:
+        updated, version = update_validated_workflow(
+            tenant_id=current_user.id, workflow_id=workflow.id,
+            name=data.get("name"), description=data.get("description"),
+            definition=data["definition"],
+        )
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "workflow": {
+            "id": updated.id, "name": updated.name,
+            "status": updated.status, "current_version": updated.current_version,
+            "version_id": version.id,
+        }})
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if "not found" in str(exc).lower() else 409)
+
+
+@marketing_v2_bp.route("/workflows/<workflow_id>/archive", methods=["POST"])
+@login_required
+def workflow_archive_api(workflow_id):
+    try:
+        workflow = archive_workflow(tenant_id=current_user.id, workflow_id=workflow_id)
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "workflow_id": workflow.id, "status": workflow.status})
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if "not found" in str(exc).lower() else 400)
 
