@@ -477,7 +477,7 @@ def test_social_campaign_item_edit_approval_schedule_and_cancel(marketing_db):
         assert scheduled_item.status == "scheduled"
         job = V2JobOutbox.query.filter_by(
             tenant_id=user.id, topic="campaign.execute",
-        ).filter(V2JobOutbox.dedupe_key.like(f"campaign.execute:{campaign.id}:item:%")).one()
+        ).filter(V2JobOutbox.dedupe_key.like(f"campaign.execute:{campaign.id}:item-schedule:%")).one()
         stored_schedule = job.available_at.replace(tzinfo=timezone.utc) if job.available_at.tzinfo is None else job.available_at
         assert abs((stored_schedule - future).total_seconds()) < 1
 
