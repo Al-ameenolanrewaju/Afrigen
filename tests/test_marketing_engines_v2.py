@@ -843,3 +843,66 @@ def test_workflow_edits_create_immutable_versions_and_archive_pending_runs(marke
         archived = archive_workflow(tenant_id=user.id, workflow_id=workflow.id)
         assert archived.status == "archived"
         assert V2WorkflowRun.query.filter_by(id=queued.id).one().status == "cancelled"
+
+
+def test_legacy_workflow_compatibility_maps_only_verified_actions():
+    from types import SimpleNamespace
+    from marketing_engines.legacy_compat import _workflow_compatibility
+
+    workflow = SimpleNamespace(
+        legacy_id="legacy-manual-1",
+        name="Manual content workflow",
+        trigger="manual",
+        tasks=[
+            SimpleNamespace(
+                node_index=0, task_type="generate_content",
+                node_config='{"type":"generate_content","prompt":"Draft copy"}',
+            ),
+            SimpleNamespace(
+                node_index=1, task_type="image_generation",
+                node_config='{"type":"image_generation","prompt":"Create a visual"}',
+            ),
+        ],
+    )
+    result = _workflow_compatibility(workflow)
+    assert result["supported_actions"] == ["generate_text", "generate_image"]
+    assert result["unsupported_nodes"] == []
+    assert result["import_ready"] is True
+
+
+def test_legacy_recurring_workflow_requires_explicit_schedule_details():
+    from types import SimpleNamespace
+    from marketing_engines.legacy_compat import _workflow_compatibility
+
+    workflow = SimpleNamespace(
+        legacy_id="legacy-weekly-1",
+        name="Weekly workflow",
+        trigger="weekly",
+        tasks=[SimpleNamespace(
+            node_index=0, task_type="generate_image",
+            node_config='{"type":"generate_image","prompt":"Weekly visual"}',
+        )],
+    )
+    result = _workflow_compatibility(workflow)
+    assert result["trigger_supported"] is True
+    assert result["schedule_requires_explicit_time_and_timezone"] is True
+    assert result["import_ready"] is False
+    assert "explicit local time" in result["note"]
+
+
+def test_legacy_workflow_compatibility_blocks_unknown_nodes():
+    from types import SimpleNamespace
+    from marketing_engines.legacy_compat import _workflow_compatibility
+
+    workflow = SimpleNamespace(
+        legacy_id="legacy-unsupported-1",
+        name="Unsupported workflow",
+        trigger="manual",
+        tasks=[SimpleNamespace(
+            node_index=2, task_type="notify_email",
+            node_config='{"type":"notify_email"}',
+        )],
+    )
+    result = _workflow_compatibility(workflow)
+    assert result["import_ready"] is False
+    assert result["unsupported_nodes"][0]["legacy_type"] == "notify_email"
