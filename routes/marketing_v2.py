@@ -16,7 +16,7 @@ from marketing_engines.automation import (
     create_validated_workflow, activate_workflow, pause_workflow, fire_workflow,
 )
 from marketing_engines.campaigns import (create_campaign_item, generate_campaign_item_content, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery, create_campaign_task, update_campaign_task, create_campaign_asset, set_campaign_execution_state, campaign_progress, update_campaign_item, cancel_campaign_item, schedule_campaign_item, generate_social_campaign_batch)
-from marketing_engines.v2_execution_models import V2CampaignDelivery, V2CampaignEvent
+from marketing_engines.v2_execution_models import V2CampaignDelivery, V2CampaignEvent, V2WorkflowStep
 from marketing_engines.v2_models import V2Brand, V2BrandVersion, V2Campaign, V2CampaignItem, V2CampaignTask, V2CampaignAsset, V2Workflow, V2WorkflowRun, V2WorkflowVersion
 
 marketing_v2_bp = Blueprint("marketing_v2", __name__)
@@ -795,4 +795,39 @@ def social_settings_emergency_pause():
     except DomainError as exc:
         db.session.rollback()
         return _error(str(exc), 400)
+
+
+
+@marketing_v2_bp.route("/workflows/<workflow_id>/runs/<run_id>", methods=["GET"])
+@login_required
+def get_workflow_run_detail(workflow_id, run_id):
+    workflow = V2Workflow.query.filter_by(
+        id=workflow_id, tenant_id=current_user.id
+    ).first()
+    if workflow is None:
+        return _error("Workflow not found.", 404)
+    run = V2WorkflowRun.query.filter_by(
+        id=run_id, workflow_id=workflow.id, tenant_id=current_user.id
+    ).first()
+    if run is None:
+        return _error("Workflow run not found.", 404)
+    steps = V2WorkflowStep.query.filter_by(run_id=run.id).order_by(
+        V2WorkflowStep.position.asc()
+    ).all()
+    return jsonify({"ok": True, "run": {
+        "id": run.id, "status": run.status, "attempts": run.attempts,
+        "trigger": run.trigger_payload, "context": run.context,
+        "last_error_code": run.last_error_code,
+        "last_error": run.last_error_message,
+        "created_at": run.created_at.isoformat() if run.created_at else None,
+        "started_at": run.started_at.isoformat() if run.started_at else None,
+        "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+        "steps": [{
+            "id": step.id, "key": step.step_key, "type": step.step_type,
+            "status": step.status, "input": step.input_payload,
+            "output": step.output_payload, "last_error": step.last_error,
+            "available_at": step.available_at.isoformat() if step.available_at else None,
+            "finished_at": step.finished_at.isoformat() if step.finished_at else None,
+        } for step in steps],
+    }})
 
