@@ -260,7 +260,7 @@ def create_campaign_task(*, tenant_id, campaign_id, name, task_type, provider=No
         raise DomainError("Unsupported campaign task type.")
     if isinstance(priority, bool) or not isinstance(priority, int) or priority < 0 or priority > 1000:
         raise DomainError("Task priority must be an integer between 0 and 1000.")
-    if not isinstance(input_payload or {}, dict):
+    if input_payload is not None and not isinstance(input_payload, dict):
         raise DomainError("Task input must be a JSON object.")
     task = V2CampaignTask(
         campaign_id=campaign.id, name=name.strip(), task_type=task_type,
@@ -315,6 +315,8 @@ def update_campaign_task(*, tenant_id, campaign_id, task_id, status=None,
         if task.status in ("completed", "cancelled"):
             raise DomainError("Completed or cancelled tasks cannot change progress.")
         task.progress = progress
+    if task.status == "completed":
+        task.progress = 100
     if result_payload is not None:
         if not isinstance(result_payload, dict):
             raise DomainError("Task result must be a JSON object.")
@@ -343,8 +345,14 @@ def create_campaign_asset(*, tenant_id, campaign_id, asset_type, title=None,
     for value in (file_url, thumbnail_url):
         if value and (not isinstance(value, str) or not value.startswith("https://")):
             raise DomainError("Campaign asset URLs must use HTTPS.")
-    if not isinstance(metadata or {}, dict):
+    if metadata is not None and not isinstance(metadata, dict):
         raise DomainError("Asset metadata must be a JSON object.")
+    if title is not None and not isinstance(title, str):
+        raise DomainError("Asset title must be text.")
+    if content is not None and not isinstance(content, str):
+        raise DomainError("Asset content must be text.")
+    if provider is not None and not isinstance(provider, str):
+        raise DomainError("Asset provider must be text.")
     if task_id:
         task = db.session.execute(select(V2CampaignTask).where(
             V2CampaignTask.id == task_id, V2CampaignTask.campaign_id == campaign.id
