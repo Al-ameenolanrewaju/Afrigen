@@ -152,6 +152,49 @@ def upgrade():
         )
         op.create_index("ix_v2_campaign_events_campaign_time", "v2_campaign_events", ["campaign_id", "created_at"])
 
+
+    if not _table("v2_campaign_tasks"):
+        op.create_table(
+            "v2_campaign_tasks",
+            sa.Column("id", sa.String(36), primary_key=True),
+            sa.Column("campaign_id", sa.String(36), sa.ForeignKey("v2_campaigns.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("name", sa.String(255), nullable=False),
+            sa.Column("task_type", sa.String(60), nullable=False),
+            sa.Column("provider", sa.String(80)),
+            sa.Column("priority", sa.Integer(), nullable=False),
+            sa.Column("status", sa.String(20), nullable=False),
+            sa.Column("progress", sa.Integer(), nullable=False),
+            sa.Column("input_payload", JSON_TYPE, nullable=False),
+            sa.Column("result_payload", JSON_TYPE, nullable=False),
+            sa.Column("error_message", sa.Text()),
+            sa.Column("started_at", TS),
+            sa.Column("completed_at", TS),
+            sa.Column("created_at", TS, nullable=False),
+            sa.Column("updated_at", TS, nullable=False),
+            sa.CheckConstraint("status IN ('pending','running','retrying','completed','failed','cancelled','paused')", name="ck_v2_campaign_task_status"),
+            sa.CheckConstraint("progress >= 0 AND progress <= 100", name="ck_v2_campaign_task_progress"),
+        )
+        op.create_index("ix_v2_campaign_tasks_campaign_priority", "v2_campaign_tasks", ["campaign_id", "priority"])
+
+    if not _table("v2_campaign_assets"):
+        op.create_table(
+            "v2_campaign_assets",
+            sa.Column("id", sa.String(36), primary_key=True),
+            sa.Column("campaign_id", sa.String(36), sa.ForeignKey("v2_campaigns.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("task_id", sa.String(36), sa.ForeignKey("v2_campaign_tasks.id", ondelete="SET NULL")),
+            sa.Column("item_id", sa.String(36), sa.ForeignKey("v2_campaign_items.id", ondelete="SET NULL")),
+            sa.Column("asset_type", sa.String(40), nullable=False),
+            sa.Column("title", sa.String(255)),
+            sa.Column("content", sa.Text()),
+            sa.Column("file_url", sa.String(1200)),
+            sa.Column("thumbnail_url", sa.String(1200)),
+            sa.Column("metadata_json", JSON_TYPE, nullable=False),
+            sa.Column("provider", sa.String(100)),
+            sa.Column("generation_seconds", sa.Float()),
+            sa.Column("created_at", TS, nullable=False),
+        )
+        op.create_index("ix_v2_campaign_assets_campaign_created", "v2_campaign_assets", ["campaign_id", "created_at"])
+
     if not _table("v2_workflows"):
         op.create_table(
             "v2_workflows",
@@ -263,7 +306,7 @@ def upgrade():
     if op.get_bind().dialect.name == "postgresql":
         tables = [
             "v2_brands", "v2_brand_versions", "v2_brand_assets", "v2_campaigns",
-            "v2_campaign_items", "v2_campaign_approvals", "v2_campaign_deliveries",
+            "v2_campaign_items", "v2_campaign_tasks", "v2_campaign_assets", "v2_campaign_approvals", "v2_campaign_deliveries",
             "v2_campaign_events", "v2_workflows", "v2_workflow_versions",
             "v2_workflow_runs", "v2_workflow_steps", "v2_workflow_step_attempts",
             "v2_job_outbox",
@@ -293,7 +336,7 @@ def downgrade():
         "v2_job_outbox", "v2_workflow_step_attempts", "v2_workflow_steps",
         "v2_workflow_runs", "v2_workflow_versions", "v2_workflows",
         "v2_campaign_events", "v2_campaign_deliveries", "v2_campaign_approvals",
-        "v2_campaign_items", "v2_campaigns", "v2_brand_assets",
+        "v2_campaign_assets", "v2_campaign_tasks", "v2_campaign_items", "v2_campaigns", "v2_brand_assets",
         "v2_brand_versions", "v2_brands",
     ):
         if _table(table):
