@@ -893,3 +893,20 @@ def workflow_archive_api(workflow_id):
 @login_required
 def marketing_v2_workspace():
     return render_template("main/marketing_v2_workspace.html")
+
+
+@marketing_v2_bp.route("/legacy-import/preview", methods=["GET"])
+@login_required
+def preview_legacy_marketing_import():
+    """Read-only, tenant-scoped inventory; never writes or queues imported work."""
+    try:
+        from marketing_engines.legacy_compat import build_legacy_marketing_inventory
+        return jsonify({
+            "ok": True,
+            "inventory": build_legacy_marketing_inventory(current_user.id),
+        })
+    except Exception:
+        # Keep database/schema details out of customer-facing responses.
+        import logging
+        logging.getLogger(__name__).exception("Legacy marketing import preview failed")
+        return _error("Legacy marketing inventory is temporarily unavailable.", 503)
