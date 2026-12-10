@@ -90,6 +90,8 @@ DECLARE
         'v2_brand_assets',
         'v2_campaigns',
         'v2_campaign_items',
+        'v2_campaign_tasks',
+        'v2_campaign_assets',
         'v2_campaign_approvals',
         'v2_campaign_deliveries',
         'v2_campaign_events',
