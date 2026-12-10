@@ -765,3 +765,42 @@ def test_workflow_run_detail_returns_generated_step_output(marketing_db):
     assert response.status_code == 200
     detail = response.get_json()["run"]
     assert detail["steps"][0]["output"]["text"] == "Saved output"
+
+
+def test_failed_external_generation_action_is_not_automatically_retried(marketing_db):
+    user = marketing_db
+    definition = {
+        "trigger": {"type": "manual"},
+        "steps": [{"key": "copy", "type": "generate_text", "config": {"prompt": "Generate copy"}}],
+    }
+    with app.app_context():
+        workflow, _ = create_validated_workflow(
+            tenant_id=user.id, name="No retry after generation failure", definition=definition,
+        )
+        activate_workflow(tenant_id=user.id, workflow_id=workflow.id)
+        run, _ = fire_workflow(
+            tenant_id=user.id, workflow_id=workflow.id, trigger_payload={},
+            idempotency_key="workflow-generation-failure-test",
+        )
+        calls = {"count": 0}
+
+        def fail_once(*_args):
+            calls["count"] += 1
+            raise ValueError("Provider timed out with unknown outcome.")
+
+        failed = execute_workflow_run(
+            run_id=run.id, handlers={"generate_text": fail_once},
+            worker_id="generation-failure-worker",
+        )
+        assert failed.status == "failed"
+        assert calls["count"] == 1
+
+        def must_not_retry(*_args):
+            raise AssertionError("Failed external action was replayed.")
+
+        replay = execute_workflow_run(
+            run_id=run.id, handlers={"generate_text": must_not_retry},
+            worker_id="generation-replay-worker",
+        )
+        assert replay.status == "failed"
+        assert calls["count"] == 1
