@@ -1,7 +1,12 @@
-name: Manual Production Database Migration
+name: Production Database Migration
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/manual-production-db-migration.yml
 
 permissions:
   contents: read
