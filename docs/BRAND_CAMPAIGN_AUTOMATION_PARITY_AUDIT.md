@@ -101,14 +101,14 @@ The isolated v2 branch now includes the following campaign compatibility work:
 - Social campaign content supports batch draft generation, post editing, explicit approval, per-item scheduling and cancellation. Generated content remains a draft until approved; generation does not publish automatically.
 - Campaign pause/resume/cancel operations now have explicit state transitions. Resume creates a durable outbox job; cancellation stops pending tasks/items and queued campaign execution.
 - The campaign runner respects per-item schedules and campaign-wide schedule gates, checks pause/cancel state between items, and re-queues future items with deduplicated outbox jobs. Production task campaigns are explicitly blocked from the social publishing runner until their dedicated executor is connected.
-- Tenant-scoped social automation settings now cover enable/emergency pause, per-channel toggles, daily limits, posting hours/timezone, content pillar ratios, image/video generation switches, model preferences, monthly video budget and notifications. Input validation enforces safe ranges and valid timezones.
+- Tenant-scoped social automation settings now cover enable/emergency pause, per-channel toggles, daily limits, posting hours/timezone, content pillar ratios, image/video generation switches, model preferences, monthly video budget and notifications. Input validation enforces safe ranges and valid timezones. Global/per-channel pauses and daily publishing quotas are enforced by the campaign dispatcher; quota reservations include leased/uncertain deliveries to reduce concurrent over-posting.
 - New campaign task/asset tables are included in the isolated Alembic migration and the Supabase RLS table list.
 
 ### Remaining campaign work before parity sign-off
 
 - Bring forward the existing social automation preferences (global enable/pause, per-platform toggles, daily limits, posting hours, pillar ratios and media generation switches).
 - Add social publishing provider contract tests against mocked connected-account adapters, including media and provider-specific response handling.
-- Connect the validated social preferences to the generation/publishing orchestration and preserve legacy settings during a non-destructive import.
+- Wire model preferences, media-generation switches, notifications and posting-hour preferences into the corresponding generation/worker services; preserve legacy settings during a non-destructive import.
 - Complete post-level QA/originality checks and analytics synchronization contracts.
 - Verify legacy campaign planner/executor task types and map each one to a supported v2 task handler; unsupported work must remain visibly blocked rather than silently omitted.
 - Add API-level tests for campaign endpoints, tenant isolation, pause/cancel races and migration upgrade/downgrade on disposable PostgreSQL.
