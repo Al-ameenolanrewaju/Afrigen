@@ -360,6 +360,14 @@ def test_production_campaign_tasks_progress_and_assets(marketing_db):
             task_type="research", provider="internal", priority=1,
             input_payload={"query": "market landscape"},
         )
+        with pytest.raises(DomainError):
+            queue_campaign_execution(tenant_id=user.id, campaign_id=campaign.id)
+        with pytest.raises(DomainError):
+            schedule_campaign(
+                tenant_id=user.id, campaign_id=campaign.id,
+                scheduled_at=datetime.now(timezone.utc) + timedelta(hours=1),
+            )
+        approve_campaign(tenant_id=user.id, campaign_id=campaign.id)
         update_campaign_task(
             tenant_id=user.id, campaign_id=campaign.id, task_id=task.id,
             status="running", progress=45,
@@ -383,6 +391,7 @@ def test_production_campaign_tasks_progress_and_assets(marketing_db):
         assert progress["progress"] == 100
         assert progress["completed_tasks"] == 1
         assert progress["remaining_tasks"] == 0
+        assert campaign.status == "completed"
 
 
 def test_campaign_task_state_machine_rejects_invalid_transition(marketing_db):
