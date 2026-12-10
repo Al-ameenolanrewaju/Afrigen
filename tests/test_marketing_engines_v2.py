@@ -998,3 +998,39 @@ def test_social_posting_hours_can_be_cleared_to_disable_window(marketing_db):
         assert settings.posting_hours == [9, 15]
         update_social_settings(tenant_id=user.id, data={"posting_hours": []})
         assert settings.posting_hours == []
+
+
+def test_monthly_social_video_budget_blocks_before_provider_call(marketing_db):
+    from marketing_engines.workflow_handlers import _assert_monthly_video_budget_available
+    user = marketing_db
+    definition = {
+        "trigger": {"type": "manual"},
+        "steps": [{"key": "video", "type": "generate_video", "config": {"prompt": "A test video"}}],
+    }
+    with app.app_context():
+        settings = V2SocialAutomationSettings.query.filter_by(tenant_id=user.id).first()
+        if settings is None:
+            settings = V2SocialAutomationSettings(tenant_id=user.id)
+            db.session.add(settings)
+        settings.monthly_video_budget = 1
+        workflow, _ = create_validated_workflow(
+            tenant_id=user.id, name="Budget test", definition=definition,
+        )
+        activate_workflow(tenant_id=user.id, workflow_id=workflow.id)
+        run, _ = fire_workflow(
+            tenant_id=user.id, workflow_id=workflow.id, trigger_payload={},
+            idempotency_key="workflow-video-budget-test",
+        )
+        step = V2WorkflowStep(
+            run_id=run.id, step_key="previous-video", step_type="generate_video",
+            position=0, status="succeeded", input_payload={}, output_payload={"asset_type": "video"},
+            idempotency_key=f"workflow-step:{run.id}:previous-video",
+            started_at=datetime.now(timezone.utc), finished_at=datetime.now(timezone.utc),
+        )
+        db.session.add(step)
+        db.session.commit()
+        with pytest.raises(ValueError, match="Monthly social automation video budget reached"):
+            _assert_monthly_video_budget_available(user.id)
+        settings.monthly_video_budget = 2
+        db.session.commit()
+        _assert_monthly_video_budget_available(user.id)
