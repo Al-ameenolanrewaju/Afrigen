@@ -90,6 +90,27 @@ Some legacy UI choices and runtime node handlers are not aligned (for example, e
 5. **Migration rehearsal:** inventory legacy rows and associations; build deterministic import mapping and run it only against disposable test data.
 6. **Verification:** unit, route, authorization, worker restart, concurrency, idempotency, provider-mock, billing and migration upgrade/downgrade tests.
 
+## Phase 2 implementation update
+
+The isolated v2 branch now includes the following campaign compatibility work:
+
+- Production-planning tasks have their own durable records, priority, provider, input/result payloads, progress, lifecycle timestamps and validated state transitions.
+- Campaign assets can be linked to a production task or social content item. External asset URLs are restricted to HTTPS.
+- Campaign detail returns task progress, active task, task counts, assets, content items, delivery records and event history.
+- Legacy campaign fields (business goal, target audience, tone, industry, project reference, social platforms, date range, content strategy and creative requirements) are retained in the v2 campaign brief. Campaign kind distinguishes production, social and general marketing campaigns.
+- Social campaign content supports batch draft generation, post editing, explicit approval, per-item scheduling and cancellation. Generated content remains a draft until approved; generation does not publish automatically.
+- Campaign pause/resume/cancel operations now have explicit state transitions. Resume creates a durable outbox job; cancellation stops pending tasks/items and queued campaign execution.
+- The campaign runner respects per-item schedules and campaign-wide schedule gates, and it checks pause/cancel state between items. Future items are re-queued for their due time.
+- New campaign task/asset tables are included in the isolated Alembic migration and the Supabase RLS table list.
+
+### Remaining campaign work before parity sign-off
+
+- Bring forward the existing social automation preferences (global enable/pause, per-platform toggles, daily limits, posting hours, pillar ratios and media generation switches).
+- Add social publishing provider contract tests against mocked connected-account adapters, including media and provider-specific response handling.
+- Complete post-level QA/originality checks and analytics synchronization contracts.
+- Verify legacy campaign planner/executor task types and map each one to a supported v2 task handler; unsupported work must remain visibly blocked rather than silently omitted.
+- Add API-level tests for campaign endpoints, tenant isolation, pause/cancel races and migration upgrade/downgrade on disposable PostgreSQL.
+
 ## Non-negotiable safety rules
 
 - Do not modify or delete legacy tables or records during the rebuild.
