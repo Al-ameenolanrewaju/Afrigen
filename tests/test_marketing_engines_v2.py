@@ -435,6 +435,10 @@ def test_campaign_pause_resume_cancel_lifecycle(marketing_db):
             tenant_id=user.id, campaign_id=campaign.id, action="resume",
         )
         assert resumed.status == "running"
+        resume_job = V2JobOutbox.query.filter_by(
+            tenant_id=user.id, topic="campaign.execute", status="pending"
+        ).filter(V2JobOutbox.dedupe_key.like(f"campaign.execute:{campaign.id}:resume:%")).first()
+        assert resume_job is not None
         cancelled = set_campaign_execution_state(
             tenant_id=user.id, campaign_id=campaign.id, action="cancel",
         )
