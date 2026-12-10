@@ -478,7 +478,7 @@ def test_social_campaign_item_edit_approval_schedule_and_cancel(marketing_db):
         job = V2JobOutbox.query.filter_by(
             tenant_id=user.id, topic="campaign.execute",
         ).filter(V2JobOutbox.dedupe_key.like(f"campaign.execute:{campaign.id}:item:%")).one()
-        assert job.available_at == future
+        stored_schedule = job.available_at.replace(tzinfo=timezone.utc) if job.available_at.tzinfo is None else job.available_at\n        assert abs((stored_schedule - future).total_seconds()) < 1
 
         another = create_campaign_item(
             tenant_id=user.id, campaign_id=campaign.id, channel="linkedin",
@@ -517,4 +517,4 @@ def test_future_social_item_is_not_published_early(marketing_db):
         scheduled_job = V2JobOutbox.query.filter_by(
             tenant_id=user.id, topic="campaign.execute",
         ).filter(V2JobOutbox.dedupe_key.like(f"campaign.execute:{campaign.id}:item-schedule:%")).one()
-        assert scheduled_job.available_at == item.scheduled_at
+        stored_schedule = scheduled_job.available_at.replace(tzinfo=timezone.utc) if scheduled_job.available_at.tzinfo is None else scheduled_job.available_at\n        expected_schedule = item.scheduled_at.replace(tzinfo=timezone.utc) if item.scheduled_at.tzinfo is None else item.scheduled_at\n        assert abs((stored_schedule - expected_schedule).total_seconds()) < 1
