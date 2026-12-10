@@ -55,11 +55,11 @@ def _json_dict(value):
 
 def _snapshot(row):
     result = {}
-    for column in row.__table__.columns:
-        value = getattr(row, column.key)
+    for attribute in row.__mapper__.column_attrs:
+        value = getattr(row, attribute.key)
         if isinstance(value, datetime):
             value = value.isoformat()
-        result[column.key] = value
+        result[attribute.key] = value
     return result
 
 
