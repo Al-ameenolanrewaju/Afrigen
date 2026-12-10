@@ -137,27 +137,46 @@ def transcribe_voice_note(audio_file_path):
     return str(transcription).strip()
 
 
-def generate_video_script(prompt, style="cinematic"):
-    """Generate voiceover script from prompt"""
+def generate_video_script(prompt, style="cinematic", visual_prompt=None):
+    """Create narration that follows the visual sequence described for a video.
+
+    The refined prompt is the visual source of truth; the original prompt supplies
+    the user's intent. The script must describe visible actions in order rather
+    than adding generic narration unrelated to the generated clip.
+    """
     from services.provider_manager import provider_manager
+
+    visual_direction = (visual_prompt or prompt or "").strip()
+    creative_brief = (prompt or "").strip()
 
     response = provider_manager.generate_text(
         task_type="Audio Script",
         messages=[
             {
                 "role": "system",
-                "content": """You are an expert African content creator.
-                Generate a short engaging voiceover script (30-60 words)
-                for an AI generated video.
-                Make it African, cultural and engaging.
-                Return ONLY the script, nothing else."""
+                "content": """You are a scene-aware video narrator and script editor.
+Write narration for the exact video described in the visual direction.
+
+Rules:
+- Follow the visual sequence from beginning to end, in the same order.
+- Describe the subject, visible action, setting, and meaningful visual changes actually specified.
+- Give each distinct visual beat its own short narration phrase, with natural transitions.
+- Never narrate an action before it appears, refer to a scene that is not described, or invent people, places, objects, facts, or outcomes.
+- Do not write generic inspirational, promotional, cultural, or introductory filler.
+- Keep the narration concise enough for a short generated clip; prefer clear spoken language and natural pauses.
+- The user's creative brief gives intent, but the visual direction is the source of truth for what appears on screen.
+Return only the narration text. Do not include scene labels, timestamps, notes, or quotation marks."""
             },
             {
                 "role": "user",
-                "content": f"Generate voiceover script for: {prompt}"
+                "content": (
+                    f"User's original idea: {creative_brief}\n\n"
+                    f"Exact visual direction used to generate the video: {visual_direction}\n\n"
+                    f"Write narration that tracks those visuals in order."
+                )
             }
         ],
-        max_tokens=100
+        max_tokens=120
     )
 
-    return response
+    return (response or "").strip()
