@@ -70,6 +70,12 @@
 
             <section class="mobile-more-group" data-nav-group>
                 <h3>Business &amp; growth</h3>
+                <a href="{{ url_for('main.campaigns') }}" data-nav-item {% if request.endpoint in ['main.campaigns', 'main.build_campaign', 'main.campaign_detail'] %}aria-current="page"{% endif %}>
+                    <i class="fa-solid fa-bullhorn" aria-hidden="true"></i><span>Campaigns</span>{% if request.endpoint in ['main.campaigns', 'main.build_campaign', 'main.campaign_detail'] %}<i class="fa-solid fa-check mobile-nav-selected" aria-hidden="true"></i>{% endif %}
+                </a>
+                <a href="{{ url_for('main.automations') }}" data-nav-item {% if request.endpoint in ['main.automations', 'main.build_automation', 'main.automation_run_details'] %}aria-current="page"{% endif %}>
+                    <i class="fa-solid fa-bolt" aria-hidden="true"></i><span>Automations</span>{% if request.endpoint in ['main.automations', 'main.build_automation', 'main.automation_run_details'] %}<i class="fa-solid fa-check mobile-nav-selected" aria-hidden="true"></i>{% endif %}
+                </a>
                 <a href="{{ url_for('marketing_v2.marketing_v2_workspace') }}" data-nav-item {% if request.endpoint == 'marketing_v2.marketing_v2_workspace' %}aria-current="page"{% endif %}>
                     <i class="fa-solid fa-layer-group" aria-hidden="true"></i><span>Brand &amp; Campaign Studio</span>{% if request.endpoint == 'marketing_v2.marketing_v2_workspace' %}<i class="fa-solid fa-check mobile-nav-selected" aria-hidden="true"></i>{% endif %}
                 </a>
