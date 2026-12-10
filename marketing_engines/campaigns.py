@@ -446,3 +446,116 @@ def campaign_progress(tenant_id, campaign_id):
             "completed_tasks": completed, "failed_tasks": failed,
             "remaining_tasks": len(tasks) - completed - failed,
             "current_task": active}
+
+
+def update_campaign_item(*, tenant_id, item_id, content):
+    if not isinstance(content, dict):
+        raise DomainError("Campaign item content must be an object.")
+    item = db.session.execute(
+        select(V2CampaignItem)
+        .join(V2Campaign, V2Campaign.id == V2CampaignItem.campaign_id)
+        .where(V2CampaignItem.id == item_id, V2Campaign.tenant_id == tenant_id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if item is None:
+        raise DomainError("Campaign item not found.")
+    if item.status not in ("draft", "approved"):
+        raise DomainError("Only draft or approved campaign items can be edited.")
+    item.content = deepcopy(content)
+    if item.status == "approved":
+        item.status = "draft"
+    db.session.add(V2CampaignEvent(
+        campaign_id=item.campaign_id, tenant_id=tenant_id,
+        event_type="item.updated", payload={"item_id": item.id}, actor_id=tenant_id,
+    ))
+    db.session.flush()
+    return item
+
+
+def cancel_campaign_item(*, tenant_id, item_id):
+    item = db.session.execute(
+        select(V2CampaignItem)
+        .join(V2Campaign, V2Campaign.id == V2CampaignItem.campaign_id)
+        .where(V2CampaignItem.id == item_id, V2Campaign.tenant_id == tenant_id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if item is None:
+        raise DomainError("Campaign item not found.")
+    if item.status not in ("draft", "pending_approval", "approved", "scheduled"):
+        raise DomainError("Only unpublished campaign items can be cancelled.")
+    item.status = "cancelled"
+    db.session.add(V2CampaignEvent(
+        campaign_id=item.campaign_id, tenant_id=tenant_id,
+        event_type="item.cancelled", payload={"item_id": item.id}, actor_id=tenant_id,
+    ))
+    db.session.flush()
+    return item
+
+
+def schedule_campaign_item(*, tenant_id, item_id, scheduled_at):
+    if not isinstance(scheduled_at, datetime) or scheduled_at.tzinfo is None:
+        raise DomainError("scheduled_at must be a timezone-aware datetime.")
+    if scheduled_at <= utcnow():
+        raise DomainError("Campaign item schedule must be in the future.")
+    item = db.session.execute(
+        select(V2CampaignItem)
+        .join(V2Campaign, V2Campaign.id == V2CampaignItem.campaign_id)
+        .where(V2CampaignItem.id == item_id, V2Campaign.tenant_id == tenant_id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if item is None:
+        raise DomainError("Campaign item not found.")
+    if item.status != "approved":
+        raise DomainError("Only approved campaign items can be scheduled.")
+    campaign = _owned_campaign(tenant_id, item.campaign_id, lock=True)
+    if campaign.status not in ("approved", "scheduled"):
+        raise DomainError("Campaign must be approved before scheduling an item.")
+    item.status = "scheduled"
+    item.scheduled_at = scheduled_at.astimezone(timezone.utc)
+    campaign.status = "scheduled"
+    db.session.add(V2JobOutbox(
+        tenant_id=tenant_id, topic="campaign.execute",
+        payload={"campaign_id": campaign.id},
+        dedupe_key=f"campaign.execute:{campaign.id}:item:{item.id}:{item.scheduled_at.isoformat()}",
+        status="pending", available_at=item.scheduled_at,
+    ))
+    db.session.add(V2CampaignEvent(
+        campaign_id=campaign.id, tenant_id=tenant_id,
+        event_type="item.scheduled",
+        payload={"item_id": item.id, "scheduled_at": item.scheduled_at.isoformat()},
+        actor_id=tenant_id,
+    ))
+    db.session.flush()
+    return campaign, item
+
+
+def generate_social_campaign_batch(*, tenant_id, campaign_id, channels=None, posts_per_channel=1):
+    campaign = _owned_campaign(tenant_id, campaign_id)
+    if campaign.status not in ("draft", "pending_approval", "approved"):
+        raise DomainError("Social campaign content can only be generated before execution.")
+    if (campaign.brief or {}).get("campaign_type") not in ("social", "marketing"):
+        raise DomainError("Batch social post generation requires a social or marketing campaign.")
+    if isinstance(posts_per_channel, bool) or not isinstance(posts_per_channel, int) or not 1 <= posts_per_channel <= 10:
+        raise DomainError("posts_per_channel must be between 1 and 10.")
+    if channels is None:
+        channels = (campaign.brief or {}).get("platforms") or ["facebook", "linkedin"]
+    if not isinstance(channels, list) or not channels or len(channels) > 7:
+        raise DomainError("Select between 1 and 7 social channels.")
+    if any(channel not in {"facebook", "instagram", "linkedin", "x"} for channel in channels):
+        raise DomainError("One or more selected social channels are unsupported.")
+    brief = campaign.brief or {}
+    creative_brief = "\\n".join(str(brief.get(key) or "") for key in (
+        "business_goal", "target_audience", "content_strategy", "creative_requirements"
+    )).strip()
+    if not creative_brief:
+        creative_brief = campaign.objective
+    created = []
+    for channel in channels:
+        for index in range(posts_per_channel):
+            item = generate_campaign_item_content(
+                tenant_id=tenant_id, campaign_id=campaign.id, channel=channel,
+                content_kind="post",
+                creative_brief=f"{creative_brief}\\nCreate post {index + 1} of {posts_per_channel} for {channel}. Give it a distinct angle.",
+            )
+            created.append(item)
+    return created
