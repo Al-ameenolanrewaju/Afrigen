@@ -265,4 +265,12 @@ def _finish_run(run_id, status, error):
     run.lease_expires_at = None
     run.finished_at = _now()
     run.last_error_message = error
+    if status == "succeeded":
+        try:
+            from marketing_engines.automation import enqueue_next_recurring_workflow_run
+            enqueue_next_recurring_workflow_run(run)
+        except Exception as exc:
+            run.status = "failed"
+            run.last_error_code = "SCHEDULE_ENQUEUE_FAILED"
+            run.last_error_message = f"Workflow succeeded but the next recurring run could not be scheduled: {str(exc)[:1000]}"
     db.session.commit()
