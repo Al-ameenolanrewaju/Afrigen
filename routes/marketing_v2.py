@@ -2,7 +2,7 @@
 
 This API is additive and namespaced; legacy routes remain available during parity work.
 """
-from datetime import datetime
+from datetime import datetime, timezone
 from copy import deepcopy
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
@@ -181,7 +181,10 @@ def post_campaign():
                 if not isinstance(raw_date, str):
                     return _error(f"{date_key} must be an ISO-8601 date.")
                 try:
-                    parsed_dates[date_key] = datetime.fromisoformat(raw_date.replace("Z", "+00:00")).isoformat()
+                    parsed_value = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+                    if parsed_value.tzinfo is None:
+                        parsed_value = parsed_value.replace(tzinfo=timezone.utc)
+                    parsed_dates[date_key] = parsed_value.astimezone(timezone.utc).isoformat()
                 except ValueError:
                     return _error(f"{date_key} must be an ISO-8601 date.")
         if parsed_dates.get("start_date") and parsed_dates.get("end_date"):
