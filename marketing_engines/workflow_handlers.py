@@ -70,5 +70,109 @@ def publish_social_handler(tenant_id, config, context, idempotency_key):
 def existing_workflow_handlers():
     return {
         "generate_text": generate_text_handler,
+        "generate_image": generate_image_handler,
+        "generate_video": generate_video_handler,
+        "generate_voice": generate_voice_handler,
+        "ai_assistant": ai_assistant_handler,
+        "prompt_refinement": prompt_refinement_handler,
         "publish_social": publish_social_handler,
     }
+
+
+def _required_prompt(config):
+    prompt = config.get("prompt") or config.get("text")
+    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 8000:
+        raise ValueError("This workflow action requires a prompt of 1 to 8000 characters.")
+    return prompt.strip()
+
+
+def generate_image_handler(tenant_id, config, context, idempotency_key):
+    from models import db, User
+    import services.video as video_service
+    from services.credits import image_gate, charge_image, is_paid_plan
+
+    owner = db.session.get(User, tenant_id, with_for_update=True)
+    if owner is None:
+        raise ValueError("Image generation requires a valid account.")
+    allowed, error = image_gate(owner)
+    if not allowed:
+        raise ValueError(error)
+    paid = is_paid_plan(owner.plan)
+    provider = "fal" if paid else "cloudflare"
+    result = video_service.generate_image(
+        _required_prompt(config),
+        style=config.get("style", "african"),
+        aspect_ratio=config.get("aspect_ratio", "1:1"),
+        provider=provider,
+        allow_fal=paid,
+        watermark=not paid,
+    )
+    if not isinstance(result, dict) or result.get("success") is not True or not result.get("image_url"):
+        raise ValueError((result or {}).get("error", "Image generation failed."))
+    charge_image(owner, reason=f"Workflow image generation {idempotency_key}")
+    return {
+        "asset_type": "image", "url": result["image_url"],
+        "provider": provider, "watermarked": not paid,
+        "idempotency_key": idempotency_key,
+    }
+
+
+def generate_video_handler(tenant_id, config, context, idempotency_key):
+    from models import db, User
+    import services.video as video_service
+    from services.credits import video_gate, charge_video
+
+    owner = db.session.get(User, tenant_id, with_for_update=True)
+    if owner is None:
+        raise ValueError("Video generation requires a valid account.")
+    style = config.get("style", "cinematic")
+    allowed, error, cost = video_gate(owner, style, duration="5")
+    if not allowed:
+        raise ValueError(error)
+    result = video_service.generate_video(
+        _required_prompt(config),
+        style=style,
+        duration="5",
+        allow_fal=(owner.plan in ("pro", "creator", "studio", "director")
+                   or (owner.free_video_allowance or 0) > 0),
+    )
+    if not isinstance(result, dict) or result.get("success") is not True or not result.get("video_url"):
+        raise ValueError((result or {}).get("error", "Video generation failed."))
+    charge_video(owner, cost, reason=f"Workflow video generation {idempotency_key}")
+    return {
+        "asset_type": "video", "url": result["video_url"],
+        "provider": "fal", "duration_seconds": 5,
+        "credits_charged": cost, "idempotency_key": idempotency_key,
+    }
+
+
+def generate_voice_handler(tenant_id, config, context, idempotency_key):
+    import services.audio as audio_service
+    audio_url = audio_service.generate_voiceover(_required_prompt(config))
+    if not audio_url:
+        raise ValueError("Voice generation failed.")
+    return {
+        "asset_type": "audio", "url": audio_url,
+        "provider": "edge_tts", "idempotency_key": idempotency_key,
+    }
+
+
+def ai_assistant_handler(tenant_id, config, context, idempotency_key):
+    import content_engine.utils as content_engine_utils
+    result = content_engine_utils.generate_with_llm(
+        system="You are a helpful assistant for Afrigen marketing workflows.",
+        user=_required_prompt(config) + "\\n\\nContext:\\n" + str(context or {}),
+        max_tokens=300,
+    )
+    if not isinstance(result, str) or not result.strip():
+        raise ValueError("AI assistant returned empty content.")
+    return {"text": result.strip(), "idempotency_key": idempotency_key}
+
+
+def prompt_refinement_handler(tenant_id, config, context, idempotency_key):
+    import services.claude as claude_service
+    result = claude_service.refine_prompt(_required_prompt(config))
+    if not isinstance(result, str) or not result.strip():
+        raise ValueError("Prompt refinement returned empty content.")
+    return {"text": result.strip(), "idempotency_key": idempotency_key}
+
