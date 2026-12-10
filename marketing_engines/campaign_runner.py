@@ -72,6 +72,28 @@ def execute_campaign(*, campaign_id, publisher_handlers):
             ))
             db.session.commit()
             return campaign
+        posting_hours = sorted(set((social_settings.posting_hours or []) if social_settings else []))
+        if posting_hours:
+            now_utc = _now()
+            if now_utc.hour not in posting_hours:
+                next_slots = [
+                    datetime.combine(now_utc.date() + timedelta(days=offset), time(hour=hour), tzinfo=timezone.utc)
+                    for offset in (0, 1)
+                    for hour in posting_hours
+                ]
+                next_allowed = next((slot for slot in sorted(next_slots) if slot > now_utc), None)
+                if next_allowed is not None:
+                    item.scheduled_at = next_allowed
+                    item.status = "scheduled"
+                    db.session.add(V2CampaignEvent(
+                        campaign_id=campaign.id, tenant_id=campaign.tenant_id,
+                        event_type="item.deferred_posting_hours",
+                        payload={"item_id": item.id, "channel": item.channel,
+                                 "available_at": next_allowed.isoformat(),
+                                 "timezone": "UTC"},
+                    ))
+                    db.session.commit()
+                    continue
         daily_limit = (social_settings.daily_limits or {}).get(item.channel) if social_settings else None
         if isinstance(daily_limit, int) and not isinstance(daily_limit, bool):
             zone = ZoneInfo((social_settings.timezone_name if social_settings else None) or "Africa/Lagos")
