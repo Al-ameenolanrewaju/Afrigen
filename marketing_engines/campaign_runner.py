@@ -155,6 +155,8 @@ def execute_campaign(*, campaign_id, publisher_handlers):
         campaign.completed_at = _now()
     if future_items:
         next_time = _as_utc(future_items[0].scheduled_at)
+        if campaign.scheduled_at and _as_utc(campaign.scheduled_at) > next_time:
+            next_time = _as_utc(campaign.scheduled_at)
         dedupe = f"campaign.execute:{campaign.id}:item-schedule:{next_time.isoformat()}"
         existing = db.session.execute(select(V2JobOutbox).where(
             V2JobOutbox.dedupe_key == dedupe
