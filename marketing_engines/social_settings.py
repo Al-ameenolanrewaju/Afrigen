@@ -50,8 +50,8 @@ def update_social_settings(*, tenant_id, data):
 
     if "posting_hours" in data:
         value = data["posting_hours"]
-        if not isinstance(value, list) or not value or len(value) > 7:
-            raise DomainError("posting_hours must be a list containing 1 to 7 UTC hour values.")
+        if not isinstance(value, list) or len(value) > 7:
+            raise DomainError("posting_hours must be a list containing 0 to 7 UTC hour values; an empty list disables the posting window.")
         if any(isinstance(hour, bool) or not isinstance(hour, int) or not 0 <= hour <= 23 for hour in value):
             raise DomainError("Posting hours must be integers from 0 to 23.")
         settings.posting_hours = list(value)
