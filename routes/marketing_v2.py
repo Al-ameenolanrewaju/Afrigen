@@ -3,6 +3,7 @@
 This API is additive and namespaced; legacy routes remain available during parity work.
 """
 from datetime import datetime
+from copy import deepcopy
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
@@ -448,3 +449,89 @@ def post_workflow_run(workflow_id):
         from models import db
         db.session.rollback()
         raise
+
+
+@marketing_v2_bp.route("/brands/<brand_id>", methods=["GET", "PATCH"])
+@login_required
+def brand_detail_or_update(brand_id):
+    """Read a complete versioned brand profile or create a new immutable version."""
+    brand = V2Brand.query.filter_by(
+        id=brand_id, tenant_id=current_user.id, status="active"
+    ).first()
+    if brand is None:
+        return _error("Brand not found.", 404)
+
+    version = V2BrandVersion.query.filter_by(
+        id=brand.current_version_id, brand_id=brand.id
+    ).first() if brand.current_version_id else None
+
+    if request.method == "GET":
+        return jsonify({"ok": True, "brand": {
+            "id": brand.id, "name": brand.name, "status": brand.status,
+            "current_version_id": version.id if version else None,
+            "version": version.version if version else None,
+            "identity": version.identity if version else {},
+            "voice": version.voice if version else {},
+            "audience": version.audience if version else {},
+            "channels": version.channels if version else {},
+            "guidelines": version.guidelines if version else {},
+        }})
+
+    data = _json_object()
+    if data is None:
+        return _error("A JSON object is required.")
+    allowed = ("identity", "voice", "audience", "channels", "guidelines")
+    current = {
+        "identity": deepcopy((version.identity if version else {}) or {}),
+        "voice": deepcopy((version.voice if version else {}) or {}),
+        "audience": deepcopy((version.audience if version else {}) or {}),
+        "channels": deepcopy((version.channels if version else {}) or {}),
+        "guidelines": deepcopy((version.guidelines if version else {}) or {}),
+    }
+    for group in allowed:
+        if group in data:
+            if not isinstance(data[group], dict):
+                return _error(f"{group} must be a JSON object.")
+            current[group].update(data[group])
+
+    try:
+        updated_brand, updated_version = create_brand_version(
+            tenant_id=current_user.id, brand_id=brand.id,
+            identity=current["identity"], voice=current["voice"],
+            audience=current["audience"], channels=current["channels"],
+            guidelines=current["guidelines"],
+        )
+        if "name" in data:
+            name = data["name"]
+            if not isinstance(name, str) or not name.strip() or len(name.strip()) > 160:
+                raise DomainError("Brand name must be between 1 and 160 characters.")
+            updated_brand.name = name.strip()
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "brand": {
+            "id": updated_brand.id, "name": updated_brand.name,
+            "version_id": updated_version.id, "version": updated_version.version,
+        }})
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 400)
+    except Exception:
+        from models import db
+        db.session.rollback()
+        raise
+
+
+@marketing_v2_bp.route("/brands/<brand_id>/archive", methods=["POST"])
+@login_required
+def archive_brand(brand_id):
+    """Archive an owned brand without deleting its versions or campaign snapshots."""
+    brand = V2Brand.query.filter_by(
+        id=brand_id, tenant_id=current_user.id, status="active"
+    ).first()
+    if brand is None:
+        return _error("Brand not found.", 404)
+    brand.status = "archived"
+    from models import db
+    db.session.commit()
+    return jsonify({"ok": True, "brand_id": brand.id, "status": brand.status})
