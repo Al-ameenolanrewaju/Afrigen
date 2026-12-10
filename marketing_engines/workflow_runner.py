@@ -114,6 +114,13 @@ def execute_workflow_run(*, run_id, handlers=None, worker_id="workflow-worker"):
             ).scalar_one_or_none()
             if step and step.status in ("succeeded", "skipped"):
                 continue
+            if step and step.status == "failed" and step.step_type in EXTERNAL_ACTION_STEP_TYPES:
+                run.status = "failed"
+                run.lease_owner = None
+                run.lease_expires_at = None
+                run.finished_at = run.finished_at or _now()
+                db.session.commit()
+                return db.session.get(V2WorkflowRun, run_id)
             if step and step.status == "running" and step.step_type in EXTERNAL_ACTION_STEP_TYPES:
                 step.status = "failed"
                 if step.step_type == "publish_social":
