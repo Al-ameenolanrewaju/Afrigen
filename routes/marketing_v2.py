@@ -4,7 +4,7 @@ This API is additive and namespaced; legacy routes remain available during parit
 """
 from datetime import datetime, timezone
 from copy import deepcopy
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, render_template
 from flask_login import current_user, login_required
 
 from marketing_engines.services import (
@@ -886,3 +886,10 @@ def workflow_archive_api(workflow_id):
         db.session.rollback()
         return _error(str(exc), 404 if "not found" in str(exc).lower() else 400)
 
+
+
+# Isolated v2 workspace pages. Legacy pages remain available during parity testing.
+@marketing_v2_bp.route("/workspace", methods=["GET"])
+@login_required
+def marketing_v2_workspace():
+    return render_template("main/marketing_v2_workspace.html")
