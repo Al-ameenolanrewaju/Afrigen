@@ -1073,6 +1073,10 @@ def test_legacy_import_is_idempotent_and_never_queues_historical_posts(marketing
             campaign_id=production.id, name="Storyboard", task_type="storyboard",
             status="completed", progress=100,
         )
+        running_task = LegacyCampaignTask(
+            campaign_id=production.id, name="In-flight legacy task", task_type="render",
+            status="running", progress=45,
+        )
         post = SocialPost(
             user_id=user.id, campaign_id=social.id, platform="facebook",
             caption="Already scheduled legacy post", status="scheduled",
@@ -1083,7 +1087,7 @@ def test_legacy_import_is_idempotent_and_never_queues_historical_posts(marketing
             campaign_id=production.id, name=f"Manual workflow {suffix}",
             trigger="manual", status="completed",
         )
-        db.session.add_all([task, post, workflow])
+        db.session.add_all([task, running_task, post, workflow])
         db.session.flush()
         node = WorkflowTask(
             workflow_id=workflow.id, task_type="generate_content", node_index=0,
@@ -1116,7 +1120,9 @@ def test_legacy_import_is_idempotent_and_never_queues_historical_posts(marketing
         imported_production = V2Campaign.query.filter_by(id=production_map.target_id).one()
         assert imported_production.brief["campaign_type"] == "production"
         assert imported_production.status == "draft"
-        assert V2CampaignTask.query.filter_by(campaign_id=imported_production.id).count() == 1
+        imported_tasks = V2CampaignTask.query.filter_by(campaign_id=imported_production.id).all()
+        assert len(imported_tasks) == 2
+        assert next(row for row in imported_tasks if row.name == "In-flight legacy task").status == "paused"
 
         social_map = V2LegacyImportMap.query.filter_by(
             tenant_id=user.id, source_table="social_campaigns", source_id=str(social.id)
@@ -1157,6 +1163,7 @@ def test_legacy_import_is_idempotent_and_never_queues_historical_posts(marketing
         db.session.delete(run)
         db.session.delete(workflow)
         db.session.delete(task)
+        db.session.delete(running_task)
         db.session.delete(production)
         db.session.delete(social)
         db.session.delete(brand)
