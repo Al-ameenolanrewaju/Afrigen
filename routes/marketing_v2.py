@@ -910,3 +910,31 @@ def preview_legacy_marketing_import():
         import logging
         logging.getLogger(__name__).exception("Legacy marketing import preview failed")
         return _error("Legacy marketing inventory is temporarily unavailable.", 503)
+
+
+
+@marketing_v2_bp.route("/legacy-import/import", methods=["POST"])
+@login_required
+def import_legacy_marketing():
+    """Explicitly import the signed-in tenant's legacy marketing data once."""
+    data = _json_object()
+    if data is None or data.get("confirm") is not True:
+        return _error("Explicit confirmation is required: send confirm=true.", 400)
+    from models import db
+    try:
+        from marketing_engines.legacy_importer import import_legacy_marketing_data
+        result = import_legacy_marketing_data(current_user.id)
+        db.session.commit()
+        return jsonify({
+            "ok": True,
+            "message": "Legacy marketing data imported safely. No posts were published and no workflows were started.",
+            "import": result,
+        }), 200
+    except ValueError as exc:
+        db.session.rollback()
+        return _error(str(exc), 400)
+    except Exception:
+        db.session.rollback()
+        import logging
+        logging.getLogger(__name__).exception("Legacy marketing import failed")
+        return _error("Legacy marketing import failed; no changes were committed.", 500)
