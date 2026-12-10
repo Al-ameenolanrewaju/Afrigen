@@ -177,6 +177,8 @@ def schedule_campaign(*, tenant_id, campaign_id, scheduled_at):
     ).scalar_one_or_none()
     if campaign is None:
         raise DomainError("Campaign not found.")
+    if (campaign.brief or {}).get("campaign_type") == "production":
+        raise DomainError("Production task campaigns cannot use the social publishing scheduler.")
     if campaign.status != "approved":
         raise DomainError("Campaign must be approved before scheduling.")
     campaign.status = "scheduled"
