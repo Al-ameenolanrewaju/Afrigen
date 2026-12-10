@@ -50,7 +50,9 @@ def execute_campaign(*, campaign_id, publisher_handlers):
         db.session.refresh(campaign)
         if campaign.status in ("paused", "cancelled"):
             return campaign
-        social_settings = V2SocialAutomationSettings.query.filter_by(tenant_id=campaign.tenant_id).first()
+        social_settings = V2SocialAutomationSettings.query.filter_by(
+            tenant_id=campaign.tenant_id
+        ).with_for_update().first()
         if social_settings and (
             not social_settings.enabled
             or social_settings.emergency_paused
@@ -83,8 +85,12 @@ def execute_campaign(*, campaign_id, publisher_handlers):
             ).filter(
                 V2Campaign.tenant_id == campaign.tenant_id,
                 V2CampaignDelivery.provider == item.channel,
-                V2CampaignDelivery.status == "published",
-                V2CampaignDelivery.published_at >= local_day_start.astimezone(timezone.utc),
+                or_(
+                    (V2CampaignDelivery.status == "published") &
+                    (V2CampaignDelivery.published_at >= local_day_start.astimezone(timezone.utc)),
+                    (V2CampaignDelivery.status.in_(("leased", "unknown"))) &
+                    (V2CampaignDelivery.created_at >= local_day_start.astimezone(timezone.utc)),
+                ),
             ).scalar() or 0
             if published_today >= daily_limit:
                 next_dispatch = next_local_day.astimezone(timezone.utc)
