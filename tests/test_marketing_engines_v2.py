@@ -702,7 +702,8 @@ def test_recurring_daily_workflow_enqueues_next_run_after_success(marketing_db):
         activate_workflow(tenant_id=user.id, workflow_id=workflow.id)
         first = V2WorkflowRun.query.filter_by(workflow_id=workflow.id).one()
         assert first.status == "queued"
-        assert first.available_at > datetime.now(timezone.utc)
+        first_available = first.available_at.replace(tzinfo=timezone.utc) if first.available_at.tzinfo is None else first.available_at
+        assert first_available > datetime.now(timezone.utc)
 
         result = execute_workflow_run(
             run_id=first.id,
@@ -713,7 +714,8 @@ def test_recurring_daily_workflow_enqueues_next_run_after_success(marketing_db):
         runs = V2WorkflowRun.query.filter_by(workflow_id=workflow.id).order_by(V2WorkflowRun.created_at.asc()).all()
         assert len(runs) == 2
         assert runs[1].status == "queued"
-        assert runs[1].available_at > datetime.now(timezone.utc)
+        next_available = runs[1].available_at.replace(tzinfo=timezone.utc) if runs[1].available_at.tzinfo is None else runs[1].available_at
+        assert next_available > datetime.now(timezone.utc)
 
 
 def test_monthly_schedule_clamps_to_last_day_of_short_month(marketing_db):
