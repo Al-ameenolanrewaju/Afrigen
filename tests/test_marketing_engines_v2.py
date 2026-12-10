@@ -133,7 +133,7 @@ def test_workflow_run_is_idempotent(marketing_db):
     user = marketing_db
     definition = {
         "trigger": {"type": "manual"},
-        "steps": [{"key": "draft-copy", "type": "generate_text", "config": {"brief": "hello"}}],
+        "steps": [{"key": "draft-copy", "type": "generate_text", "config": {"prompt": "hello"}}],
     }
     with app.app_context():
         workflow, _ = create_validated_workflow(
@@ -756,12 +756,14 @@ def test_workflow_run_detail_returns_generated_step_output(marketing_db):
             run_id=run.id, handlers={"generate_text": lambda *_args: {"text": "Saved output"}},
             worker_id="detail-test-worker",
         )
+        workflow_id = workflow.id
+        run_id = run.id
 
     client = app.test_client()
     with client.session_transaction() as session:
         session["_user_id"] = str(user.id)
         session["_fresh"] = True
-    response = client.get(f"/api/v2/marketing/workflows/{workflow.id}/runs/{run.id}")
+    response = client.get(f"/api/v2/marketing/workflows/{workflow_id}/runs/{run_id}")
     assert response.status_code == 200
     detail = response.get_json()["run"]
     assert detail["steps"][0]["output"]["text"] == "Saved output"
