@@ -715,6 +715,7 @@ def test_recurring_daily_workflow_enqueues_next_run_after_success(marketing_db):
         assert len(runs) == 2
         assert runs[1].status == "queued"
         next_available = runs[1].available_at.replace(tzinfo=timezone.utc) if runs[1].available_at.tzinfo is None else runs[1].available_at
+        assert next_available > first_available
         assert next_available > datetime.now(timezone.utc)
 
 
