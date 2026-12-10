@@ -69,6 +69,8 @@ def queue_campaign_execution(*, tenant_id, campaign_id):
     ).scalar_one_or_none()
     if campaign is None:
         raise DomainError("Campaign not found.")
+    if (campaign.brief or {}).get("campaign_type") == "production":
+        raise DomainError("Production campaign task execution is not connected yet; tasks can be tracked, but this campaign cannot be queued for publishing.")
     if campaign.status not in ("approved", "scheduled"):
         raise DomainError("Campaign must be approved or scheduled before execution.")
     if campaign.status == "scheduled" and campaign.scheduled_at and (campaign.scheduled_at.replace(tzinfo=timezone.utc) if campaign.scheduled_at.tzinfo is None else campaign.scheduled_at) > utcnow():
@@ -329,6 +331,22 @@ def update_campaign_task(*, tenant_id, campaign_id, task_id, status=None,
         payload={"task_id": task.id, "status": task.status, "progress": task.progress},
         actor_id=tenant_id,
     ))
+    if (campaign.brief or {}).get("campaign_type") == "production" and campaign.status in ("approved", "running", "paused"):
+        all_tasks = V2CampaignTask.query.filter_by(campaign_id=campaign.id).all()
+        if all_tasks and all(row.status == "completed" for row in all_tasks):
+            campaign.status = "completed"
+            campaign.completed_at = utcnow()
+            db.session.add(V2CampaignEvent(
+                campaign_id=campaign.id, tenant_id=tenant_id,
+                event_type="campaign.completed", payload={"completed_tasks": len(all_tasks)},
+                actor_id=tenant_id,
+            ))
+        elif all_tasks and all(row.status in ("completed", "failed", "cancelled") for row in all_tasks) and any(row.status == "failed" for row in all_tasks):
+            campaign.status = "failed"
+            campaign.completed_at = utcnow()
+        elif any(row.status == "running" for row in all_tasks) and campaign.status != "paused":
+            campaign.status = "running"
+            campaign.started_at = campaign.started_at or utcnow()
     db.session.flush()
     return task
 
