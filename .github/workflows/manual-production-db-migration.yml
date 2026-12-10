@@ -2,6 +2,11 @@ name: Manual Production Database Migration
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/manual-production-db-migration.yml
 
 permissions:
   contents: read
@@ -14,6 +19,7 @@ jobs:
   migrate:
     name: Apply Alembic migrations to production
     runs-on: ubuntu-latest
+    environment: afrigen
     timeout-minutes: 15
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -38,7 +44,7 @@ jobs:
       - name: Verify database secret is configured
         run: |
           test -n "$DATABASE_URL" || {
-            echo "::error::GitHub Actions secret DATABASE_URL is empty or unavailable."
+            echo "::error::GitHub Environment secret DATABASE_URL is empty or unavailable."
             exit 1
           }
 
