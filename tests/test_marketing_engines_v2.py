@@ -629,4 +629,5 @@ def test_social_daily_limit_defers_publication_to_next_local_day(marketing_db):
         assert result.status == "scheduled"
         assert item.status == "scheduled"
         assert item.scheduled_at is not None
-        assert item.scheduled_at > datetime.now(timezone.utc)
+        scheduled_at = item.scheduled_at.replace(tzinfo=timezone.utc) if item.scheduled_at.tzinfo is None else item.scheduled_at
+        assert scheduled_at > datetime.now(timezone.utc)
