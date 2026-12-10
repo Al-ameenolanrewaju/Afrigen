@@ -17,6 +17,12 @@ class WorkflowExecutionError(RuntimeError):
     pass
 
 
+EXTERNAL_ACTION_STEP_TYPES = {
+    "generate_text", "generate_image", "generate_video", "generate_voice",
+    "ai_assistant", "prompt_refinement", "publish_social",
+}
+
+
 def _now():
     return datetime.now(timezone.utc)
 
