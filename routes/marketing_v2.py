@@ -160,6 +160,33 @@ def post_campaign():
         campaign_kind = data.get("campaign_type", "marketing")
         if campaign_kind not in ("production", "social", "marketing"):
             return _error("campaign_type must be production, social or marketing.")
+        platforms = data.get("platforms")
+        if isinstance(platforms, str):
+            import json
+            try:
+                platforms = json.loads(platforms)
+            except ValueError:
+                platforms = [value.strip().lower() for value in platforms.split(",") if value.strip()]
+        if platforms is not None and not isinstance(platforms, list):
+            return _error("platforms must be a list of channel names.")
+        if platforms is not None and any(not isinstance(value, str) for value in platforms):
+            return _error("platforms must contain only channel names.")
+        if campaign_kind == "social" and platforms is not None:
+            if not platforms or len(platforms) > 7 or any(value not in ("facebook", "instagram", "linkedin", "x") for value in platforms):
+                return _error("Social campaigns support Facebook, Instagram, LinkedIn and X.")
+        parsed_dates = {}
+        for date_key in ("start_date", "end_date"):
+            raw_date = data.get(date_key)
+            if raw_date:
+                if not isinstance(raw_date, str):
+                    return _error(f"{date_key} must be an ISO-8601 date.")
+                try:
+                    parsed_dates[date_key] = datetime.fromisoformat(raw_date.replace("Z", "+00:00")).isoformat()
+                except ValueError:
+                    return _error(f"{date_key} must be an ISO-8601 date.")
+        if parsed_dates.get("start_date") and parsed_dates.get("end_date"):
+            if datetime.fromisoformat(parsed_dates["end_date"]) < datetime.fromisoformat(parsed_dates["start_date"]):
+                return _error("end_date cannot be earlier than start_date.")
         brief = data.get("brief") if isinstance(data.get("brief"), dict) else {}
         compatibility = {
             "campaign_type": campaign_kind,
