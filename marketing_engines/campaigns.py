@@ -392,8 +392,21 @@ def set_campaign_execution_state(*, tenant_id, campaign_id, action):
     elif campaign.status != expected:
         raise DomainError(f"Cannot {action} a campaign in status {campaign.status}.")
     campaign.status = target
+    if action == "pause":
+        V2CampaignTask.query.filter_by(campaign_id=campaign.id, status="running").update(
+            {"status": "paused"}, synchronize_session=False
+        )
     if action == "resume":
         campaign.started_at = campaign.started_at or utcnow()
+        V2CampaignTask.query.filter_by(campaign_id=campaign.id, status="paused").update(
+            {"status": "running"}, synchronize_session=False
+        )
+        db.session.add(V2JobOutbox(
+            tenant_id=tenant_id, topic="campaign.execute",
+            payload={"campaign_id": campaign.id},
+            dedupe_key=f"campaign.execute:{campaign.id}:resume:{utcnow().timestamp()}",
+            status="pending", available_at=utcnow(),
+        ))
     if action == "cancel":
         V2CampaignTask.query.filter(
             V2CampaignTask.campaign_id == campaign.id,
