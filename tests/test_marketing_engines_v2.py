@@ -34,7 +34,7 @@ def marketing_db():
         # Remove only test-owned v2 rows; never drop shared application tables.
         from marketing_engines.v2_models import (
             V2Brand, V2BrandVersion, V2BrandAsset, V2Campaign, V2CampaignItem, V2CampaignTask, V2CampaignAsset,
-            V2Workflow, V2WorkflowVersion, V2WorkflowRun, V2JobOutbox,
+            V2Workflow, V2WorkflowVersion, V2WorkflowRun, V2JobOutbox, V2SocialAutomationSettings,
         )
         from marketing_engines.v2_execution_models import (
             V2CampaignApproval, V2CampaignDelivery, V2CampaignEvent,
@@ -49,6 +49,7 @@ def marketing_db():
         V2WorkflowStepAttempt.query.filter(V2WorkflowStepAttempt.step_id.in_(step_ids)).delete(synchronize_session=False)
         V2WorkflowStep.query.filter(V2WorkflowStep.run_id.in_(run_ids)).delete(synchronize_session=False)
         V2JobOutbox.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
+        V2SocialAutomationSettings.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
         V2WorkflowRun.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
         V2WorkflowVersion.query.filter(V2WorkflowVersion.workflow_id.in_(workflow_ids)).delete(synchronize_session=False)
         V2Workflow.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
@@ -530,3 +531,43 @@ def test_future_social_item_is_not_published_early(marketing_db):
         stored_schedule = scheduled_job.available_at.replace(tzinfo=timezone.utc) if scheduled_job.available_at.tzinfo is None else scheduled_job.available_at
         expected_schedule = item.scheduled_at.replace(tzinfo=timezone.utc) if item.scheduled_at.tzinfo is None else item.scheduled_at
         assert abs((stored_schedule - expected_schedule).total_seconds()) < 1
+
+
+def test_social_automation_preferences_validation_and_emergency_pause(marketing_db):
+    from marketing_engines.social_settings import (
+        get_or_create_social_settings, update_social_settings, serialize_social_settings,
+    )
+    user = marketing_db
+    with app.app_context():
+        settings = get_or_create_social_settings(user.id)
+        assert settings.emergency_paused is False
+        updated = update_social_settings(tenant_id=user.id, data={
+            "enabled": True,
+            "channel_enabled": {"facebook": True, "linkedin": False},
+            "daily_limits": {"facebook": 2, "linkedin": 0},
+            "posting_hours": [6, 15],
+            "timezone_name": "Africa/Lagos",
+            "pillar_ratios": {
+                "education": 30, "demo": 20, "industry_insights": 10,
+                "product_updates": 10, "community": 10, "case_study": 10, "promotion": 10,
+            },
+            "media_generation": {"image": True, "video": False},
+            "monthly_video_budget": 0,
+            "notifications": {"on_publish": False, "on_failure": True},
+        })
+        payload = serialize_social_settings(updated)
+        assert payload["channel_enabled"]["linkedin"] is False
+        assert payload["daily_limits"]["facebook"] == 2
+        assert payload["posting_hours"] == [6, 15]
+        assert payload["media_generation"]["video"] is False
+        assert payload["monthly_video_budget"] == 0
+
+        update_social_settings(tenant_id=user.id, data={"emergency_paused": True})
+        assert V2SocialAutomationSettings.query.filter_by(tenant_id=user.id).one().emergency_paused is True
+
+        with pytest.raises(DomainError):
+            update_social_settings(tenant_id=user.id, data={"pillar_ratios": {"education": 70}})
+        with pytest.raises(DomainError):
+            update_social_settings(tenant_id=user.id, data={"daily_limits": {"facebook": -1}})
+        with pytest.raises(DomainError):
+            update_social_settings(tenant_id=user.id, data={"timezone_name": "Not/A_Timezone"})
