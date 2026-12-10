@@ -104,6 +104,20 @@ The isolated v2 branch now includes the following campaign compatibility work:
 - Tenant-scoped social automation settings now cover enable/emergency pause, per-channel toggles, daily limits, posting hours/timezone, content pillar ratios, image/video generation switches, model preferences, monthly video budget and notifications. Input validation enforces safe ranges and valid timezones. Global/per-channel pauses and daily publishing quotas are enforced by the campaign dispatcher; quota reservations include leased/uncertain deliveries to reduce concurrent over-posting.
 - New campaign task/asset tables are included in the isolated Alembic migration and the Supabase RLS table list.
 
+## Automation implementation update
+
+The workflow v2 engine now also supports:
+- Legacy-compatible manual, daily, weekly and monthly triggers. Recurring schedules use an explicit IANA timezone and local HH:MM time; weekly/monthly schedules validate their weekday/day-of-month settings.
+- Durable recurring-run chaining: a successful scheduled run queues its next occurrence in the same transaction as run completion.
+- Image, video, voice, AI-assistant and prompt-refinement actions, in addition to text generation and social publishing.
+- Existing Afrigen image/video credit gates and charge functions are reused. External generation and publishing steps are marked outcome-unknown after worker loss and are not automatically replayed, preventing accidental duplicate provider charges or posts.
+- Workflow run detail now exposes step status and persisted output payloads, including generated media URLs.
+
+Explicitly not enabled:
+- Blog generation: the legacy runtime explicitly reports that blog generation has been removed.
+- Email notification: the legacy builder showed this option, but the inspected legacy runtime did not provide a functioning handler. It remains unavailable until a real provider/consent contract is implemented.
+- Webhook triggers: still a legacy placeholder, not an executable v2 trigger.
+
 ### Remaining campaign work before parity sign-off
 
 - Bring forward the existing social automation preferences (global enable/pause, per-platform toggles, daily limits, posting hours, pillar ratios and media generation switches).
