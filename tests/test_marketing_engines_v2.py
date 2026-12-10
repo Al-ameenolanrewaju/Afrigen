@@ -7,7 +7,7 @@ from marketing_engines.services import (
     DomainError, create_brand, create_campaign, approve_campaign, schedule_campaign,
 )
 from marketing_engines.automation import create_validated_workflow, activate_workflow, fire_workflow
-from marketing_engines.campaigns import create_campaign_item, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery
+from marketing_engines.campaigns import create_campaign_item, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery, create_campaign_task, update_campaign_task, create_campaign_asset, set_campaign_execution_state, campaign_progress
 from marketing_engines.campaign_runner import execute_campaign
 from marketing_engines.services import create_brand_asset
 from marketing_engines.v2_models import V2Campaign, V2WorkflowRun, V2JobOutbox
@@ -33,7 +33,7 @@ def marketing_db():
         db.session.rollback()
         # Remove only test-owned v2 rows; never drop shared application tables.
         from marketing_engines.v2_models import (
-            V2Brand, V2BrandVersion, V2BrandAsset, V2Campaign, V2CampaignItem,
+            V2Brand, V2BrandVersion, V2BrandAsset, V2Campaign, V2CampaignItem, V2CampaignTask, V2CampaignAsset,
             V2Workflow, V2WorkflowVersion, V2WorkflowRun, V2JobOutbox,
         )
         from marketing_engines.v2_execution_models import (
@@ -55,6 +55,8 @@ def marketing_db():
         V2CampaignDelivery.query.filter(V2CampaignDelivery.campaign_item_id.in_(item_ids)).delete(synchronize_session=False)
         V2CampaignApproval.query.filter(V2CampaignApproval.campaign_id.in_(campaign_ids)).delete(synchronize_session=False)
         V2CampaignEvent.query.filter(V2CampaignEvent.campaign_id.in_(campaign_ids)).delete(synchronize_session=False)
+        V2CampaignAsset.query.filter(V2CampaignAsset.campaign_id.in_(campaign_ids)).delete(synchronize_session=False)
+        V2CampaignTask.query.filter(V2CampaignTask.campaign_id.in_(campaign_ids)).delete(synchronize_session=False)
         V2CampaignItem.query.filter(V2CampaignItem.campaign_id.in_(campaign_ids)).delete(synchronize_session=False)
         V2Campaign.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
         brand_ids = db.session.query(V2Brand.id).filter_by(tenant_id=tenant_id)
@@ -343,3 +345,101 @@ def test_brand_api_returns_and_partially_updates_full_profile(marketing_db):
     assert archived.status_code == 200
     assert archived.get_json()["status"] == "archived"
     assert client.get(base).status_code == 404
+
+
+def test_production_campaign_tasks_progress_and_assets(marketing_db):
+    user = marketing_db
+    with app.app_context():
+        campaign = create_campaign(
+            tenant_id=user.id, title="Production plan",
+            objective="Create a launch package",
+            brief={"campaign_type": "production", "business_goal": "Launch"},
+        )
+        task = create_campaign_task(
+            tenant_id=user.id, campaign_id=campaign.id, name="Research",
+            task_type="research", provider="internal", priority=1,
+            input_payload={"query": "market landscape"},
+        )
+        update_campaign_task(
+            tenant_id=user.id, campaign_id=campaign.id, task_id=task.id,
+            status="running", progress=45,
+        )
+        asset = create_campaign_asset(
+            tenant_id=user.id, campaign_id=campaign.id, task_id=task.id,
+            asset_type="text", title="Research summary", content="Findings",
+            metadata={"source_count": 3}, provider="test",
+        )
+        progress = campaign_progress(user.id, campaign.id)
+        assert progress["progress"] == 45
+        assert progress["current_task"] == "Research"
+        assert progress["remaining_tasks"] == 1
+        assert asset.task_id == task.id
+
+        update_campaign_task(
+            tenant_id=user.id, campaign_id=campaign.id, task_id=task.id,
+            status="completed", result_payload={"summary": "done"},
+        )
+        progress = campaign_progress(user.id, campaign.id)
+        assert progress["progress"] == 100
+        assert progress["completed_tasks"] == 1
+        assert progress["remaining_tasks"] == 0
+
+
+def test_campaign_task_state_machine_rejects_invalid_transition(marketing_db):
+    user = marketing_db
+    with app.app_context():
+        campaign = create_campaign(tenant_id=user.id, title="States", objective="Test")
+        task = create_campaign_task(
+            tenant_id=user.id, campaign_id=campaign.id, name="Copy",
+            task_type="social_copy",
+        )
+        update_campaign_task(
+            tenant_id=user.id, campaign_id=campaign.id, task_id=task.id,
+            status="completed",
+        )
+        with pytest.raises(DomainError):
+            update_campaign_task(
+                tenant_id=user.id, campaign_id=campaign.id, task_id=task.id,
+                status="running",
+            )
+
+
+def test_campaign_assets_require_https_and_owned_parent(marketing_db):
+    user = marketing_db
+    with app.app_context():
+        campaign = create_campaign(tenant_id=user.id, title="Assets", objective="Test")
+        with pytest.raises(DomainError):
+            create_campaign_asset(
+                tenant_id=user.id, campaign_id=campaign.id,
+                asset_type="image", file_url="http://example.invalid/image.png",
+            )
+        with pytest.raises(DomainError):
+            create_campaign_asset(
+                tenant_id=user.id + 1, campaign_id=campaign.id,
+                asset_type="text", content="No cross-tenant access",
+            )
+
+
+def test_campaign_pause_resume_cancel_lifecycle(marketing_db):
+    user = marketing_db
+    with app.app_context():
+        campaign = create_campaign(tenant_id=user.id, title="Lifecycle", objective="Test")
+        approve_campaign(tenant_id=user.id, campaign_id=campaign.id)
+        campaign.status = "running"
+        db.session.flush()
+        paused = set_campaign_execution_state(
+            tenant_id=user.id, campaign_id=campaign.id, action="pause",
+        )
+        assert paused.status == "paused"
+        resumed = set_campaign_execution_state(
+            tenant_id=user.id, campaign_id=campaign.id, action="resume",
+        )
+        assert resumed.status == "running"
+        cancelled = set_campaign_execution_state(
+            tenant_id=user.id, campaign_id=campaign.id, action="cancel",
+        )
+        assert cancelled.status == "cancelled"
+        with pytest.raises(DomainError):
+            set_campaign_execution_state(
+                tenant_id=user.id, campaign_id=campaign.id, action="resume",
+            )
