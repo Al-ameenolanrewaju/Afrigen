@@ -4,7 +4,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from models import db
 from marketing_engines.services import DomainError, utcnow
-from marketing_engines.v2_models import V2SocialAutomationSettings
+from marketing_engines.v2_models import V2SocialAutomationSettings, V2Campaign, V2CampaignItem, V2JobOutbox
+from marketing_engines.v2_execution_models import V2CampaignEvent
 
 
 CHANNELS = {"facebook", "linkedin", "instagram", "x"}
@@ -99,6 +100,44 @@ def update_social_settings(*, tenant_id, data):
         settings.notifications = {**(settings.notifications or {}), **value}
 
     settings.updated_at = utcnow()
+    db.session.flush()
+
+    # Resume only campaigns that this settings guard itself paused. A manual
+    # campaign pause is never overridden by changing account preferences.
+    if settings.enabled and not settings.emergency_paused:
+        paused_campaigns = V2Campaign.query.filter_by(
+            tenant_id=tenant_id, status="paused"
+        ).all()
+        for campaign in paused_campaigns:
+            brief = campaign.brief or {}
+            if brief.get("_social_settings_paused") is not True:
+                continue
+            pending_items = V2CampaignItem.query.filter(
+                V2CampaignItem.campaign_id == campaign.id,
+                V2CampaignItem.status.in_(("approved", "scheduled")),
+            ).all()
+            if any(not (settings.channel_enabled or {}).get(item.channel, True) for item in pending_items):
+                continue
+            previous = brief.get("_social_settings_previous_status")
+            campaign.status = previous if previous in ("approved", "scheduled", "running") else "approved"
+            clean_brief = dict(brief)
+            clean_brief.pop("_social_settings_paused", None)
+            clean_brief.pop("_social_settings_previous_status", None)
+            campaign.brief = clean_brief
+            dispatch_at = utcnow()
+            if campaign.scheduled_at and campaign.scheduled_at > dispatch_at:
+                dispatch_at = campaign.scheduled_at
+            db.session.add(V2JobOutbox(
+                tenant_id=tenant_id, topic="campaign.execute",
+                payload={"campaign_id": campaign.id},
+                dedupe_key=f"campaign.execute:{campaign.id}:settings-resume:{utcnow().timestamp()}",
+                status="pending", available_at=dispatch_at,
+            ))
+            db.session.add(V2CampaignEvent(
+                campaign_id=campaign.id, tenant_id=tenant_id,
+                event_type="campaign.resumed_by_social_settings",
+                payload={"status": campaign.status}, actor_id=tenant_id,
+            ))
     db.session.flush()
     return settings
 
