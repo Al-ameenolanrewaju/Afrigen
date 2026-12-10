@@ -266,3 +266,35 @@ class V2JobOutbox(db.Model):
     lease_expires_at = db.Column(db.DateTime(timezone=True), nullable=True)
     last_error = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+
+class V2LegacyImportMap(db.Model):
+    """Idempotency ledger and immutable source snapshot for legacy imports."""
+    __tablename__ = "v2_legacy_import_map"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "source_table", "source_id",
+            name="uq_v2_legacy_import_source",
+        ),
+        CheckConstraint(
+            "import_status IN ('imported','review_required','snapshot_only')",
+            name="ck_v2_legacy_import_status",
+        ),
+        Index("ix_v2_legacy_import_tenant_status", "tenant_id", "import_status"),
+    )
+
+    id = db.Column(db.String(36), primary_key=True, default=_uuid)
+    tenant_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    source_table = db.Column(db.String(80), nullable=False)
+    source_id = db.Column(db.String(120), nullable=False)
+    target_table = db.Column(db.String(80), nullable=True)
+    target_id = db.Column(db.String(120), nullable=True)
+    import_status = db.Column(db.String(24), nullable=False)
+    source_fingerprint = db.Column(db.String(64), nullable=False)
+    source_snapshot = db.Column(_JSON, nullable=False, default=dict)
+    review_reason = db.Column(db.Text, nullable=True)
+    imported_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow)
