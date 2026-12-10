@@ -958,6 +958,10 @@ def test_legacy_import_preview_is_tenant_scoped_and_read_only(marketing_db):
     assert inventory["legacy_records"]["production_campaigns"] >= 1
     assert inventory["legacy_records"]["production_tasks"] >= 1
     assert inventory["workflow_summary"]["import_ready"] >= 1
+    reconciliation = inventory["reconciliation"]
+    assert reconciliation["read_only"] is True
+    assert reconciliation["tables"]["brands"]["not_yet_imported"] >= 1
+    assert reconciliation["safe_to_cut_over"] is False
 
     with app.app_context():
         assert Brand.query.filter_by(id=brand.id).one().name == original_brand_name
@@ -1156,6 +1160,16 @@ def test_legacy_import_is_idempotent_and_never_queues_historical_posts(marketing
         assert second["social_posts"] == 0
         assert second["workflows"] == 0
         assert second["already_imported"] >= 6
+
+        from marketing_engines.legacy_compat import build_legacy_marketing_inventory
+        report = build_legacy_marketing_inventory(user.id)["reconciliation"]
+        assert report["tables"]["brands"]["changed_since_import"] == 0
+        assert report["tables"]["social_posts"]["not_yet_imported"] == 0
+        brand.custom_instructions = "Changed after import; requires reconciliation"
+        db.session.commit()
+        changed_report = build_legacy_marketing_inventory(user.id)["reconciliation"]
+        assert changed_report["tables"]["brands"]["changed_since_import"] == 1
+        assert changed_report["safe_to_cut_over"] is False
 
         # Clean only legacy fixtures created by this test.
         db.session.delete(post)
