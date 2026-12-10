@@ -105,6 +105,14 @@ def execute_workflow_run(*, run_id, handlers=None, worker_id="workflow-worker"):
     steps = definition.get("steps") or []
     try:
         for spec in sorted(steps, key=lambda item: item.get("position", 0)):
+            db.session.refresh(workflow)
+            if workflow.status != "active":
+                run.status = "cancelled"
+                run.finished_at = _now()
+                run.lease_owner = None
+                run.lease_expires_at = None
+                db.session.commit()
+                return db.session.get(V2WorkflowRun, run_id)
             key = spec["key"]
             step = db.session.execute(
                 select(V2WorkflowStep).where(
