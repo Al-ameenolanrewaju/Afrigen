@@ -403,11 +403,12 @@ def set_campaign_execution_state(*, tenant_id, campaign_id, action):
             V2CampaignItem.campaign_id == campaign.id,
             V2CampaignItem.status.in_(("draft", "pending_approval", "approved", "scheduled")),
         ).update({"status": "cancelled"}, synchronize_session=False)
-        V2JobOutbox.query.filter(
-            V2JobOutbox.topic == "campaign.execute",
-            V2JobOutbox.payload["campaign_id"].as_string() == campaign.id,
-            V2JobOutbox.status == "pending",
-        ).update({"status": "cancelled"}, synchronize_session=False)
+        pending_jobs = V2JobOutbox.query.filter_by(
+            tenant_id=tenant_id, topic="campaign.execute", status="pending"
+        ).all()
+        for job in pending_jobs:
+            if (job.payload or {}).get("campaign_id") == campaign.id:
+                job.status = "cancelled"
     db.session.add(V2CampaignEvent(
         campaign_id=campaign.id, tenant_id=tenant_id,
         event_type=f"campaign.{action}d" if action != "cancel" else "campaign.cancelled",
