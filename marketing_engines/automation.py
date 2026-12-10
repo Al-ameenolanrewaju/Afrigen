@@ -290,3 +290,65 @@ def enqueue_next_recurring_workflow_run(run):
         available_at=next_at,
     )
 
+
+
+def update_validated_workflow(*, tenant_id, workflow_id, name, definition, description=None):
+    from sqlalchemy import select
+    from models import db
+    normalized = validate_definition(definition)
+    workflow = db.session.execute(
+        select(V2Workflow).where(
+            V2Workflow.id == workflow_id,
+            V2Workflow.tenant_id == tenant_id,
+        ).with_for_update()
+    ).scalar_one_or_none()
+    if workflow is None:
+        raise DomainError("Workflow not found.")
+    if workflow.status not in ("draft", "paused"):
+        raise DomainError("Pause an active workflow before editing its definition.")
+    if name is not None:
+        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 160:
+            raise DomainError("Workflow name must be between 1 and 160 characters.")
+        workflow.name = name.strip()
+    if description is not None:
+        if not isinstance(description, str) or len(description) > 2000:
+            raise DomainError("Workflow description must be 2000 characters or fewer.")
+        workflow.description = description.strip() or None
+    next_version = workflow.current_version + 1
+    version = V2WorkflowVersion(
+        workflow_id=workflow.id, version=next_version,
+        definition=normalized,
+    )
+    db.session.add(version)
+    workflow.current_version = next_version
+    db.session.flush()
+    return workflow, version
+
+
+def archive_workflow(*, tenant_id, workflow_id):
+    from sqlalchemy import select
+    from models import db
+    from marketing_engines.v2_models import V2WorkflowRun
+    workflow = db.session.execute(
+        select(V2Workflow).where(
+            V2Workflow.id == workflow_id,
+            V2Workflow.tenant_id == tenant_id,
+        ).with_for_update()
+    ).scalar_one_or_none()
+    if workflow is None:
+        raise DomainError("Workflow not found.")
+    if workflow.status == "archived":
+        return workflow
+    workflow.status = "archived"
+    pending_runs = V2WorkflowRun.query.filter(
+        V2WorkflowRun.workflow_id == workflow.id,
+        V2WorkflowRun.status.in_(("queued", "waiting")),
+    ).all()
+    for run in pending_runs:
+        run.status = "cancelled"
+        run.finished_at = datetime.now(timezone.utc)
+        run.lease_owner = None
+        run.lease_expires_at = None
+    db.session.flush()
+    return workflow
+
