@@ -427,12 +427,13 @@ def set_campaign_execution_state(*, tenant_id, campaign_id, action):
         V2CampaignTask.query.filter_by(campaign_id=campaign.id, status="paused").update(
             {"status": "running"}, synchronize_session=False
         )
-        db.session.add(V2JobOutbox(
-            tenant_id=tenant_id, topic="campaign.execute",
-            payload={"campaign_id": campaign.id},
-            dedupe_key=f"campaign.execute:{campaign.id}:resume:{utcnow().timestamp()}",
-            status="pending", available_at=utcnow(),
-        ))
+        if (campaign.brief or {}).get("campaign_type") != "production":
+            db.session.add(V2JobOutbox(
+                tenant_id=tenant_id, topic="campaign.execute",
+                payload={"campaign_id": campaign.id},
+                dedupe_key=f"campaign.execute:{campaign.id}:resume:{utcnow().timestamp()}",
+                status="pending", available_at=utcnow(),
+            ))
     if action == "cancel":
         V2CampaignTask.query.filter(
             V2CampaignTask.campaign_id == campaign.id,
