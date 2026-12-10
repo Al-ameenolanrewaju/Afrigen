@@ -960,3 +960,29 @@ def test_legacy_import_preview_is_tenant_scoped_and_read_only(marketing_db):
     with app.app_context():
         assert Brand.query.filter_by(id=brand.id).one().name == original_brand_name
         assert Campaign.query.filter_by(id=campaign.id).one().goal == original_campaign_goal
+
+
+def test_posting_window_defers_to_next_allowed_utc_hour():
+    from marketing_engines.campaign_runner import _next_posting_window
+    now = datetime(2026, 12, 10, 12, 45, tzinfo=timezone.utc)
+    assert _next_posting_window(now, [9, 15, 15]) == datetime(
+        2026, 12, 10, 15, 0, tzinfo=timezone.utc
+    )
+    assert _next_posting_window(
+        datetime(2026, 12, 10, 16, 0, tzinfo=timezone.utc), [9, 15]
+    ) == datetime(2026, 12, 11, 9, 0, tzinfo=timezone.utc)
+    assert _next_posting_window(now, [12, 15]) is None
+    assert _next_posting_window(now, []) is None
+
+
+def test_workflow_media_actions_respect_tenant_generation_switches(marketing_db):
+    from marketing_engines.workflow_handlers import _assert_media_generation_enabled
+    user = marketing_db
+    with app.app_context():
+        settings = V2SocialAutomationSettings(tenant_id=user.id)
+        settings.media_generation = {"image": False, "video": True}
+        db.session.add(settings)
+        db.session.commit()
+        with pytest.raises(ValueError, match="Image generation is disabled"):
+            _assert_media_generation_enabled(user.id, "image")
+        _assert_media_generation_enabled(user.id, "video")
