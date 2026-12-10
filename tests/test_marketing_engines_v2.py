@@ -631,3 +631,59 @@ def test_social_daily_limit_defers_publication_to_next_local_day(marketing_db):
         assert item.scheduled_at is not None
         scheduled_at = item.scheduled_at.replace(tzinfo=timezone.utc) if item.scheduled_at.tzinfo is None else item.scheduled_at
         assert scheduled_at > datetime.now(timezone.utc)
+
+
+def test_workflow_validator_accepts_legacy_supported_creative_actions(marketing_db):
+    from marketing_engines.automation import validate_definition
+    definition = {
+        "trigger": {"type": "manual"},
+        "steps": [
+            {"key": "copy", "type": "generate_text", "config": {"prompt": "Write launch copy"}},
+            {"key": "image", "type": "generate_image", "config": {"prompt": "A product image"}},
+            {"key": "video", "type": "generate_video", "config": {"prompt": "A short product film"}},
+            {"key": "voice", "type": "generate_voice", "config": {"prompt": "Narrate this message"}},
+            {"key": "assistant", "type": "ai_assistant", "config": {"prompt": "Review the plan"}},
+            {"key": "refine", "type": "prompt_refinement", "config": {"prompt": "Improve this prompt"}},
+        ],
+    }
+    normalized = validate_definition(definition)
+    assert [step["type"] for step in normalized["steps"]] == [
+        "generate_text", "generate_image", "generate_video",
+        "generate_voice", "ai_assistant", "prompt_refinement",
+    ]
+
+
+def test_uncertain_generation_action_is_not_replayed_after_worker_loss(marketing_db):
+    user = marketing_db
+    definition = {
+        "trigger": {"type": "manual"},
+        "steps": [{"key": "video", "type": "generate_video", "config": {"prompt": "Generate a short video"}}],
+    }
+    with app.app_context():
+        workflow, _ = create_validated_workflow(
+            tenant_id=user.id, name="No duplicate video", definition=definition,
+        )
+        activate_workflow(tenant_id=user.id, workflow_id=workflow.id)
+        run, _ = fire_workflow(
+            tenant_id=user.id, workflow_id=workflow.id, trigger_payload={},
+            idempotency_key="workflow-video-uncertain-test",
+        )
+        step = V2WorkflowStep(
+            run_id=run.id, step_key="video", step_type="generate_video",
+            position=0, status="running", input_payload={"prompt": "Generate a short video"},
+            output_payload={}, idempotency_key=f"workflow-step:{run.id}:video",
+        )
+        db.session.add(step)
+        db.session.commit()
+
+        def must_not_generate(*_args):
+            raise AssertionError("Uncertain video generation must not be replayed.")
+
+        result = execute_workflow_run(
+            run_id=run.id, handlers={"generate_video": must_not_generate},
+            worker_id="recovery-worker",
+        )
+        assert result.status == "failed"
+        assert result.last_error_code == "ACTION_OUTCOME_UNKNOWN"
+        assert "Automatic replay is blocked" in result.last_error_message
+        assert step.status == "failed"
