@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}Marketing Workspace v2 | Afrigen{% endblock %}
+{% block content %}
+<style>
+.mkt-wrap{max-width:1320px;margin:auto;padding:28px 18px;color:var(--af-white,#f4f1ea)}
+.mkt-head{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;flex-wrap:wrap;margin-bottom:22px}
+.mkt-muted{color:var(--af-muted,#9aa4b2)}
+.mkt-tabs{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--af-border,#343434);margin-bottom:22px}
+.mkt-tab{border:0;background:transparent;color:#aab2bd;padding:12px 16px;border-bottom:2px solid transparent}
+.mkt-tab.active{color:var(--af-gold,#e9ad32);border-color:var(--af-gold,#e9ad32)}
+.mkt-panel{display:none}.mkt-panel.active{display:block}
+.mkt-card{background:var(--af-charcoal,#171717);border:1px solid var(--af-border,#343434);border-radius:14px;padding:18px;height:100%}
+.mkt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.mkt-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.mkt-form label{display:block;font-size:13px;color:#aab2bd;margin-bottom:5px}
+.mkt-form input,.mkt-form select,.mkt-form textarea{width:100%;background:#101318;color:#f4f1ea;border:1px solid #3a414b;border-radius:8px;padding:10px}
+.mkt-form textarea{min-height:86px}
+.mkt-btn{border:1px solid #555;background:#20252d;color:#f4f1ea;border-radius:8px;padding:9px 13px}
+.mkt-btn.primary{background:var(--af-gold,#e9ad32);border-color:var(--af-gold,#e9ad32);color:#171717;font-weight:700}
+.mkt-btn:disabled{opacity:.5;cursor:not-allowed}
+.mkt-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.mkt-status{font-size:12px;padding:4px 8px;border-radius:20px;background:#303844;color:#d9e0e8}
+.mkt-list{display:grid;gap:10px}
+.mkt-item{border:1px solid #353c46;border-radius:10px;padding:13px;background:#11151a}
+.mkt-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
+.mkt-notice{padding:10px 13px;border-radius:9px;margin:0 0 15px;display:none}
+.mkt-notice.show{display:block}.mkt-notice.error{background:#4a2020;color:#ffd9d9}.mkt-notice.ok{background:#193b2c;color:#d9ffeb}
+@media(max-width:600px){.mkt-wrap{padding:18px 12px}.mkt-card{padding:14px}.mkt-tab{padding:10px}}
+</style>
+<div class="mkt-wrap">
+ <div class="mkt-head"><div><div class="mkt-muted small">AFRIGEN · V2 WORKSPACE</div><h1 class="h2 mb-1">Brand, Campaign &amp; Automation</h1><p class="mkt-muted mb-0">A separate workspace powered by the new versioned engines. Existing legacy records are not changed.</p></div><span class="mkt-status">Isolated preview · v2 APIs</span></div>
+ <div id="notice" class="mkt-notice" role="status" aria-live="polite"></div>
+ <nav class="mkt-tabs" aria-label="Marketing workspace sections">
+  <button class="mkt-tab active" data-tab="brands">Brand profiles</button>
+  <button class="mkt-tab" data-tab="campaigns">Campaigns</button>
+  <button class="mkt-tab" data-tab="automation">Automation</button>
+  <button class="mkt-tab" data-tab="controls">Social controls</button>
+ </nav>
+ <section id="panel-brands" class="mkt-panel active">
+  <div class="mkt-row mb-3"><div><h3 class="h5 mb-1">Brand profiles</h3><p class="mkt-muted mb-0">Each save creates a new immutable version. Campaigns keep their original snapshot.</p></div><button class="mkt-btn primary" id="new-brand-toggle">Create brand</button></div>
+  <div class="mkt-card mb-3" id="brand-form-card" hidden>
+   <h4 class="h6">New brand profile</h4>
+   <form id="brand-form" class="mkt-form">
+    <div><label for="brand-name">Brand name *</label><input id="brand-name" required maxlength="160"></div>
+    <div><label for="brand-industry">Industry</label><input id="brand-industry"></div>
+    <div><label for="brand-tone">Voice and tone</label><input id="brand-tone"></div>
+    <div><label for="brand-audience">Target audience</label><input id="brand-audience"></div>
+    <div><label for="brand-colors">Brand colours</label><input id="brand-colors" placeholder="e.g. charcoal, gold"></div>
+    <div><label for="brand-rules">Creative guidelines</label><textarea id="brand-rules"></textarea></div>
+    <div class="mkt-actions"><button class="mkt-btn primary" type="submit">Save profile</button><button class="mkt-btn" type="button" id="brand-form-cancel">Cancel</button></div>
+   </form>
+  </div>
+  <div id="brands-list" class="mkt-grid"><p class="mkt-muted">Loading brands…</p></div>
+ </section>
+ <section id="panel-campaigns" class="mkt-panel">
+  <div class="mkt-row mb-3"><div><h3 class="h5 mb-1">Campaigns</h3><p class="mkt-muted mb-0">Production planning and social publishing are separate campaign types.</p></div><button class="mkt-btn primary" id="new-campaign-toggle">Create campaign</button></div>
+  <div class="mkt-card mb-3" id="campaign-form-card" hidden>
+   <form id="campaign-form" class="mkt-form">
+    <div><label for="campaign-title">Campaign title *</label><input id="campaign-title" required maxlength="200"></div>
+    <div><label for="campaign-type">Campaign type</label><select id="campaign-type"><option value="marketing">Marketing</option><option value="social">Social campaign</option><option value="production">Production / task plan</option></select></div>
+    <div><label for="campaign-brand">Brand profile</label><select id="campaign-brand"><option value="">No brand</option></select></div>
+    <div><label for="campaign-goal">Objective / business goal *</label><input id="campaign-goal" required maxlength="2000"></div>
+    <div><label for="campaign-audience">Target audience</label><input id="campaign-audience"></div>
+    <div><label for="campaign-platforms">Social channels (comma separated)</label><input id="campaign-platforms" placeholder="facebook, instagram, linkedin, x"></div>
+    <div><label for="campaign-tone">Tone</label><input id="campaign-tone"></div>
+    <div><label for="campaign-industry">Industry</label><input id="campaign-industry"></div>
+    <div><label for="campaign-start">Start date</label><input id="campaign-start" type="datetime-local"></div>
+    <div><label for="campaign-end">End date</label><input id="campaign-end" type="datetime-local"></div>
+    <div><label for="campaign-strategy">Content strategy / requirements</label><textarea id="campaign-strategy"></textarea></div>
+    <div class="mkt-actions"><button class="mkt-btn primary" type="submit">Create campaign</button><button class="mkt-btn" type="button" id="campaign-form-cancel">Cancel</button></div>
+   </form>
+  </div>
+  <div class="mkt-grid"><div><h4 class="h6">Your campaigns</h4><div id="campaigns-list" class="mkt-list"><p class="mkt-muted">Loading campaigns…</p></div></div><div><h4 class="h6">Campaign details</h4><div id="campaign-detail" class="mkt-card"><p class="mkt-muted mb-0">Select a campaign to inspect tasks, assets, posts and activity.</p></div></div></div>
+ </section>
+ <section id="panel-automation" class="mkt-panel">
+  <div class="mkt-row mb-3"><div><h3 class="h5 mb-1">Automation workflows</h3><p class="mkt-muted mb-0">Build versioned workflows. External generation and publishing actions are protected from automatic replay.</p></div><button class="mkt-btn primary" id="new-workflow-toggle">Create workflow</button></div>
+  <div class="mkt-card mb-3" id="workflow-form-card" hidden>
+   <form id="workflow-form" class="mkt-form">
+    <div><label for="wf-name">Workflow name *</label><input id="wf-name" required maxlength="160"></div>
+    <div><label for="wf-trigger">Trigger</label><select id="wf-trigger"><option value="manual">Manual</option><option value="campaign.approved">When campaign is approved</option><option value="campaign.completed">When campaign is completed</option><option value="daily">Daily schedule</option><option value="weekly">Weekly schedule</option><option value="monthly">Monthly schedule</option></select></div>
+    <div><label for="wf-time">Local time (recurring only)</label><input id="wf-time" type="time" value="09:00"></div>
+    <div><label for="wf-timezone">IANA timezone</label><input id="wf-timezone" value="Africa/Lagos"></div>
+    <div id="wf-weekday-wrap" hidden><label for="wf-weekday">Weekday</label><select id="wf-weekday"><option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option><option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option><option value="6">Sunday</option></select></div>
+    <div id="wf-monthday-wrap" hidden><label for="wf-monthday">Day of month</label><input id="wf-monthday" type="number" min="1" max="31" value="1"></div>
+    <div style="grid-column:1/-1"><div class="mkt-row mb-2"><strong>Workflow steps</strong><button class="mkt-btn" type="button" id="add-workflow-step">Add action</button></div><div id="workflow-steps" class="mkt-list"></div></div>
+    <div class="mkt-actions"><button class="mkt-btn primary" type="submit">Save workflow</button><button class="mkt-btn" type="button" id="workflow-form-cancel">Cancel</button></div>
+   </form>
+   <p class="mkt-muted small mt-2 mb-0">Only add actions you intend to run. Image/video/voice generation and social publishing can consume credits or publish externally.</p>
+  </div>
+  <div class="mkt-grid"><div><h4 class="h6">Saved workflows</h4><div id="workflows-list" class="mkt-list"><p class="mkt-muted">Loading workflows…</p></div></div><div><h4 class="h6">Workflow details &amp; run history</h4><div id="workflow-detail" class="mkt-card"><p class="mkt-muted mb-0">Select a workflow to inspect its version and runs.</p></div></div></div>
+ </section>
+ <section id="panel-controls" class="mkt-panel">
+  <div class="mkt-card mb-3"><div class="mkt-row"><div><h3 class="h5 mb-1">Legacy data readiness</h3><p class="mkt-muted mb-0">Read-only preview of existing records and compatibility gaps. No data is imported, changed, scheduled or published.</p></div><button class="mkt-btn" id="legacy-preview">Inspect legacy records</button></div><div id="legacy-preview-result" class="mt-3"><p class="mkt-muted mb-0">Run an inventory before planning the non-destructive import.</p></div></div>\n  <div class="mkt-card"><div class="mkt-row"><div><h3 class="h5 mb-1">Social automation controls</h3><p class="mkt-muted mb-0">Global pause, channel permissions and daily limits apply to v2 campaign dispatch.</p></div><button class="mkt-btn" id="refresh-settings">Refresh</button></div>
+   <form id="settings-form" class="mt-3">
+    <div class="mkt-form">
+     <div><label><input type="checkbox" id="setting-enabled"> Enable social automation</label></div>
+     <div><label><input type="checkbox" id="setting-emergency"> Emergency pause</label></div>
+     <div><label>Timezone<input id="setting-timezone" value="Africa/Lagos"></label></div>
+     <div><label>Daily limit — Facebook<input id="limit-facebook" type="number" min="0" max="100"></label></div>
+     <div><label>Daily limit — Instagram<input id="limit-instagram" type="number" min="0" max="100"></label></div>
+     <div><label>Daily limit — LinkedIn<input id="limit-linkedin" type="number" min="0" max="100"></label></div>
+     <div><label>Daily limit — X<input id="limit-x" type="number" min="0" max="100"></label></div>
+     <div><label><input type="checkbox" id="channel-facebook"> Allow Facebook</label></div>
+     <div><label><input type="checkbox" id="channel-instagram"> Allow Instagram</label></div>
+     <div><label><input type="checkbox" id="channel-linkedin"> Allow LinkedIn</label></div>
+     <div><label><input type="checkbox" id="channel-x"> Allow X</label></div>
+     <div><label><input type="checkbox" id="media-image"> Allow image generation</label></div>
+     <div><label><input type="checkbox" id="media-video"> Allow video generation</label></div>
+     <div><label>Posting hours (UTC; blank means unrestricted)<input id="posting-hours" placeholder="9, 13, 17"></label></div>
+     <div><label>Monthly video budget (minutes)<input id="video-budget" type="number" min="0" max="1000"></label></div>
+     <div><label><input type="checkbox" id="notify-publish"> Notify on publish</label></div>
+     <div><label><input type="checkbox" id="notify-failure"> Notify on failure</label></div>
+     <div style="grid-column:1/-1"><label>Content pillar ratios (JSON; must total 100%)<textarea id="pillar-ratios">{ "education": 25, "demo": 20, "industry_insights": 15, "product_updates": 15, "community": 10, "case_study": 10, "promotion": 5 }</textarea></div>
+     <div style="grid-column:1/-1"><label>Model preferences (JSON object)<textarea id="model-preferences">{}</textarea></div>
+    </div>
+    <div class="mkt-actions"><button class="mkt-btn primary" type="submit">Save controls</button><button class="mkt-btn" type="button" id="emergency-pause">Pause all publishing now</button></div>
+   </form>
+  </div>
+ </section>
+</div>
+<script>
+(() => {
+ const API='/api/v2/marketing';
+ const $=id=>document.getElementById(id);
+ const esc=v=>String(v??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
+ const notice=(msg,error=false)=>{const n=$('notice');n.textContent=msg;n.className='mkt-notice show '+(error?'error':'ok');window.scrollTo({top:0,behavior:'smooth'});};
+ async function api(path,opts={}){const r=await fetch(API+path,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});const d=await r.json().catch(()=>({error:'Invalid server response'}));if(!r.ok||d.ok===false)throw new Error(d.error||'Request failed');return d;}
+ const post=(path,data={})=>api(path,{method:'POST',body:JSON.stringify(data)});
+ const patch=(path,data)=>api(path,{method:'PATCH',body:JSON.stringify(data)});
+ document.querySelectorAll('.mkt-tab').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.mkt-tab').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.mkt-panel').forEach(x=>x.classList.toggle('active',x.id==='panel-'+b.dataset.tab));}));
+ const toggle=(id,show)=>$(id).hidden=!show;
+ $('new-brand-toggle').onclick=()=>toggle('brand-form-card',$('brand-form-card').hidden);
+ $('brand-form-cancel').onclick=()=>toggle('brand-form-card',false);
+ $('new-campaign-toggle').onclick=()=>toggle('campaign-form-card',$('campaign-form-card').hidden);
+ $('campaign-form-cancel').onclick=()=>toggle('campaign-form-card',false);
+ $('new-workflow-toggle').onclick=()=>toggle('workflow-form-card',$('workflow-form-card').hidden);
+ $('workflow-form-cancel').onclick=()=>toggle('workflow-form-card',false);
+ const workflowActionOptions=[['generate_text','Generate text'],['generate_image','Generate image'],['generate_video','Generate video'],['generate_voice','Generate voice'],['ai_assistant','AI assistant'],['prompt_refinement','Prompt refinement'],['publish_social','Publish social post']];
+ function addWorkflowStep(kind='generate_text',prompt=''){const host=$('workflow-steps'),index=host.children.length+1,row=document.createElement('div');row.className='mkt-item';row.innerHTML='<div class="mkt-row"><strong>Action '+index+'</strong><button class="mkt-btn" type="button" data-remove-step>Remove</button></div><div class="mkt-form mt-2"><div><label>Action type</label><select data-step-type>'+workflowActionOptions.map(([v,l])=>'<option value="'+v+'" '+(v===kind?'selected':'')+'>'+l+'</option>').join('')+'</select></div><div style="grid-column:1/-1"><label>Prompt / action configuration</label><textarea data-step-prompt required placeholder="Describe this action. For publishing, provide a JSON configuration.">'+esc(prompt)+'</textarea></div></div>';host.appendChild(row);}
+ $('add-workflow-step').onclick=()=>addWorkflowStep();
+ $('workflow-steps').onclick=e=>{if(e.target.closest('[data-remove-step]')){e.target.closest('.mkt-item').remove();Array.from($('workflow-steps').children).forEach((row,i)=>row.querySelector('strong').textContent='Action '+(i+1));}};
+ addWorkflowStep();
+ $('wf-trigger').onchange=()=>{const v=$('wf-trigger').value;$('wf-weekday-wrap').hidden=v!=='weekly';$('wf-monthday-wrap').hidden=v!=='monthly';};
+ let brands=[];
+ async function loadBrands(){const d=await api('/brands');brands=d.brands||[];$('brands-list').innerHTML=brands.length?brands.map(b=>`<article class="mkt-card"><div class="mkt-row"><strong>${esc(b.name)}</strong><span class="mkt-status">${esc(b.status)} · v${esc(b.current_version_id?'versioned':'1')}</span></div><p class="mkt-muted small mb-2">Created ${b.created_at?new Date(b.created_at).toLocaleDateString():'—'}</p><div class="mkt-actions"><button class="mkt-btn" data-brand-edit="${esc(b.id)}">Edit profile</button><button class="mkt-btn" data-brand-archive="${esc(b.id)}">Archive</button></div></article>`).join(''):'<p class="mkt-muted">No v2 brand profiles yet. Existing legacy brands are not automatically modified or deleted.</p>';
+ $('campaign-brand').innerHTML='<option value="">No brand</option>'+brands.filter(b=>b.status==='active').map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('');
+ }
+ $('brand-form').onsubmit=async e=>{e.preventDefault();try{await post('/brands',{name:$('brand-name').value,identity:{industry:$('brand-industry').value,colors:$('brand-colors').value},voice:{description:$('brand-tone').value},audience:{target:$('brand-audience').value},guidelines:{creative_rules:$('brand-rules').value}});$('brand-form').reset();toggle('brand-form-card',false);await loadBrands();notice('Brand profile created. Its first version is now saved.');}catch(x){notice(x.message,true);}};
+ $('brands-list').onclick=async e=>{const edit=e.target.closest('[data-brand-edit]')?.dataset.brandEdit,archive=e.target.closest('[data-brand-archive]')?.dataset.brandArchive;try{if(edit){const d=await api('/brands/'+edit);const b=d.brand;const name=prompt('Brand name',b.name);if(name===null)return;const industry=prompt('Industry',b.identity?.industry||'');if(industry===null)return;const voice=prompt('Voice and tone',b.voice?.description||'');if(voice===null)return;await patch('/brands/'+edit,{name,identity:{...b.identity,industry},voice:{...b.voice,description:voice}});await loadBrands();notice('A new immutable brand version was saved.');}else if(archive&&confirm('Archive this brand? Historical versions and campaign snapshots are retained.')){await post('/brands/'+archive+'/archive');await loadBrands();notice('Brand archived.');}}catch(x){notice(x.message,true);}};
+ async function loadCampaigns(){const d=await api('/campaigns');const rows=d.campaigns||[];$('campaigns-list').innerHTML=rows.length?rows.map(c=>`<article class="mkt-item"><div class="mkt-row"><strong>${esc(c.title)}</strong><span class="mkt-status">${esc(c.status)}</span></div><p class="mkt-muted small mb-1">${esc(c.campaign_type)} · ${c.created_at?new Date(c.created_at).toLocaleDateString():''}</p><button class="mkt-btn" data-campaign-view="${esc(c.id)}">Open details</button></article>`).join(''):'<p class="mkt-muted">No v2 campaigns created yet.</p>';}
+ $('campaign-form').onsubmit=async e=>{e.preventDefault();try{const platforms=$('campaign-platforms').value.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);const payload={title:$('campaign-title').value,objective:$('campaign-goal').value,business_goal:$('campaign-goal').value,campaign_type:$('campaign-type').value,brand_id:$('campaign-brand').value||null,target_audience:$('campaign-audience').value,tone:$('campaign-tone').value,industry:$('campaign-industry').value,platforms,content_strategy:$('campaign-strategy').value,start_date:$('campaign-start').value||null,end_date:$('campaign-end').value||null};const d=await post('/campaigns',payload);$('campaign-form').reset();toggle('campaign-form-card',false);await loadCampaigns();await showCampaign(d.campaign.id);notice('Campaign created as a draft. Nothing has been published.');}catch(x){notice(x.message,true);}};
+ async function showCampaign(id){try{const d=await api('/campaigns/'+id),c=d.campaign;$('campaign-detail').innerHTML=`<div class="mkt-row"><strong>${esc(c.title)}</strong><span class="mkt-status">${esc(c.status)}</span></div><p class="mkt-muted small">${esc(c.campaign_type)} · ${esc(c.objective||'')}</p><div class="mkt-actions"><button class="mkt-btn" data-campaign-action="approve" data-id="${esc(id)}">Approve campaign</button><button class="mkt-btn" data-campaign-action="pause" data-id="${esc(id)}">Pause</button><button class="mkt-btn" data-campaign-action="resume" data-id="${esc(id)}">Resume</button><button class="mkt-btn" data-campaign-action="cancel" data-id="${esc(id)}">Cancel</button></div><hr><h5 class="h6">Add social content draft</h5><div class="mkt-form"><div><label>Channel</label><select id="item-channel"><option>facebook</option><option>instagram</option><option>linkedin</option><option>x</option></select></div><div><label>Format</label><select id="item-kind"><option>post</option><option>story</option><option>reel</option><option>video</option><option>image</option></select></div><div style="grid-column:1/-1"><label>Creative brief</label><textarea id="item-brief"></textarea></div></div><div class="mkt-actions"><button class="mkt-btn" data-generate-item="${esc(id)}">Generate copy (uses AI)</button><button class="mkt-btn" data-create-item="${esc(id)}">Save as manual draft</button></div><hr><h5 class="h6">Content items</h5>${(c.items||[]).map(i=>`<div class="mkt-item"><div class="mkt-row"><strong>${esc(i.channel)} · ${esc(i.content_kind)}</strong><span class="mkt-status">${esc(i.status)}</span></div><p class="small mb-2">${esc(i.content?.caption||JSON.stringify(i.content||{}))}</p><div class="mkt-actions">${i.status==='draft'?'<button class="mkt-btn" data-item-approve="'+esc(i.id)+'">Approve item</button>':''}</div></div>`).join('')||'<p class="mkt-muted">No content items yet.</p>'}<hr><h5 class="h6">Production tasks</h5>${(c.tasks||[]).map(t=>`<div class="mkt-item"><strong>${esc(t.name)}</strong> · ${esc(t.status)} · ${esc(t.progress)}%</div>`).join('')||'<p class="mkt-muted">No production tasks.</p>'}<h5 class="h6 mt-3">Assets</h5>${(c.assets||[]).map(a=>`<div class="mkt-item">${esc(a.title||a.asset_type)} ${a.file_url?'<a href="'+esc(a.file_url)+'" target="_blank" rel="noopener">Open asset</a>':''}</div>`).join('')||'<p class="mkt-muted">No assets.</p>'}`;}catch(x){notice(x.message,true);}}
+ $('campaigns-list').onclick=e=>{const id=e.target.closest('[data-campaign-view]')?.dataset.campaignView;if(id)showCampaign(id);};
+ $('campaign-detail').onclick=async e=>{try{const action=e.target.closest('[data-campaign-action]');if(action){const a=action.dataset.campaignAction,id=action.dataset.id;if(a==='approve')await post('/campaigns/'+id+'/approve');else await post('/campaigns/'+id+'/'+a);await loadCampaigns();await showCampaign(id);notice('Campaign updated.');return;}const gen=e.target.closest('[data-generate-item]'),manual=e.target.closest('[data-create-item]'),approve=e.target.closest('[data-item-approve]');if(gen||manual){const id=(gen||manual).dataset[gen?'generateItem':'createItem'],brief=$('item-brief').value;if(!brief.trim())throw new Error('Enter a creative brief first.');if(gen){await post('/campaigns/'+id+'/items',{generate:true,channel:$('item-channel').value,content_kind:$('item-kind').value,creative_brief:brief});}else{const caption=prompt('Draft caption (nothing is published):',brief);if(caption===null)return;await post('/campaigns/'+id+'/items',{channel:$('item-channel').value,content_kind:$('item-kind').value,content:{caption}});}await showCampaign(id);notice('Draft saved. Publishing requires separate approval and scheduling.');return;}if(approve){await post('/campaign-items/'+approve.dataset.itemApprove+'/approve');await loadCampaigns();notice('Content item approved.');}}catch(x){notice(x.message,true);}};
+ async function loadWorkflows(){const d=await api('/workflows'),rows=d.workflows||[];$('workflows-list').innerHTML=rows.length?rows.map(w=>`<article class="mkt-item"><div class="mkt-row"><strong>${esc(w.name)}</strong><span class="mkt-status">${esc(w.status)}</span></div><p class="mkt-muted small mb-2">Version ${esc(w.current_version)}</p><button class="mkt-btn" data-workflow-view="${esc(w.id)}">Inspect</button></article>`).join(''):'<p class="mkt-muted">No v2 workflows yet.</p>';}
+ $('workflow-form').onsubmit=async e=>{e.preventDefault();try{const type=$('wf-trigger').value,trigger={type};if(['daily','weekly','monthly'].includes(type)){trigger.time=$('wf-time').value;trigger.timezone=$('wf-timezone').value;if(type==='weekly')trigger.day_of_week=Number($('wf-weekday').value);if(type==='monthly')trigger.day_of_month=Number($('wf-monthday').value);}const rows=Array.from($('workflow-steps').children);if(!rows.length)throw new Error('Add at least one workflow action.');const steps=rows.map((row,i)=>{const kind=row.querySelector('[data-step-type]').value,raw=row.querySelector('[data-step-prompt]').value;const config=kind==='publish_social'?JSON.parse(raw):{prompt:raw};return {key:'step_'+(i+1),type:kind,config};});const d=await post('/workflows',{name:$('wf-name').value,definition:{trigger,steps}});$('workflow-form').reset();$('workflow-steps').innerHTML='';addWorkflowStep();toggle('workflow-form-card',false);await loadWorkflows();await showWorkflow(d.workflow.id);notice('Multi-step workflow saved as a draft. Activate it only when ready.');}catch(x){notice(x.message,true);}};
+ async function showWorkflow(id){try{const [d,r]=await Promise.all([api('/workflows/'+id),api('/workflows/'+id+'/runs')]);const w=d.workflow;$('workflow-detail').innerHTML=`<div class="mkt-row"><strong>${esc(w.name)}</strong><span class="mkt-status">${esc(w.status)}</span></div><p class="mkt-muted small">Version ${esc(w.current_version)} · Trigger: ${esc(w.definition?.trigger?.type||'—')}</p><pre style="white-space:pre-wrap;color:#c9d1d9;font-size:12px">${esc(JSON.stringify(w.definition?.steps||[],null,2))}</pre><div class="mkt-actions"><button class="mkt-btn" data-wf-action="activate" data-id="${esc(id)}">Activate</button><button class="mkt-btn" data-wf-action="pause" data-id="${esc(id)}">Pause</button><button class="mkt-btn" data-wf-action="run" data-id="${esc(id)}">Run now</button><button class="mkt-btn" data-wf-action="archive" data-id="${esc(id)}">Archive</button></div><hr><h5 class="h6">Recent runs</h5>${(r.runs||[]).map(x=>`<div class="mkt-item"><div class="mkt-row"><span>${esc(x.created_at?new Date(x.created_at).toLocaleString():'')}</span><span class="mkt-status">${esc(x.status)}</span></div><small class="mkt-muted">${esc(x.last_error||'')}</small></div>`).join('')||'<p class="mkt-muted">No runs yet.</p>'}`;}catch(x){notice(x.message,true);}}
+ $('workflows-list').onclick=e=>{const id=e.target.closest('[data-workflow-view]')?.dataset.workflowView;if(id)showWorkflow(id);};
+ $('workflow-detail').onclick=async e=>{const b=e.target.closest('[data-wf-action]');if(!b)return;try{const id=b.dataset.id,a=b.dataset.wfAction;if(a==='run'&&!confirm('Run this workflow now? Generation and publishing actions may consume credits or create external posts.'))return;if(a==='activate')await post('/workflows/'+id+'/activate');if(a==='pause')await post('/workflows/'+id+'/pause');if(a==='run')await post('/workflows/'+id+'/runs',{});if(a==='archive')await post('/workflows/'+id+'/archive');await loadWorkflows();await showWorkflow(id);notice('Workflow action completed.');}catch(x){notice(x.message,true);}};
+ async function loadSettings(){const d=await api('/social-settings'),s=d.settings||{};$('setting-enabled').checked=!!s.enabled;$('setting-emergency').checked=!!s.emergency_paused;$('setting-timezone').value=s.timezone_name||'Africa/Lagos';for(const ch of ['facebook','instagram','linkedin','x']){$('limit-'+ch).value=s.daily_limits?.[ch]??0;$('channel-'+ch).checked=s.channel_enabled?.[ch]??true;}$('media-image').checked=s.media_generation?.image??true;$('media-video').checked=s.media_generation?.video??true;$('posting-hours').value=(s.posting_hours||[]).join(', ');$('video-budget').value=s.monthly_video_budget??20;$('notify-publish').checked=s.notifications?.on_publish??true;$('notify-failure').checked=s.notifications?.on_failure??true;$('pillar-ratios').value=JSON.stringify(s.pillar_ratios||{},null,2);$('model-preferences').value=JSON.stringify(s.model_preferences||{},null,2);}
+ $('settings-form').onsubmit=async e=>{e.preventDefault();try{const limits={},channels={};for(const ch of ['facebook','instagram','linkedin','x']){limits[ch]=Number($('limit-'+ch).value);channels[ch]=$('channel-'+ch).checked;}const hours=$('posting-hours').value.split(',').map(x=>x.trim()).filter(Boolean).map(Number);const pillars=JSON.parse($('pillar-ratios').value||'{}'),models=JSON.parse($('model-preferences').value||'{}');await patch('/social-settings',{enabled:$('setting-enabled').checked,emergency_paused:$('setting-emergency').checked,timezone_name:$('setting-timezone').value,daily_limits:limits,channel_enabled:channels,posting_hours:hours,media_generation:{image:$('media-image').checked,video:$('media-video').checked},monthly_video_budget:Number($('video-budget').value),notifications:{on_publish:$('notify-publish').checked,on_failure:$('notify-failure').checked},pillar_ratios:pillars,model_preferences:models});await loadSettings();notice('All social automation preferences saved.');}catch(x){notice(x.message,true);}};
+ $('emergency-pause').onclick=async()=>{if(!confirm('Pause all v2 social publishing immediately?'))return;try{await post('/social-settings/emergency-pause',{paused:true});await loadSettings();notice('Emergency pause enabled.');}catch(x){notice(x.message,true);}};
+ $('refresh-settings').onclick=()=>loadSettings().catch(x=>notice(x.message,true));
+ async function loadLegacyPreview(){const target=$('legacy-preview-result');target.innerHTML='<p class="mkt-muted">Inspecting your legacy marketing records…</p>';try{const d=await api('/legacy-import/preview'),v=d.inventory||{},counts=v.legacy_records||{},summary=v.workflow_summary||{};const labels={brands:'Brand profiles',production_campaigns:'Production campaigns',production_tasks:'Production tasks',production_assets:'Production assets',social_campaigns:'Social campaigns',social_posts:'Social posts',workflows:'Automation workflows',workflow_nodes:'Workflow nodes',workflow_runs:'Historical workflow runs',workflow_assets:'Workflow assets'};target.innerHTML='<div class="mkt-grid">'+Object.entries(labels).map(([k,label])=>'<div class="mkt-item"><div class="mkt-muted small">'+esc(label)+'</div><strong>'+esc(counts[k]??0)+'</strong></div>').join('')+'</div><div class="mkt-item mt-3"><strong>Workflow compatibility</strong><p class="mkt-muted small mb-1">'+esc(summary.import_ready??0)+' ready for draft conversion · '+esc(summary.requires_review??0)+' require review</p><p class="small mb-0">Unsupported node types: '+esc(JSON.stringify(summary.unsupported_node_types||{}))+'</p></div><div class="mkt-item mt-2"><strong>Important safeguards</strong><ul class="small mb-0">'+(v.safety||[]).map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div><details class="mt-3"><summary>Workflow-by-workflow compatibility</summary><div class="mkt-list mt-2">'+(v.workflow_compatibility||[]).map(w=>'<div class="mkt-item"><div class="mkt-row"><strong>'+esc(w.name)+'</strong><span class="mkt-status">'+(w.import_ready?'Ready as draft':'Review required')+'</span></div><p class="mkt-muted small mb-1">Trigger: '+esc(w.trigger)+' · supported actions: '+esc((w.supported_actions||[]).join(', ')||'none')+'</p>'+(w.note?'<p class="small mb-1">'+esc(w.note)+'</p>':'')+(w.unsupported_nodes||[]).map(n=>'<p class="small mb-0">Node '+esc(n.node_index)+': '+esc(n.legacy_type)+' — '+esc(n.reason)+'</p>').join('')+'</div>').join('')+'</div></details><div class="mkt-actions mt-3"><button class="mkt-btn primary" id="legacy-import-now" type="button">Import these records safely</button></div><p class="mkt-muted small mt-2 mb-0">Import keeps legacy data unchanged. Posts remain unpublished, workflows remain drafts, and unsupported workflows are held for review.</p>';}catch(x){target.innerHTML='<p class="mkt-muted">'+esc(x.message)+'</p>';}}
+ $('legacy-preview').onclick=()=>loadLegacyPreview();
+ $('legacy-preview-result').onclick=async e=>{const button=e.target.closest('#legacy-import-now');if(!button)return;if(!confirm('Import your existing marketing records into the new system? Existing records will not be deleted. Historical posts will not be published, and workflows will remain drafts.'))return;button.disabled=true;button.textContent='Importing…';try{const result=await post('/legacy-import/import',{confirm:true});const counts=result.import||{};notice('Import complete. '+(counts.brands||0)+' brands, '+(counts.production_campaigns||0)+' production campaigns, '+(counts.social_posts||0)+' social posts and '+(counts.workflows||0)+' workflows imported.');await loadLegacyPreview();}catch(x){notice(x.message,true);button.disabled=false;button.textContent='Import these records safely';}};
+ Promise.all([loadBrands(),loadCampaigns(),loadWorkflows(),loadSettings()]).catch(x=>notice(x.message,true));
+})();
+</script>
+{% endblock %}

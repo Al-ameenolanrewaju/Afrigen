@@ -1,0 +1,167 @@
+name: Legacy Marketing Import PostgreSQL Rehearsal
+
+on:
+  push:
+    branches: ['rebuild/brand-campaign-automation-v1']
+  pull_request:
+    branches: [main]
+    paths:
+      - 'marketing_engines/**'
+      - 'migrations/**'
+      - 'models.py'
+      - 'app.py'
+      - 'routes/marketing_v2.py'
+      - '.github/workflows/legacy-import-postgres.yml'
+
+jobs:
+  postgres-rehearsal:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: afrigen_rehearsal
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d afrigen_rehearsal"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      SECRET_KEY: ci-rehearsal-secret
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/afrigen_rehearsal
+      TELEGRAM_BOT_TOKEN: ci-mock-token
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: Confirm one Alembic head
+        run: |
+          flask --app app db heads
+          heads="$(flask --app app db heads)"
+          count="$(printf '%s\\n' "$heads" | grep -c '(head)' || true)"
+          test "$count" -eq 1
+      - name: Apply the complete migration chain to disposable PostgreSQL
+        run: flask --app app db upgrade
+      - name: Exercise the real importer against PostgreSQL
+        run: |
+          python - <<'PY'
+          import sys
+          from datetime import datetime, timezone
+
+          # Keep app startup in migration-safe mode: no schema repair or background workers.
+          sys.argv = ["flask", "db", "upgrade"]
+          from app import app
+          from models import (
+              db, User, Brand, Campaign, CampaignTask,
+              SocialCampaign, SocialPost, Workflow, WorkflowTask,
+          )
+          from marketing_engines.legacy_importer import import_legacy_marketing_data
+          from marketing_engines.v2_models import (
+              V2Brand, V2Campaign, V2CampaignTask, V2CampaignItem,
+              V2Workflow, V2LegacyImportMap,
+          )
+          from sqlalchemy import text
+
+          with app.app_context():
+              # Confirm PostgreSQL created the import ledger with RLS enabled.
+              rls = db.session.execute(text("""
+                  SELECT c.relrowsecurity
+                  FROM pg_class c
+                  JOIN pg_namespace n ON n.oid = c.relnamespace
+                  WHERE n.nspname = 'public' AND c.relname = 'v2_legacy_import_map'
+              """)).scalar_one()
+              assert rls is True, "Import ledger RLS is not enabled"
+
+              tenant = User(
+                  username="legacy-import-ci",
+                  email="legacy-import-ci@example.invalid",
+                  password="ci-only-password",
+              )
+              db.session.add(tenant)
+              db.session.flush()
+
+              brand = Brand(user_id=tenant.id, name="CI legacy brand")
+              db.session.add(brand)
+              db.session.flush()
+
+              production = Campaign(
+                  user_id=tenant.id, brand_id=brand.id,
+                  title="CI production campaign", goal="Test production migration",
+                  status="generating", progress=45,
+              )
+              db.session.add(production)
+              db.session.flush()
+              db.session.add(CampaignTask(
+                  campaign_id=production.id, name="In-flight task",
+                  task_type="render", status="running", progress=45,
+              ))
+
+              social = SocialCampaign(
+                  user_id=tenant.id, name="CI social campaign",
+                  objective="awareness", platforms_json='["facebook"]',
+              )
+              db.session.add(social)
+              db.session.flush()
+              db.session.add(SocialPost(
+                  user_id=tenant.id, campaign_id=social.id,
+                  platform="facebook", caption="CI historical scheduled post",
+                  status="scheduled", scheduled_at=datetime.now(timezone.utc),
+              ))
+
+              workflow = Workflow(
+                  user_id=tenant.id, legacy_id="legacy-import-ci-workflow",
+                  name="CI manual workflow", trigger="manual",
+              )
+              db.session.add(workflow)
+              db.session.flush()
+              db.session.add(WorkflowTask(
+                  workflow_id=workflow.id, task_type="generate_content",
+                  node_index=0,
+                  node_config='{"type":"generate_content","prompt":"CI rehearsal prompt"}',
+                  internal_id="ci-step-1",
+              ))
+              db.session.commit()
+
+              first = import_legacy_marketing_data(tenant.id)
+              db.session.commit()
+              assert first["brands"] == 1
+              assert first["production_campaigns"] == 1
+              assert first["production_tasks"] == 1
+              assert first["social_campaigns"] == 1
+              assert first["social_posts"] == 1
+              assert first["workflows"] == 1
+
+              imported_brand = V2Brand.query.filter_by(tenant_id=tenant.id).one()
+              imported_campaigns = V2Campaign.query.filter_by(tenant_id=tenant.id).all()
+              production_v2 = next(c for c in imported_campaigns if c.brief["campaign_type"] == "production")
+              social_v2 = next(c for c in imported_campaigns if c.brief["campaign_type"] == "social")
+              imported_task = V2CampaignTask.query.filter_by(campaign_id=production_v2.id).one()
+              assert imported_task.status == "paused", "In-flight task must be parked"
+              imported_post = V2CampaignItem.query.filter_by(campaign_id=social_v2.id).one()
+              assert imported_post.status == "draft" and imported_post.scheduled_at is None
+              assert V2Workflow.query.filter_by(tenant_id=tenant.id, status="draft").count() == 1
+              delivery_count = db.session.execute(text("SELECT count(*) FROM v2_campaign_deliveries")).scalar_one()
+              outbox_count = db.session.execute(text("SELECT count(*) FROM v2_job_outbox")).scalar_one()
+              assert delivery_count == 0
+              assert outbox_count == 0
+
+              second = import_legacy_marketing_data(tenant.id)
+              db.session.commit()
+              assert second["already_imported"] >= 6
+              assert V2Brand.query.filter_by(tenant_id=tenant.id).count() == 1
+              assert V2Campaign.query.filter_by(tenant_id=tenant.id).count() == 2
+              assert V2LegacyImportMap.query.filter_by(tenant_id=tenant.id).count() >= 6
+
+              print("PostgreSQL migration and importer rehearsal passed.")
+              print({"first_import": first, "repeat_import": second})
+          PY

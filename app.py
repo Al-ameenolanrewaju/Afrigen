@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from sqlalchemy import text
 
 from models import db, User, Generation, SavedPrompt, Referral, WebsiteVisit, TelegramUser
+import marketing_engines  # Register isolated v2 marketing tables with SQLAlchemy metadata.
 # Register monitoring-query indexes before Flask-Migrate reads model metadata.
 import monitoring_indexes
 from config import DevelopmentConfig, ProductionConfig, TestingConfig
@@ -36,6 +37,7 @@ from routes.movie_studio import movie_studio_bp
 from routes.edu_editor import edu_editor_bp
 from routes.drama_studio import drama_studio_bp
 from routes.admin_intelligence import admin_intelligence
+from routes.marketing_v2 import marketing_v2_bp
 from services.credits import refund_video
 from services.monitoring import generate_daily_intelligence_report, run_monitoring_cycle
 from constants import (
@@ -607,6 +609,7 @@ app.register_blueprint(movie_studio_bp)
 app.register_blueprint(edu_editor_bp)
 app.register_blueprint(drama_studio_bp)
 app.register_blueprint(admin_intelligence)
+app.register_blueprint(marketing_v2_bp, url_prefix='/api/v2/marketing')
 
 
 @app.context_processor
