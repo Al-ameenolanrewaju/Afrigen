@@ -17,7 +17,7 @@ from marketing_engines.automation import (
 )
 from marketing_engines.campaigns import (create_campaign_item, generate_campaign_item_content, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery, create_campaign_task, update_campaign_task, create_campaign_asset, set_campaign_execution_state, campaign_progress, update_campaign_item, cancel_campaign_item, schedule_campaign_item, generate_social_campaign_batch)
 from marketing_engines.v2_execution_models import V2CampaignDelivery, V2CampaignEvent
-from marketing_engines.v2_models import V2Brand, V2Campaign, V2CampaignItem, V2CampaignTask, V2CampaignAsset, V2Workflow, V2WorkflowRun, V2WorkflowVersion
+from marketing_engines.v2_models import V2Brand, V2BrandVersion, V2Campaign, V2CampaignItem, V2CampaignTask, V2CampaignAsset, V2Workflow, V2WorkflowRun, V2WorkflowVersion
 
 marketing_v2_bp = Blueprint("marketing_v2", __name__)
 
