@@ -687,6 +687,11 @@ def test_uncertain_generation_action_is_not_replayed_after_worker_loss(marketing
         assert result.last_error_code == "ACTION_OUTCOME_UNKNOWN"
         assert "Automatic replay is blocked" in result.last_error_message
         assert step.status == "failed"
+        replay = execute_workflow_run(
+            run_id=run.id, handlers={"generate_video": must_not_generate},
+            worker_id="manual-retry-attempt",
+        )
+        assert replay.status == "failed"
 
 
 def test_recurring_daily_workflow_enqueues_next_run_after_success(marketing_db):
