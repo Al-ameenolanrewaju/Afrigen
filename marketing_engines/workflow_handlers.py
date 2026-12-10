@@ -79,28 +79,33 @@ def existing_workflow_handlers():
     }
 
 
-def _assert_monthly_video_budget_available(tenant_id):
+def _assert_monthly_video_budget_available(tenant_id, current_idempotency_key=None):
     from datetime import datetime, timezone
-    from sqlalchemy import func, select
+    from sqlalchemy import func, or_, select
     from models import db
     from marketing_engines.v2_models import V2SocialAutomationSettings, V2WorkflowRun
     from marketing_engines.v2_execution_models import V2WorkflowStep
 
-    settings = V2SocialAutomationSettings.query.filter_by(tenant_id=tenant_id).first()
+    settings = V2SocialAutomationSettings.query.filter_by(tenant_id=tenant_id).with_for_update().first()
     if settings is None:
         return
     budget = settings.monthly_video_budget
     month_start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    used = db.session.execute(
+    usage_query = (
         select(func.count(V2WorkflowStep.id))
         .join(V2WorkflowRun, V2WorkflowRun.id == V2WorkflowStep.run_id)
         .where(
             V2WorkflowRun.tenant_id == tenant_id,
             V2WorkflowStep.step_type == "generate_video",
-            V2WorkflowStep.status == "succeeded",
-            V2WorkflowStep.finished_at >= month_start,
+            or_(
+                (V2WorkflowStep.status == "succeeded") & (V2WorkflowStep.finished_at >= month_start),
+                (V2WorkflowStep.status == "running") & (V2WorkflowStep.started_at >= month_start),
+            ),
         )
-    ).scalar_one()
+    )
+    if current_idempotency_key:
+        usage_query = usage_query.where(V2WorkflowStep.idempotency_key != current_idempotency_key)
+    used = db.session.execute(usage_query).scalar_one()
     if used >= budget:
         raise ValueError(
             f"Monthly social automation video budget reached ({used}/{budget}). "
@@ -160,7 +165,7 @@ def generate_image_handler(tenant_id, config, context, idempotency_key):
 
 def generate_video_handler(tenant_id, config, context, idempotency_key):
     _assert_media_generation_enabled(tenant_id, "video")
-    _assert_monthly_video_budget_available(tenant_id)
+    _assert_monthly_video_budget_available(tenant_id, idempotency_key)
     from models import db, User
     import services.video as video_service
     from services.credits import video_gate, charge_video
