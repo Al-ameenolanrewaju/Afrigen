@@ -63,7 +63,7 @@ def _workflow_compatibility(workflow):
         "schedule_requires_explicit_time_and_timezone": schedule_needs_input,
         "supported_actions": actions,
         "unsupported_nodes": unsupported,
-        "import_ready": trigger_supported and not unsupported and bool(task_rows),
+        "import_ready": trigger_supported and not schedule_needs_input and not unsupported and bool(task_rows),
         "status_will_import_as": "draft",
         "note": (
             "Recurring schedule import requires an explicit local time and IANA timezone; "
