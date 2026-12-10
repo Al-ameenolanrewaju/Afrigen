@@ -6,7 +6,7 @@ from models import db, User
 from marketing_engines.services import (
     DomainError, create_brand, create_campaign, approve_campaign, schedule_campaign,
 )
-from marketing_engines.automation import create_validated_workflow, activate_workflow, fire_workflow
+from marketing_engines.automation import create_validated_workflow, update_validated_workflow, archive_workflow, activate_workflow, fire_workflow
 from marketing_engines.campaigns import create_campaign_item, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery, create_campaign_task, update_campaign_task, create_campaign_asset, set_campaign_execution_state, campaign_progress, update_campaign_item, cancel_campaign_item, schedule_campaign_item
 from marketing_engines.campaign_runner import execute_campaign
 from marketing_engines.services import create_brand_asset
@@ -804,3 +804,40 @@ def test_failed_external_generation_action_is_not_automatically_retried(marketin
         )
         assert replay.status == "failed"
         assert calls["count"] == 1
+
+
+def test_workflow_edits_create_immutable_versions_and_archive_pending_runs(marketing_db):
+    user = marketing_db
+    first_definition = {
+        "trigger": {"type": "manual"},
+        "steps": [{"key": "copy", "type": "generate_text", "config": {"prompt": "First version"}}],
+    }
+    second_definition = {
+        "trigger": {"type": "manual"},
+        "steps": [{"key": "copy", "type": "generate_text", "config": {"prompt": "Second version"}}],
+    }
+    with app.app_context():
+        workflow, first_version = create_validated_workflow(
+            tenant_id=user.id, name="Versioned workflow", definition=first_definition,
+        )
+        updated, second_version = update_validated_workflow(
+            tenant_id=user.id, workflow_id=workflow.id, name="Versioned workflow v2",
+            definition=second_definition,
+        )
+        assert updated.current_version == 2
+        assert first_version.definition["steps"][0]["config"]["prompt"] == "First version"
+        assert second_version.definition["steps"][0]["config"]["prompt"] == "Second version"
+
+        activate_workflow(tenant_id=user.id, workflow_id=workflow.id)
+        with pytest.raises(DomainError):
+            update_validated_workflow(
+                tenant_id=user.id, workflow_id=workflow.id,
+                name=None, definition=first_definition,
+            )
+        queued, _ = fire_workflow(
+            tenant_id=user.id, workflow_id=workflow.id, trigger_payload={},
+            idempotency_key="archive-workflow-run-test",
+        )
+        archived = archive_workflow(tenant_id=user.id, workflow_id=workflow.id)
+        assert archived.status == "archived"
+        assert V2WorkflowRun.query.filter_by(id=queued.id).one().status == "cancelled"
