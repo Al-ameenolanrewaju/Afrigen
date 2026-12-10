@@ -600,3 +600,33 @@ def test_social_automation_preferences_validation_and_emergency_pause(marketing_
             update_social_settings(tenant_id=user.id, data={"daily_limits": {"facebook": -1}})
         with pytest.raises(DomainError):
             update_social_settings(tenant_id=user.id, data={"timezone_name": "Not/A_Timezone"})
+
+
+def test_social_daily_limit_defers_publication_to_next_local_day(marketing_db):
+    from marketing_engines.social_settings import get_or_create_social_settings
+    user = marketing_db
+    with app.app_context():
+        settings = get_or_create_social_settings(user.id)
+        settings.daily_limits = {"facebook": 0}
+        campaign = create_campaign(
+            tenant_id=user.id, title="Daily limit", objective="Respect posting quota",
+            brief={"campaign_type": "social"},
+        )
+        approve_campaign(tenant_id=user.id, campaign_id=campaign.id)
+        item = create_campaign_item(
+            tenant_id=user.id, campaign_id=campaign.id, channel="facebook",
+            content_kind="post", content={"caption": "Wait until tomorrow"},
+        )
+        approve_campaign_item(tenant_id=user.id, item_id=item.id)
+        db.session.commit()
+
+        def must_not_publish(*_args):
+            raise AssertionError("Daily limit was exceeded.")
+
+        result = execute_campaign(
+            campaign_id=campaign.id, publisher_handlers={"facebook": must_not_publish},
+        )
+        assert result.status == "scheduled"
+        assert item.status == "scheduled"
+        assert item.scheduled_at is not None
+        assert item.scheduled_at > datetime.now(timezone.utc)
