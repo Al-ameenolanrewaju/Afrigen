@@ -40,7 +40,7 @@ def validate_definition(definition):
             if frequency not in ("daily", "weekly", "monthly"):
                 raise DomainError("Recurring schedules require daily, weekly or monthly frequency.")
             schedule_time = trigger.get("time")
-            if not isinstance(schedule_time, str) or not re.fullmatch(r"(?:[01]\\d|2[0-3]):[0-5]\\d", schedule_time):
+            if not isinstance(schedule_time, str) or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", schedule_time):
                 raise DomainError("Recurring schedule time must use HH:MM.")
             zone_name = trigger.get("timezone", "Africa/Lagos")
             if not isinstance(zone_name, str) or len(zone_name) > 80:
