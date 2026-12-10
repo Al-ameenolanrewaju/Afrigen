@@ -524,12 +524,16 @@ def schedule_campaign_item(*, tenant_id, item_id, scheduled_at):
     dispatch_at = item.scheduled_at
     if campaign.scheduled_at and campaign.scheduled_at > dispatch_at:
         dispatch_at = campaign.scheduled_at
-    db.session.add(V2JobOutbox(
-        tenant_id=tenant_id, topic="campaign.execute",
-        payload={"campaign_id": campaign.id},
-        dedupe_key=f"campaign.execute:{campaign.id}:item:{item.id}:{dispatch_at.isoformat()}",
-        status="pending", available_at=dispatch_at,
-    ))
+    schedule_key = f"campaign.execute:{campaign.id}:item-schedule:{dispatch_at.isoformat()}"
+    existing_schedule = db.session.execute(
+        select(V2JobOutbox).where(V2JobOutbox.dedupe_key == schedule_key)
+    ).scalar_one_or_none()
+    if existing_schedule is None:
+        db.session.add(V2JobOutbox(
+            tenant_id=tenant_id, topic="campaign.execute",
+            payload={"campaign_id": campaign.id},
+            dedupe_key=schedule_key, status="pending", available_at=dispatch_at,
+        ))
     db.session.add(V2CampaignEvent(
         campaign_id=campaign.id, tenant_id=tenant_id,
         event_type="item.scheduled",
