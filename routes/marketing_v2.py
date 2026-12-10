@@ -11,6 +11,7 @@ from marketing_engines.services import (
     DomainError, create_brand, create_campaign, approve_campaign, schedule_campaign,
     create_brand_asset, list_brand_assets, create_brand_version,
 )
+from marketing_engines.social_settings import get_or_create_social_settings, update_social_settings, serialize_social_settings
 from marketing_engines.automation import (
     create_validated_workflow, activate_workflow, pause_workflow, fire_workflow,
 )
@@ -756,4 +757,42 @@ def post_campaign_item_schedule(item_id):
         from models import db
         db.session.rollback()
         return _error(str(exc), 404 if "not found" in str(exc).lower() else 409)
+
+
+
+@marketing_v2_bp.route("/social-settings", methods=["GET", "PATCH"])
+@login_required
+def social_settings_api():
+    from models import db
+    try:
+        if request.method == "GET":
+            settings = get_or_create_social_settings(current_user.id)
+        else:
+            data = _json_object()
+            if data is None:
+                return _error("A JSON object is required.")
+            settings = update_social_settings(tenant_id=current_user.id, data=data)
+        db.session.commit()
+        return jsonify({"ok": True, "settings": serialize_social_settings(settings)})
+    except DomainError as exc:
+        db.session.rollback()
+        return _error(str(exc), 400)
+
+
+@marketing_v2_bp.route("/social-settings/emergency-pause", methods=["POST"])
+@login_required
+def social_settings_emergency_pause():
+    data = _json_object()
+    if data is None or not isinstance(data.get("paused"), bool):
+        return _error("paused must be true or false.")
+    from models import db
+    try:
+        settings = update_social_settings(
+            tenant_id=current_user.id, data={"emergency_paused": data["paused"]}
+        )
+        db.session.commit()
+        return jsonify({"ok": True, "emergency_paused": settings.emergency_paused})
+    except DomainError as exc:
+        db.session.rollback()
+        return _error(str(exc), 400)
 
