@@ -986,3 +986,15 @@ def test_workflow_media_actions_respect_tenant_generation_switches(marketing_db)
         with pytest.raises(ValueError, match="Image generation is disabled"):
             _assert_media_generation_enabled(user.id, "image")
         _assert_media_generation_enabled(user.id, "video")
+
+
+def test_social_posting_hours_can_be_cleared_to_disable_window(marketing_db):
+    from marketing_engines.social_settings import update_social_settings, get_or_create_social_settings
+    user = marketing_db
+    with app.app_context():
+        settings = get_or_create_social_settings(user.id)
+        assert settings.posting_hours == []
+        update_social_settings(tenant_id=user.id, data={"posting_hours": [9, 15]})
+        assert settings.posting_hours == [9, 15]
+        update_social_settings(tenant_id=user.id, data={"posting_hours": []})
+        assert settings.posting_hours == []
