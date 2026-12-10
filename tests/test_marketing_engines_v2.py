@@ -291,3 +291,55 @@ def test_campaign_delivery_retry_requires_explicit_confirmation(marketing_db):
         assert campaign.status == "approved"
         assert item.status == "approved"
         assert delivery.status == "pending"
+
+
+def test_brand_api_returns_and_partially_updates_full_profile(marketing_db):
+    user = marketing_db
+    with app.app_context():
+        brand, _ = create_brand(
+            tenant_id=user.id,
+            name="Full profile",
+            identity={
+                "logo_url": "https://cdn.example.invalid/logo.png",
+                "primary_color": "#112233",
+                "secondary_color": "#445566",
+                "accent_color": "#778899",
+                "typography": "Inter",
+                "website": "https://example.invalid",
+                "social_links": {"linkedin": "https://linkedin.com/company/example"},
+            },
+            voice={"voice": "clear", "tone": "confident", "custom_instructions": "Avoid hype."},
+            audience={"industry": "technology", "country": "Nigeria", "target_audience": "SMBs", "languages": ["English", "Yoruba"]},
+            channels={"preferred": ["facebook", "linkedin"], "default_ai_models": {"text": "provider-a"}},
+            guidelines={"mission": "Make tools accessible.", "vision": "Better creative access.", "keywords": ["simple"], "negative_keywords": ["misleading"], "preferred_art_style": "editorial", "preferred_video_style": "documentary", "voice_preference": "warm"},
+        )
+        db.session.commit()
+        brand_id = brand.id
+
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session["_user_id"] = str(user.id)
+        session["_fresh"] = True
+
+    base = "/api/v2/marketing/brands/" + brand_id
+    before = client.get(base)
+    assert before.status_code == 200
+    profile = before.get_json()["brand"]
+    assert profile["identity"]["primary_color"] == "#112233"
+    assert profile["voice"]["custom_instructions"] == "Avoid hype."
+    assert profile["audience"]["languages"] == ["English", "Yoruba"]
+    assert profile["guidelines"]["negative_keywords"] == ["misleading"]
+
+    updated = client.patch(base, json={"identity": {"primary_color": "#ABCDEF"}})
+    assert updated.status_code == 200
+    after = client.get(base).get_json()["brand"]
+    assert after["identity"]["primary_color"] == "#ABCDEF"
+    assert after["identity"]["secondary_color"] == "#445566"
+    assert after["identity"]["logo_url"] == "https://cdn.example.invalid/logo.png"
+    assert after["voice"]["tone"] == "confident"
+    assert after["guidelines"]["mission"] == "Make tools accessible."
+
+    archived = client.post(base + "/archive")
+    assert archived.status_code == 200
+    assert archived.get_json()["status"] == "archived"
+    assert client.get(base).status_code == 404
