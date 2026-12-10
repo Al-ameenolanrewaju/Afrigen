@@ -195,6 +195,29 @@ def upgrade():
         )
         op.create_index("ix_v2_campaign_assets_campaign_created", "v2_campaign_assets", ["campaign_id", "created_at"])
 
+
+    if not _table("v2_social_automation_settings"):
+        op.create_table(
+            "v2_social_automation_settings",
+            sa.Column("id", sa.String(36), primary_key=True),
+            sa.Column("tenant_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("enabled", sa.Boolean(), nullable=False),
+            sa.Column("emergency_paused", sa.Boolean(), nullable=False),
+            sa.Column("channel_enabled", JSON_TYPE, nullable=False),
+            sa.Column("daily_limits", JSON_TYPE, nullable=False),
+            sa.Column("posting_hours", JSON_TYPE, nullable=False),
+            sa.Column("timezone_name", sa.String(80), nullable=False),
+            sa.Column("pillar_ratios", JSON_TYPE, nullable=False),
+            sa.Column("media_generation", JSON_TYPE, nullable=False),
+            sa.Column("model_preferences", JSON_TYPE, nullable=False),
+            sa.Column("monthly_video_budget", sa.Integer(), nullable=False),
+            sa.Column("notifications", JSON_TYPE, nullable=False),
+            sa.Column("created_at", TS, nullable=False),
+            sa.Column("updated_at", TS, nullable=False),
+            sa.UniqueConstraint("tenant_id", name="uq_v2_social_settings_tenant"),
+            sa.CheckConstraint("monthly_video_budget >= 0", name="ck_v2_social_video_budget"),
+        )
+
     if not _table("v2_workflows"):
         op.create_table(
             "v2_workflows",
@@ -307,7 +330,7 @@ def upgrade():
         tables = [
             "v2_brands", "v2_brand_versions", "v2_brand_assets", "v2_campaigns",
             "v2_campaign_items", "v2_campaign_tasks", "v2_campaign_assets", "v2_campaign_approvals", "v2_campaign_deliveries",
-            "v2_campaign_events", "v2_workflows", "v2_workflow_versions",
+            "v2_campaign_events", "v2_social_automation_settings", "v2_workflows", "v2_workflow_versions",
             "v2_workflow_runs", "v2_workflow_steps", "v2_workflow_step_attempts",
             "v2_job_outbox",
         ]
@@ -336,7 +359,7 @@ def downgrade():
         "v2_job_outbox", "v2_workflow_step_attempts", "v2_workflow_steps",
         "v2_workflow_runs", "v2_workflow_versions", "v2_workflows",
         "v2_campaign_events", "v2_campaign_deliveries", "v2_campaign_approvals",
-        "v2_campaign_assets", "v2_campaign_tasks", "v2_campaign_items", "v2_campaigns", "v2_brand_assets",
+        "v2_social_automation_settings", "v2_campaign_assets", "v2_campaign_tasks", "v2_campaign_items", "v2_campaigns", "v2_brand_assets",
         "v2_brand_versions", "v2_brands",
     ):
         if _table(table):
