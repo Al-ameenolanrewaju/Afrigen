@@ -101,7 +101,7 @@ The isolated v2 branch now includes the following campaign compatibility work:
 - Social campaign content supports batch draft generation, post editing, explicit approval, per-item scheduling and cancellation. Generated content remains a draft until approved; generation does not publish automatically.
 - Campaign pause/resume/cancel operations now have explicit state transitions. Resume creates a durable outbox job; cancellation stops pending tasks/items and queued campaign execution.
 - The campaign runner respects per-item schedules and campaign-wide schedule gates, checks pause/cancel state between items, and re-queues future items with deduplicated outbox jobs. Production task campaigns are explicitly blocked from the social publishing runner until their dedicated executor is connected.
-- Tenant-scoped social automation settings now cover enable/emergency pause, per-channel toggles, daily limits, posting hours/timezone, content pillar ratios, image/video generation switches, model preferences, monthly video budget and notifications. Input validation enforces safe ranges and valid timezones. Global/per-channel pauses and daily publishing quotas are enforced by the campaign dispatcher; quota reservations include leased/uncertain deliveries to reduce concurrent over-posting.
+- Tenant-scoped social automation settings now cover enable/emergency pause, per-channel toggles, daily limits, optional posting hours/timezone, content pillar ratios, image/video generation switches, model preferences, monthly video budget and notifications. Global/per-channel pauses and daily quotas are enforced by the dispatcher. Posting-hour restrictions are enforced by the campaign runner in UTC when configured; an empty list means unrestricted. Workflow image/video actions respect media-generation switches. Workflow video generation checks the monthly budget and reserves capacity against other running/succeeded video steps while holding the tenant settings row lock. Model selection and notification delivery are still pending provider/notification contract integration.
 - New campaign task/asset tables are included in the isolated Alembic migration and the Supabase RLS table list.
 
 ## Automation implementation update
@@ -120,9 +120,9 @@ Explicitly not enabled:
 
 ### Remaining campaign work before parity sign-off
 
-- Integrate saved social preferences into generation and worker behavior, including model selection, media-generation switches, notifications and posting-hour enforcement.
+- Integrate model preferences with verified provider model-selection contracts, and implement publish/failure notification delivery with user consent and delivery tests.
 - Add social publishing provider contract tests against mocked connected-account adapters, including media and provider-specific response handling.
-- Wire model preferences, media-generation switches, notifications and posting-hour preferences into the corresponding generation/worker services; preserve legacy settings during a non-destructive import.
+- Preserve legacy social preferences during a non-destructive import; model selection and notification delivery remain unimplemented pending verified provider and notification contracts.
 - Add admin reconciliation for external-action outcomes marked unknown, without automatic replays.
 - Complete post-level QA/originality checks and analytics synchronization contracts.
 - Build the v2 workflow editor and legacy workflow import mapper. The old builder does not collect a schedule time, so recurring imports must require an explicit timezone/time instead of silently guessing one.
