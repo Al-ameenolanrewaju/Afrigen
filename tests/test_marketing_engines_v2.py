@@ -687,3 +687,73 @@ def test_uncertain_generation_action_is_not_replayed_after_worker_loss(marketing
         assert result.last_error_code == "ACTION_OUTCOME_UNKNOWN"
         assert "Automatic replay is blocked" in result.last_error_message
         assert step.status == "failed"
+
+
+def test_recurring_daily_workflow_enqueues_next_run_after_success(marketing_db):
+    user = marketing_db
+    definition = {
+        "trigger": {"type": "daily", "time": "07:30", "timezone": "Africa/Lagos"},
+        "steps": [{"key": "daily-copy", "type": "generate_text", "config": {"prompt": "Prepare today's campaign copy"}}],
+    }
+    with app.app_context():
+        workflow, _ = create_validated_workflow(
+            tenant_id=user.id, name="Daily marketing", definition=definition,
+        )
+        activate_workflow(tenant_id=user.id, workflow_id=workflow.id)
+        first = V2WorkflowRun.query.filter_by(workflow_id=workflow.id).one()
+        assert first.status == "queued"
+        assert first.available_at > datetime.now(timezone.utc)
+
+        result = execute_workflow_run(
+            run_id=first.id,
+            handlers={"generate_text": lambda *_args: {"text": "Today's copy"}},
+            worker_id="recurring-test-worker",
+        )
+        assert result.status == "succeeded"
+        runs = V2WorkflowRun.query.filter_by(workflow_id=workflow.id).order_by(V2WorkflowRun.created_at.asc()).all()
+        assert len(runs) == 2
+        assert runs[1].status == "queued"
+        assert runs[1].available_at > datetime.now(timezone.utc)
+
+
+def test_monthly_schedule_clamps_to_last_day_of_short_month(marketing_db):
+    from marketing_engines.automation import next_scheduled_occurrence
+    after = datetime(2027, 1, 31, 12, 0, tzinfo=timezone.utc)
+    next_at = next_scheduled_occurrence({
+        "frequency": "monthly", "day_of_month": 31,
+        "time": "09:00", "timezone": "Africa/Lagos",
+    }, after=after)
+    local = next_at.astimezone(__import__("zoneinfo").ZoneInfo("Africa/Lagos"))
+    assert local.year == 2027
+    assert local.month == 2
+    assert local.day == 28
+    assert local.hour == 9
+
+
+def test_workflow_run_detail_returns_generated_step_output(marketing_db):
+    user = marketing_db
+    with app.app_context():
+        workflow, _ = create_validated_workflow(
+            tenant_id=user.id, name="Output details",
+            definition={"trigger": {"type": "manual"}, "steps": [
+                {"key": "copy", "type": "generate_text", "config": {"prompt": "Write a line"}},
+            ]},
+        )
+        activate_workflow(tenant_id=user.id, workflow_id=workflow.id)
+        run, _ = fire_workflow(
+            tenant_id=user.id, workflow_id=workflow.id, trigger_payload={},
+            idempotency_key="workflow-run-detail-test",
+        )
+        execute_workflow_run(
+            run_id=run.id, handlers={"generate_text": lambda *_args: {"text": "Saved output"}},
+            worker_id="detail-test-worker",
+        )
+
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session["_user_id"] = str(user.id)
+        session["_fresh"] = True
+    response = client.get(f"/api/v2/marketing/workflows/{workflow.id}/runs/{run.id}")
+    assert response.status_code == 200
+    detail = response.get_json()["run"]
+    assert detail["steps"][0]["output"]["text"] == "Saved output"
