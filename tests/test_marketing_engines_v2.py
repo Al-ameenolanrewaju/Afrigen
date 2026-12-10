@@ -565,6 +565,31 @@ def test_social_automation_preferences_validation_and_emergency_pause(marketing_
         update_social_settings(tenant_id=user.id, data={"emergency_paused": True})
         assert V2SocialAutomationSettings.query.filter_by(tenant_id=user.id).one().emergency_paused is True
 
+        campaign = create_campaign(
+            tenant_id=user.id, title="Pause protected campaign", objective="Do not publish while paused",
+            brief={"campaign_type": "social"},
+        )
+        approve_campaign(tenant_id=user.id, campaign_id=campaign.id)
+        item = create_campaign_item(
+            tenant_id=user.id, campaign_id=campaign.id, channel="facebook",
+            content_kind="post", content={"caption": "Hold this post"},
+        )
+        approve_campaign_item(tenant_id=user.id, item_id=item.id)
+        campaign.status = "running"
+        db.session.commit()
+        paused_campaign = execute_campaign(
+            campaign_id=campaign.id, publisher_handlers={"facebook": lambda *_: {"ok": True}},
+        )
+        assert paused_campaign.status == "paused"
+        assert item.status == "approved"
+
+        update_social_settings(tenant_id=user.id, data={"emergency_paused": False})
+        assert V2Campaign.query.filter_by(id=campaign.id).one().status == "running"
+        resume_job = V2JobOutbox.query.filter_by(
+            tenant_id=user.id, topic="campaign.execute", status="pending",
+        ).filter(V2JobOutbox.dedupe_key.like(f"campaign.execute:{campaign.id}:settings-resume:%")).first()
+        assert resume_job is not None
+
         with pytest.raises(DomainError):
             update_social_settings(tenant_id=user.id, data={"pillar_ratios": {"education": 70}})
         with pytest.raises(DomainError):
