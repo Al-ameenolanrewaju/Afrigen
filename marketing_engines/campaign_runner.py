@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select, or_
 
 from models import db
-from marketing_engines.v2_models import V2Campaign, V2CampaignItem, V2JobOutbox
+from marketing_engines.v2_models import V2Campaign, V2CampaignItem, V2JobOutbox, V2SocialAutomationSettings
 from marketing_engines.v2_execution_models import V2CampaignDelivery, V2CampaignEvent
 
 
@@ -48,6 +48,21 @@ def execute_campaign(*, campaign_id, publisher_handlers):
     for item in items:
         db.session.refresh(campaign)
         if campaign.status in ("paused", "cancelled"):
+            return campaign
+        social_settings = V2SocialAutomationSettings.query.filter_by(tenant_id=campaign.tenant_id).first()
+        if social_settings and (
+            not social_settings.enabled
+            or social_settings.emergency_paused
+            or not (social_settings.channel_enabled or {}).get(item.channel, True)
+        ):
+            campaign.status = "paused"
+            campaign.brief = {**(campaign.brief or {}), "_social_settings_paused": True}
+            db.session.add(V2CampaignEvent(
+                campaign_id=campaign.id, tenant_id=campaign.tenant_id,
+                event_type="campaign.paused_by_social_settings",
+                payload={"channel": item.channel},
+            ))
+            db.session.commit()
             return campaign
         handler = publisher_handlers.get(item.channel)
         if handler is None:
