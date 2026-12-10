@@ -161,7 +161,7 @@ def ai_assistant_handler(tenant_id, config, context, idempotency_key):
     import content_engine.utils as content_engine_utils
     result = content_engine_utils.generate_with_llm(
         system="You are a helpful assistant for Afrigen marketing workflows.",
-        user=_required_prompt(config) + "\\n\\nContext:\\n" + str(context or {}),
+        user=_required_prompt(config) + "\n\nContext:\n" + str(context or {}),
         max_tokens=300,
     )
     if not isinstance(result, str) or not result.strip():
