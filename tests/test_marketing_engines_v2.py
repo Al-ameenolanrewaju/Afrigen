@@ -10,7 +10,7 @@ from marketing_engines.automation import create_validated_workflow, activate_wor
 from marketing_engines.campaigns import create_campaign_item, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery, create_campaign_task, update_campaign_task, create_campaign_asset, set_campaign_execution_state, campaign_progress, update_campaign_item, cancel_campaign_item, schedule_campaign_item
 from marketing_engines.campaign_runner import execute_campaign
 from marketing_engines.services import create_brand_asset
-from marketing_engines.v2_models import V2Campaign, V2WorkflowRun, V2JobOutbox, V2SocialAutomationSettings, V2SocialAutomationSettings
+from marketing_engines.v2_models import V2Campaign, V2WorkflowRun, V2JobOutbox, V2SocialAutomationSettings
 from marketing_engines.v2_execution_models import V2WorkflowStep, V2CampaignDelivery
 from marketing_engines.workflow_runner import execute_workflow_run
 
