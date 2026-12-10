@@ -10,7 +10,7 @@ from marketing_engines.automation import create_validated_workflow, activate_wor
 from marketing_engines.campaigns import create_campaign_item, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery, create_campaign_task, update_campaign_task, create_campaign_asset, set_campaign_execution_state, campaign_progress, update_campaign_item, cancel_campaign_item, schedule_campaign_item
 from marketing_engines.campaign_runner import execute_campaign
 from marketing_engines.services import create_brand_asset
-from marketing_engines.v2_models import V2Campaign, V2WorkflowRun, V2JobOutbox, V2SocialAutomationSettings
+from marketing_engines.v2_models import V2Campaign, V2WorkflowRun, V2JobOutbox, V2SocialAutomationSettings, V2SocialAutomationSettings
 from marketing_engines.v2_execution_models import V2WorkflowStep, V2CampaignDelivery
 from marketing_engines.workflow_runner import execute_workflow_run
 
@@ -405,6 +405,10 @@ def test_campaign_task_state_machine_rejects_invalid_transition(marketing_db):
         )
         update_campaign_task(
             tenant_id=user.id, campaign_id=campaign.id, task_id=task.id,
+            status="running",
+        )
+        update_campaign_task(
+            tenant_id=user.id, campaign_id=campaign.id, task_id=task.id,
             status="completed",
         )
         with pytest.raises(DomainError):
@@ -479,6 +483,10 @@ def test_social_campaign_item_edit_approval_schedule_and_cancel(marketing_db):
         assert edited.content["caption"] == "Revised copy"
         approve_campaign(tenant_id=user.id, campaign_id=campaign.id)
         approve_campaign_item(tenant_id=user.id, item_id=item.id)
+        another = create_campaign_item(
+            tenant_id=user.id, campaign_id=campaign.id, channel="linkedin",
+            content_kind="post", content={"caption": "Cancel this"},
+        )
         future = datetime.now(timezone.utc) + timedelta(hours=2)
         scheduled_campaign, scheduled_item = schedule_campaign_item(
             tenant_id=user.id, item_id=item.id, scheduled_at=future,
@@ -491,10 +499,6 @@ def test_social_campaign_item_edit_approval_schedule_and_cancel(marketing_db):
         stored_schedule = job.available_at.replace(tzinfo=timezone.utc) if job.available_at.tzinfo is None else job.available_at
         assert abs((stored_schedule - future).total_seconds()) < 1
 
-        another = create_campaign_item(
-            tenant_id=user.id, campaign_id=campaign.id, channel="linkedin",
-            content_kind="post", content={"caption": "Cancel this"},
-        )
         cancelled = cancel_campaign_item(tenant_id=user.id, item_id=another.id)
         assert cancelled.status == "cancelled"
 
