@@ -176,7 +176,7 @@ class V2SocialAutomationSettings(db.Model):
     emergency_paused = db.Column(db.Boolean, nullable=False, default=False)
     channel_enabled = db.Column(_JSON, nullable=False, default=lambda: {"facebook": True, "linkedin": True})
     daily_limits = db.Column(_JSON, nullable=False, default=lambda: {"facebook": 1, "linkedin": 1})
-    posting_hours = db.Column(_JSON, nullable=False, default=lambda: [6, 6])
+    posting_hours = db.Column(_JSON, nullable=False, default=list)
     timezone_name = db.Column(db.String(80), nullable=False, default="Africa/Lagos")
     pillar_ratios = db.Column(_JSON, nullable=False, default=lambda: {
         "education": 25, "demo": 20, "industry_insights": 15,
