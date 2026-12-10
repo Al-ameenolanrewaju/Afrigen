@@ -1091,7 +1091,13 @@ def test_legacy_import_is_idempotent_and_never_queues_historical_posts(marketing
             campaign_id=production.id, name=f"Manual workflow {suffix}",
             trigger="manual", status="completed",
         )
-        db.session.add_all([task, running_task, post, workflow])
+        # Legacy rows without a tenant owner must never leak into this tenant's import.
+        unowned_workflow = Workflow(
+            legacy_id=f"unowned-{suffix}", user_id=None,
+            name=f"Unowned legacy workflow {suffix}",
+            trigger="legacy", status="completed",
+        )
+        db.session.add_all([task, running_task, post, workflow, unowned_workflow])
         db.session.flush()
         node = WorkflowTask(
             workflow_id=workflow.id, task_type="generate_content", node_index=0,
@@ -1102,7 +1108,11 @@ def test_legacy_import_is_idempotent_and_never_queues_historical_posts(marketing
             legacy_id=f"legacy-run-{suffix}", workflow_id=workflow.id,
             workflow_name=workflow.name, status="completed", credits_used=1,
         )
-        db.session.add_all([node, run])
+        unowned_run = WorkflowRun(
+            legacy_id=f"unowned-run-{suffix}", workflow_id=unowned_workflow.id,
+            workflow_name=unowned_workflow.name, status="completed", credits_used=3,
+        )
+        db.session.add_all([node, run, unowned_run])
         db.session.commit()
 
         first = import_legacy_marketing_data(user.id)
@@ -1151,6 +1161,12 @@ def test_legacy_import_is_idempotent_and_never_queues_historical_posts(marketing
             tenant_id=user.id, source_table="workflow_runs", source_id=str(run.id),
             import_status="snapshot_only",
         ).count() == 1
+        assert V2LegacyImportMap.query.filter_by(
+            tenant_id=user.id, source_table="workflows", source_id=str(unowned_workflow.id)
+        ).count() == 0
+        assert V2LegacyImportMap.query.filter_by(
+            tenant_id=user.id, source_table="workflow_runs", source_id=str(unowned_run.id)
+        ).count() == 0
         assert V2JobOutbox.query.filter_by(tenant_id=user.id).count() == 0
         assert first["brands"] >= 1
         assert first["production_campaigns"] >= 1
@@ -1175,6 +1191,8 @@ def test_legacy_import_is_idempotent_and_never_queues_historical_posts(marketing
         db.session.delete(post)
         db.session.delete(node)
         db.session.delete(run)
+        db.session.delete(unowned_run)
+        db.session.delete(unowned_workflow)
         db.session.delete(workflow)
         db.session.delete(task)
         db.session.delete(running_task)
