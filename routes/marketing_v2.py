@@ -14,7 +14,7 @@ from marketing_engines.services import (
 from marketing_engines.automation import (
     create_validated_workflow, activate_workflow, pause_workflow, fire_workflow,
 )
-from marketing_engines.campaigns import (create_campaign_item, generate_campaign_item_content, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery, create_campaign_task, update_campaign_task, create_campaign_asset, set_campaign_execution_state, campaign_progress)
+from marketing_engines.campaigns import (create_campaign_item, generate_campaign_item_content, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery, create_campaign_task, update_campaign_task, create_campaign_asset, set_campaign_execution_state, campaign_progress, update_campaign_item, cancel_campaign_item, schedule_campaign_item, generate_social_campaign_batch)
 from marketing_engines.v2_execution_models import V2CampaignDelivery, V2CampaignEvent
 from marketing_engines.v2_models import V2Brand, V2Campaign, V2CampaignItem, V2CampaignTask, V2CampaignAsset, V2Workflow, V2WorkflowRun, V2WorkflowVersion
 
@@ -648,6 +648,81 @@ def campaign_lifecycle_action(campaign_id, action):
         db.session.commit()
         return jsonify({"ok": True, "campaign_id": campaign.id, "status": campaign.status})
     except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if "not found" in str(exc).lower() else 409)
+
+
+
+@marketing_v2_bp.route("/campaigns/<campaign_id>/generate-social-posts", methods=["POST"])
+@login_required
+def post_social_campaign_batch(campaign_id):
+    data = _json_object() or {}
+    try:
+        items = generate_social_campaign_batch(
+            tenant_id=current_user.id, campaign_id=campaign_id,
+            channels=data.get("channels"),
+            posts_per_channel=data.get("posts_per_channel", 1),
+        )
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "created": len(items), "items": [
+            {"id": item.id, "channel": item.channel, "content": item.content,
+             "status": item.status} for item in items
+        ]}), 201
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if "not found" in str(exc).lower() else 400)
+
+
+@marketing_v2_bp.route("/campaign-items/<item_id>", methods=["PATCH"])
+@login_required
+def patch_social_campaign_item(item_id):
+    data = _json_object()
+    if data is None or not isinstance(data.get("content"), dict):
+        return _error("A content JSON object is required.")
+    try:
+        item = update_campaign_item(tenant_id=current_user.id, item_id=item_id, content=data["content"])
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "item_id": item.id, "status": item.status, "content": item.content})
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if "not found" in str(exc).lower() else 409)
+
+
+@marketing_v2_bp.route("/campaign-items/<item_id>/cancel", methods=["POST"])
+@login_required
+def post_campaign_item_cancel(item_id):
+    try:
+        item = cancel_campaign_item(tenant_id=current_user.id, item_id=item_id)
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "item_id": item.id, "status": item.status})
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if "not found" in str(exc).lower() else 409)
+
+
+@marketing_v2_bp.route("/campaign-items/<item_id>/schedule", methods=["POST"])
+@login_required
+def post_campaign_item_schedule(item_id):
+    data = _json_object() or {}
+    if not isinstance(data.get("scheduled_at"), str):
+        return _error("scheduled_at ISO-8601 timestamp is required.")
+    try:
+        scheduled_at = datetime.fromisoformat(data["scheduled_at"].replace("Z", "+00:00"))
+        campaign, item = schedule_campaign_item(
+            tenant_id=current_user.id, item_id=item_id, scheduled_at=scheduled_at,
+        )
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "campaign_id": campaign.id, "item_id": item.id,
+                        "status": item.status, "scheduled_at": item.scheduled_at.isoformat()}), 202
+    except (ValueError, DomainError) as exc:
         from models import db
         db.session.rollback()
         return _error(str(exc), 404 if "not found" in str(exc).lower() else 409)
