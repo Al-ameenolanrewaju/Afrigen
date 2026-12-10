@@ -95,6 +95,7 @@ DECLARE
         'v2_campaign_approvals',
         'v2_campaign_deliveries',
         'v2_campaign_events',
+        'v2_social_automation_settings',
         'v2_workflows',
         'v2_workflow_versions',
         'v2_workflow_runs',
