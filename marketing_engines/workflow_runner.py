@@ -108,11 +108,15 @@ def execute_workflow_run(*, run_id, handlers=None, worker_id="workflow-worker"):
             ).scalar_one_or_none()
             if step and step.status in ("succeeded", "skipped"):
                 continue
-            if step and step.status == "running" and step.step_type == "publish_social":
+            if step and step.status == "running" and step.step_type in EXTERNAL_ACTION_STEP_TYPES:
                 step.status = "failed"
-                step.last_error = "Previous worker stopped during social publication; provider outcome is unknown. Reconcile before retrying."
+                if step.step_type == "publish_social":
+                    step.last_error = "Previous worker stopped during social publication; provider outcome is unknown. Reconcile before retrying."
+                    run.last_error_code = "PUBLISH_OUTCOME_UNKNOWN"
+                else:
+                    step.last_error = "Previous worker stopped during an external generation action; provider billing or output may have completed. Automatic replay is blocked to prevent duplicate charges."
+                    run.last_error_code = "ACTION_OUTCOME_UNKNOWN"
                 run.status = "failed"
-                run.last_error_code = "PUBLISH_OUTCOME_UNKNOWN"
                 run.last_error_message = step.last_error
                 run.finished_at = _now()
                 run.lease_owner = None
