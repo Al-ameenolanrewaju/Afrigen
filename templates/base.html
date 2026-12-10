@@ -110,7 +110,6 @@ content="Create professional media and stories in one unified creative environme
     </style>
     {% block og_meta %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/afrigen-premium.css') }}">
-    {% if request.endpoint == 'marketing_v2.marketing_v2_workspace' %}<link rel="stylesheet" href="{{ url_for('static', filename='css/marketing-v2.css') }}">{% endif %}
 </head>
 {% set create_mode = request.args.get('mode', 'video') %}
 <body class="{% if request.endpoint and request.endpoint.startswith('movie_studio.') %}af-page-cinematic{% elif request.endpoint == 'main.create' and create_mode == 'video' %}af-page-cinematic af-page-video-studio{% elif request.endpoint == 'main.create' and create_mode == 'image' %}af-page-app af-page-photo{% elif request.endpoint == 'main.create' and create_mode == 'writing' %}af-page-app af-page-writing{% elif current_user.is_authenticated %}af-page-app{% else %}af-page-public{% endif %}">
