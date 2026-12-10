@@ -1,5 +1,6 @@
 """Tenant-scoped social automation preferences with strict validation."""
 from copy import deepcopy
+from datetime import timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from models import db
@@ -125,8 +126,11 @@ def update_social_settings(*, tenant_id, data):
             clean_brief.pop("_social_settings_previous_status", None)
             campaign.brief = clean_brief
             dispatch_at = utcnow()
-            if campaign.scheduled_at and campaign.scheduled_at > dispatch_at:
-                dispatch_at = campaign.scheduled_at
+            campaign_schedule = campaign.scheduled_at
+            if campaign_schedule and campaign_schedule.tzinfo is None:
+                campaign_schedule = campaign_schedule.replace(tzinfo=timezone.utc)
+            if campaign_schedule and campaign_schedule > dispatch_at:
+                dispatch_at = campaign_schedule
             db.session.add(V2JobOutbox(
                 tenant_id=tenant_id, topic="campaign.execute",
                 payload={"campaign_id": campaign.id},
