@@ -244,7 +244,7 @@ def execute_workflow_run(*, run_id, handlers=None, worker_id="workflow-worker"):
                 run.last_error_message = str(exc)[:4000]
                 run.finished_at = _now()
                 db.session.commit()
-                if step.step_type == "publish_social":
+                if step.step_type in EXTERNAL_ACTION_STEP_TYPES:
                     return db.session.get(V2WorkflowRun, run_id)
                 raise
 
