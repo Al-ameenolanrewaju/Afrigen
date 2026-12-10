@@ -4,12 +4,15 @@ This module never writes to legacy tables or creates v2 records. It is safe to
 run as a preview before a separately approved import operation.
 """
 import json
+import hashlib
+from datetime import datetime
 from collections import Counter
 
 from models import (
     Brand, Campaign, CampaignTask, CampaignAsset, SocialCampaign, SocialPost,
-    Workflow, WorkflowTask, WorkflowRun, WorkflowAsset,
+    Workflow, WorkflowTask, WorkflowRun, WorkflowAsset, db,
 )
+from marketing_engines.v2_models import V2LegacyImportMap
 
 
 SUPPORTED_ACTIONS = {
@@ -73,6 +76,64 @@ def _workflow_compatibility(workflow):
     }
 
 
+def _source_snapshot(row):
+    snapshot = {}
+    for attribute in row.__mapper__.column_attrs:
+        value = getattr(row, attribute.key)
+        if isinstance(value, datetime):
+            value = value.isoformat()
+        snapshot[attribute.key] = value
+    return snapshot
+
+
+def _source_fingerprint(snapshot):
+    raw = json.dumps(snapshot, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _build_import_reconciliation(user_id, source_rows):
+    """Compare current legacy rows with the import ledger without writing."""
+    ledger_rows = V2LegacyImportMap.query.filter_by(tenant_id=user_id).all()
+    by_source = {}
+    for row in ledger_rows:
+        by_source.setdefault((row.source_table, str(row.source_id)), row)
+
+    tables = {}
+    totals = Counter()
+    for table_name, rows in source_rows.items():
+        current = {str(row.id): row for row in rows}
+        ledger = {source_id: item for (name, source_id), item in by_source.items()
+                  if name == table_name}
+        counts = Counter()
+        counts["legacy_current"] = len(current)
+        counts["ledger_imported"] = sum(1 for item in ledger.values() if item.import_status == "imported")
+        counts["ledger_review_required"] = sum(1 for item in ledger.values() if item.import_status == "review_required")
+        counts["ledger_snapshot_only"] = sum(1 for item in ledger.values() if item.import_status == "snapshot_only")
+        counts["not_yet_imported"] = sum(1 for source_id in current if source_id not in ledger)
+        counts["changed_since_import"] = sum(
+            1 for source_id, row in current.items()
+            if source_id in ledger and
+            _source_fingerprint(_source_snapshot(row)) != ledger[source_id].source_fingerprint
+        )
+        counts["missing_from_legacy"] = sum(1 for source_id in ledger if source_id not in current)
+        tables[table_name] = dict(counts)
+        totals.update(counts)
+
+    return {
+        "read_only": True,
+        "tables": tables,
+        "totals": dict(totals),
+        "ledger_entries": len(ledger_rows),
+        "safe_to_cut_over": (
+            totals["not_yet_imported"] == 0
+            and totals["changed_since_import"] == 0
+            and totals["missing_from_legacy"] == 0
+            and totals["ledger_review_required"] == 0
+        ),
+        "note": "This compares current tenant-owned legacy rows with the v2 import ledger. It does not alter either system.",
+    }
+
+
 def build_legacy_marketing_inventory(user_id):
     """Return an ownership-scoped, read-only inventory for a single tenant."""
     brands = Brand.query.filter_by(user_id=user_id).order_by(Brand.id.asc()).all()
@@ -94,7 +155,21 @@ def build_legacy_marketing_inventory(user_id):
     workflow_assets = WorkflowAsset.query.filter(WorkflowAsset.workflow_id.in_(workflow_ids)).all() if workflow_ids else []
 
     workflow_reports = [_workflow_compatibility(row) for row in workflows]
+    source_rows = {
+        "brands": brands,
+        "campaigns": campaigns,
+        "campaign_tasks": production_tasks,
+        "campaign_assets": production_assets,
+        "social_campaigns": social_campaigns,
+        "social_posts": social_posts,
+        "workflows": workflows,
+        "workflow_tasks": workflow_tasks,
+        "workflow_runs": workflow_runs,
+        "workflow_assets": workflow_assets,
+    }
+    reconciliation = _build_import_reconciliation(user_id, source_rows)
     return {
+        "reconciliation": reconciliation,
         "read_only": True,
         "legacy_records": {
             "brands": len(brands),
