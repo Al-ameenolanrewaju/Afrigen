@@ -263,6 +263,8 @@ def enqueue_workflow_run(*, tenant_id, workflow_id, trigger_payload=None,
         available_at=available_at.astimezone(timezone.utc),
     )
     db.session.add(run)
+    # Materialize the generated UUID before embedding it in the outbox payload.
+    db.session.flush()
     db.session.add(V2JobOutbox(
         tenant_id=tenant_id,
         topic="workflow.execute",
