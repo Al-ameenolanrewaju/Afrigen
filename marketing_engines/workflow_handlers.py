@@ -79,6 +79,17 @@ def existing_workflow_handlers():
     }
 
 
+def _assert_media_generation_enabled(tenant_id, media_type):
+    from marketing_engines.v2_models import V2SocialAutomationSettings
+
+    settings = V2SocialAutomationSettings.query.filter_by(tenant_id=tenant_id).first()
+    if settings is None:
+        return
+    media = settings.media_generation or {}
+    if media.get(media_type, True) is False:
+        raise ValueError(f"{media_type.title()} generation is disabled in social automation settings.")
+
+
 def _required_prompt(config):
     prompt = config.get("prompt") or config.get("text")
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 8000:
@@ -87,6 +98,7 @@ def _required_prompt(config):
 
 
 def generate_image_handler(tenant_id, config, context, idempotency_key):
+    _assert_media_generation_enabled(tenant_id, "image")
     from models import db, User
     import services.video as video_service
     from services.credits import image_gate, charge_image, is_paid_plan
@@ -118,6 +130,7 @@ def generate_image_handler(tenant_id, config, context, idempotency_key):
 
 
 def generate_video_handler(tenant_id, config, context, idempotency_key):
+    _assert_media_generation_enabled(tenant_id, "video")
     from models import db, User
     import services.video as video_service
     from services.credits import video_gate, charge_video
