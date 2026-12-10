@@ -1,6 +1,7 @@
 """Campaign execution runner; provider adapters are injected and idempotent."""
-from datetime import datetime, timedelta, timezone
-from sqlalchemy import select, or_
+from datetime import datetime, timedelta, timezone, time
+from zoneinfo import ZoneInfo
+from sqlalchemy import select, or_, func
 
 from models import db
 from marketing_engines.v2_models import V2Campaign, V2CampaignItem, V2JobOutbox, V2SocialAutomationSettings
@@ -69,6 +70,35 @@ def execute_campaign(*, campaign_id, publisher_handlers):
             ))
             db.session.commit()
             return campaign
+        daily_limit = (social_settings.daily_limits or {}).get(item.channel) if social_settings else None
+        if isinstance(daily_limit, int) and not isinstance(daily_limit, bool):
+            zone = ZoneInfo((social_settings.timezone_name if social_settings else None) or "Africa/Lagos")
+            local_now = _now().astimezone(zone)
+            local_day_start = datetime.combine(local_now.date(), time.min, tzinfo=zone)
+            next_local_day = datetime.combine(local_now.date() + timedelta(days=1), time.min, tzinfo=zone)
+            published_today = db.session.query(func.count(V2CampaignDelivery.id)).join(
+                V2CampaignItem, V2CampaignItem.id == V2CampaignDelivery.campaign_item_id
+            ).join(
+                V2Campaign, V2Campaign.id == V2CampaignItem.campaign_id
+            ).filter(
+                V2Campaign.tenant_id == campaign.tenant_id,
+                V2CampaignDelivery.provider == item.channel,
+                V2CampaignDelivery.status == "published",
+                V2CampaignDelivery.published_at >= local_day_start.astimezone(timezone.utc),
+            ).scalar() or 0
+            if published_today >= daily_limit:
+                next_dispatch = next_local_day.astimezone(timezone.utc)
+                if item.scheduled_at is None or _as_utc(item.scheduled_at) < next_dispatch:
+                    item.scheduled_at = next_dispatch
+                item.status = "scheduled"
+                db.session.add(V2CampaignEvent(
+                    campaign_id=campaign.id, tenant_id=campaign.tenant_id,
+                    event_type="item.deferred_daily_limit",
+                    payload={"item_id": item.id, "channel": item.channel,
+                             "available_at": item.scheduled_at.isoformat()},
+                ))
+                db.session.commit()
+                continue
         handler = publisher_handlers.get(item.channel)
         if handler is None:
             failures.append(f"No publisher configured for {item.channel}")
