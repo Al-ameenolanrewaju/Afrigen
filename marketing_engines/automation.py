@@ -6,7 +6,7 @@ from marketing_engines.v2_models import V2Workflow, V2WorkflowVersion
 
 
 ALLOWED_TRIGGERS = {"manual", "campaign.approved", "campaign.completed", "schedule"}
-ALLOWED_STEP_TYPES = {"condition", "delay", "generate_text", "publish_social"}
+ALLOWED_STEP_TYPES = {"condition", "delay", "generate_text", "generate_image", "generate_video", "generate_voice", "ai_assistant", "prompt_refinement", "publish_social"}
 
 
 def validate_definition(definition):
@@ -49,6 +49,10 @@ def validate_definition(definition):
             raise DomainError(f"Step {key} config must be an object.")
         if "when" in config and not isinstance(config["when"], dict):
             raise DomainError(f"Step {key} when condition must be an object.")
+        if kind in {"generate_text", "generate_image", "generate_video", "generate_voice", "ai_assistant", "prompt_refinement"}:
+            prompt = config.get("prompt") or config.get("text")
+            if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 8000:
+                raise DomainError(f"Step {key} requires a prompt of 1 to 8000 characters.")
         normalized.append({"key": key, "type": kind, "config": deepcopy(config), "position": position})
     return {"trigger": deepcopy(trigger), "steps": normalized, "version": 1}
 
