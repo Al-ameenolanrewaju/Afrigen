@@ -162,6 +162,34 @@ class V2CampaignAsset(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow)
 
 
+
+class V2SocialAutomationSettings(db.Model):
+    """Tenant-owned controls for autonomous social content and publishing."""
+    __tablename__ = "v2_social_automation_settings"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", name="uq_v2_social_settings_tenant"),
+        CheckConstraint("monthly_video_budget >= 0", name="ck_v2_social_video_budget"),
+    )
+    id = db.Column(db.String(36), primary_key=True, default=_uuid)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    enabled = db.Column(db.Boolean, nullable=False, default=True)
+    emergency_paused = db.Column(db.Boolean, nullable=False, default=False)
+    channel_enabled = db.Column(_JSON, nullable=False, default=lambda: {"facebook": True, "linkedin": True})
+    daily_limits = db.Column(_JSON, nullable=False, default=lambda: {"facebook": 1, "linkedin": 1})
+    posting_hours = db.Column(_JSON, nullable=False, default=lambda: [6, 6])
+    timezone_name = db.Column(db.String(80), nullable=False, default="Africa/Lagos")
+    pillar_ratios = db.Column(_JSON, nullable=False, default=lambda: {
+        "education": 25, "demo": 20, "industry_insights": 15,
+        "product_updates": 15, "community": 10, "case_study": 10, "promotion": 5,
+    })
+    media_generation = db.Column(_JSON, nullable=False, default=lambda: {"image": True, "video": True})
+    model_preferences = db.Column(_JSON, nullable=False, default=dict)
+    monthly_video_budget = db.Column(db.Integer, nullable=False, default=20)
+    notifications = db.Column(_JSON, nullable=False, default=lambda: {"on_publish": True, "on_failure": True})
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
 class V2Workflow(db.Model):
     __tablename__ = "v2_workflows"
     __table_args__ = (
