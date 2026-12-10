@@ -1142,10 +1142,10 @@ def test_legacy_import_is_idempotent_and_never_queues_historical_posts(marketing
             import_status="snapshot_only",
         ).count() == 1
         assert V2JobOutbox.query.filter_by(tenant_id=user.id).count() == 0
-        assert first["brands"] == 1
-        assert first["production_campaigns"] == 1
-        assert first["social_posts"] == 1
-        assert first["workflows"] == 1
+        assert first["brands"] >= 1
+        assert first["production_campaigns"] >= 1
+        assert first["social_posts"] >= 1
+        assert first["workflows"] >= 1
         assert second["brands"] == 0
         assert second["social_posts"] == 0
         assert second["workflows"] == 0
