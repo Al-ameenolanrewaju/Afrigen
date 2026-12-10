@@ -906,3 +906,57 @@ def test_legacy_workflow_compatibility_blocks_unknown_nodes():
     result = _workflow_compatibility(workflow)
     assert result["import_ready"] is False
     assert result["unsupported_nodes"][0]["legacy_type"] == "notify_email"
+
+
+def test_legacy_import_preview_is_tenant_scoped_and_read_only(marketing_db):
+    from models import Brand, Campaign, CampaignTask, Workflow, WorkflowTask
+    user = marketing_db
+    with app.app_context():
+        brand = Brand(
+            user_id=user.id, name="Legacy brand", primary_color="#111111",
+            custom_instructions="Keep this legacy field",
+        )
+        db.session.add(brand)
+        db.session.flush()
+        campaign = Campaign(
+            user_id=user.id, brand_id=brand.id, title="Legacy production plan",
+            goal="Prepare a launch", business_goal="Launch safely",
+        )
+        db.session.add(campaign)
+        db.session.flush()
+        db.session.add(CampaignTask(
+            campaign_id=campaign.id, name="Prepare assets", task_type="asset_creation",
+            provider="manual", status="pending", priority=2,
+        ))
+        workflow = Workflow(
+            legacy_id="legacy-preview-manual-test", user_id=user.id,
+            brand_id=brand.id, campaign_id=campaign.id, name="Legacy manual flow",
+            trigger="manual", status="pending",
+        )
+        db.session.add(workflow)
+        db.session.flush()
+        db.session.add(WorkflowTask(
+            workflow_id=workflow.id, task_type="generate_content",
+            node_index=0, node_config='{"type":"generate_content","prompt":"Draft"}',
+            internal_id="task_1",
+        ))
+        db.session.commit()
+        original_brand_name = brand.name
+        original_campaign_goal = campaign.goal
+
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session["_user_id"] = str(user.id)
+        session["_fresh"] = True
+    response = client.get("/api/v2/marketing/legacy-import/preview")
+    assert response.status_code == 200
+    inventory = response.get_json()["inventory"]
+    assert inventory["read_only"] is True
+    assert inventory["legacy_records"]["brands"] >= 1
+    assert inventory["legacy_records"]["production_campaigns"] >= 1
+    assert inventory["legacy_records"]["production_tasks"] >= 1
+    assert inventory["workflow_summary"]["import_ready"] >= 1
+
+    with app.app_context():
+        assert Brand.query.filter_by(id=brand.id).one().name == original_brand_name
+        assert Campaign.query.filter_by(id=campaign.id).one().goal == original_campaign_goal
