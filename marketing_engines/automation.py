@@ -272,7 +272,16 @@ def enqueue_next_recurring_workflow_run(run):
     trigger = (version.definition or {}).get("trigger") or {}
     if trigger.get("type") != "schedule" or trigger.get("at"):
         return None
-    next_at = next_scheduled_occurrence(trigger, after=datetime.now(timezone.utc))
+    reference_time = datetime.now(timezone.utc)
+    scheduled_value = (run.trigger_payload or {}).get("scheduled_at")
+    if isinstance(scheduled_value, str):
+        try:
+            scheduled_reference = datetime.fromisoformat(scheduled_value.replace("Z", "+00:00"))
+            if scheduled_reference.tzinfo is not None and scheduled_reference > reference_time:
+                reference_time = scheduled_reference
+        except ValueError:
+            pass
+    next_at = next_scheduled_occurrence(trigger, after=reference_time)
     return enqueue_workflow_run(
         tenant_id=run.tenant_id,
         workflow_id=workflow.id,
