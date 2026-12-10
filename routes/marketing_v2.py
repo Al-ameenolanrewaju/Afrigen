@@ -14,9 +14,9 @@ from marketing_engines.services import (
 from marketing_engines.automation import (
     create_validated_workflow, activate_workflow, pause_workflow, fire_workflow,
 )
-from marketing_engines.campaigns import create_campaign_item, generate_campaign_item_content, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery
+from marketing_engines.campaigns import (create_campaign_item, generate_campaign_item_content, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery, create_campaign_task, update_campaign_task, create_campaign_asset, set_campaign_execution_state, campaign_progress)
 from marketing_engines.v2_execution_models import V2CampaignDelivery, V2CampaignEvent
-from marketing_engines.v2_models import V2Brand, V2Campaign, V2Workflow, V2WorkflowRun, V2WorkflowVersion
+from marketing_engines.v2_models import V2Brand, V2Campaign, V2CampaignItem, V2CampaignTask, V2CampaignAsset, V2Workflow, V2WorkflowRun, V2WorkflowVersion
 
 marketing_v2_bp = Blueprint("marketing_v2", __name__)
 
@@ -142,6 +142,7 @@ def list_campaigns():
     rows = V2Campaign.query.filter_by(tenant_id=current_user.id).order_by(V2Campaign.created_at.desc()).limit(100).all()
     return jsonify({"ok": True, "campaigns": [
         {"id": row.id, "title": row.title, "objective": row.objective,
+         "campaign_type": (row.brief or {}).get("campaign_type", "marketing"),
          "brand_id": row.brand_id, "status": row.status,
          "scheduled_at": row.scheduled_at.isoformat() if row.scheduled_at else None,
          "created_at": row.created_at.isoformat() if row.created_at else None}
@@ -156,12 +157,28 @@ def post_campaign():
     if data is None:
         return _error("A JSON object is required.")
     try:
+        campaign_kind = data.get("campaign_type", "marketing")
+        if campaign_kind not in ("production", "social", "marketing"):
+            return _error("campaign_type must be production, social or marketing.")
+        brief = data.get("brief") if isinstance(data.get("brief"), dict) else {}
+        compatibility = {
+            "campaign_type": campaign_kind,
+            "business_goal": data.get("business_goal") or data.get("objective"),
+            "target_audience": data.get("target_audience"),
+            "tone": data.get("tone"), "industry": data.get("industry"),
+            "project_reference": data.get("project_reference"),
+            "objective": data.get("objective") or data.get("business_goal"),
+            "platforms": data.get("platforms", []),
+            "start_date": data.get("start_date"), "end_date": data.get("end_date"),
+            "content_strategy": data.get("content_strategy"),
+            "creative_requirements": data.get("creative_requirements"),
+        }
+        brief = {**brief, **{key: value for key, value in compatibility.items() if value is not None}}
         campaign = create_campaign(
             tenant_id=current_user.id,
-            title=data.get("title"),
-            objective=data.get("objective"),
-            brand_id=data.get("brand_id"),
-            brief=data.get("brief"),
+            title=data.get("title") or "New Campaign",
+            objective=data.get("objective") or data.get("business_goal"),
+            brand_id=data.get("brand_id"), brief=brief,
         )
         from models import db
         db.session.commit()
@@ -193,9 +210,13 @@ def get_campaign_detail(campaign_id):
     deliveries = V2CampaignDelivery.query.join(
         V2CampaignItem, V2CampaignItem.id == V2CampaignDelivery.campaign_item_id
     ).filter(V2CampaignItem.campaign_id == campaign.id).all()
+    tasks = V2CampaignTask.query.filter_by(campaign_id=campaign.id).order_by(V2CampaignTask.priority.asc()).all()
+    assets = V2CampaignAsset.query.filter_by(campaign_id=campaign.id).order_by(V2CampaignAsset.created_at.desc()).all()
+    progress = campaign_progress(current_user.id, campaign.id)
     return jsonify({"ok": True, "campaign": {
         "id": campaign.id, "title": campaign.title, "objective": campaign.objective,
-        "status": campaign.status, "brief": campaign.brief,
+        "campaign_type": (campaign.brief or {}).get("campaign_type", "marketing"),
+        "status": campaign.status, "brief": campaign.brief, **progress,
         "brand_snapshot": campaign.brand_snapshot,
         "scheduled_at": campaign.scheduled_at.isoformat() if campaign.scheduled_at else None,
         "created_at": campaign.created_at.isoformat() if campaign.created_at else None,
@@ -215,6 +236,21 @@ def get_campaign_detail(campaign_id):
             "type": event.event_type, "payload": event.payload,
             "created_at": event.created_at.isoformat() if event.created_at else None,
         } for event in events],
+        "tasks": [{
+            "id": task.id, "name": task.name, "task_type": task.task_type,
+            "provider": task.provider, "priority": task.priority,
+            "status": task.status, "progress": task.progress,
+            "input": task.input_payload, "result": task.result_payload,
+            "error_message": task.error_message,
+        } for task in tasks],
+        "assets": [{
+            "id": asset.id, "task_id": asset.task_id, "item_id": asset.item_id,
+            "asset_type": asset.asset_type, "title": asset.title,
+            "content": asset.content, "file_url": asset.file_url,
+            "thumbnail_url": asset.thumbnail_url, "metadata": asset.metadata_json,
+            "provider": asset.provider,
+            "created_at": asset.created_at.isoformat() if asset.created_at else None,
+        } for asset in assets],
     }})
 
 
@@ -535,3 +571,84 @@ def archive_brand(brand_id):
     from models import db
     db.session.commit()
     return jsonify({"ok": True, "brand_id": brand.id, "status": brand.status})
+
+
+@marketing_v2_bp.route("/campaigns/<campaign_id>/tasks", methods=["POST"])
+@login_required
+def post_campaign_task(campaign_id):
+    data = _json_object()
+    if data is None:
+        return _error("A JSON object is required.")
+    try:
+        task = create_campaign_task(tenant_id=current_user.id, campaign_id=campaign_id,
+            name=data.get("name"), task_type=data.get("task_type"),
+            provider=data.get("provider"), priority=data.get("priority", 0),
+            input_payload=data.get("input"))
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "task": {"id": task.id, "name": task.name,
+            "task_type": task.task_type, "status": task.status, "progress": task.progress}}), 201
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if "not found" in str(exc).lower() else 400)
+
+
+@marketing_v2_bp.route("/campaigns/<campaign_id>/tasks/<task_id>", methods=["PATCH"])
+@login_required
+def patch_campaign_task(campaign_id, task_id):
+    data = _json_object()
+    if data is None:
+        return _error("A JSON object is required.")
+    try:
+        task = update_campaign_task(tenant_id=current_user.id, campaign_id=campaign_id,
+            task_id=task_id, status=data.get("status"), progress=data.get("progress"),
+            result_payload=data.get("result"), error_message=data.get("error_message"))
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "task": {"id": task.id, "status": task.status,
+            "progress": task.progress, "completed_at": task.completed_at.isoformat() if task.completed_at else None}})
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if "not found" in str(exc).lower() else 409)
+
+
+@marketing_v2_bp.route("/campaigns/<campaign_id>/assets", methods=["POST"])
+@login_required
+def post_campaign_asset(campaign_id):
+    data = _json_object()
+    if data is None:
+        return _error("A JSON object is required.")
+    try:
+        asset = create_campaign_asset(tenant_id=current_user.id, campaign_id=campaign_id,
+            asset_type=data.get("asset_type"), title=data.get("title"), content=data.get("content"),
+            file_url=data.get("file_url"), thumbnail_url=data.get("thumbnail_url"),
+            metadata=data.get("metadata"), provider=data.get("provider"),
+            generation_seconds=data.get("generation_seconds"), task_id=data.get("task_id"),
+            item_id=data.get("item_id"))
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "asset": {"id": asset.id, "asset_type": asset.asset_type}}), 201
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if "not found" in str(exc).lower() else 400)
+
+
+@marketing_v2_bp.route("/campaigns/<campaign_id>/<action>", methods=["POST"])
+@login_required
+def campaign_lifecycle_action(campaign_id, action):
+    if action not in ("pause", "resume", "cancel"):
+        return _error("Unsupported campaign action.", 404)
+    try:
+        campaign = set_campaign_execution_state(tenant_id=current_user.id,
+            campaign_id=campaign_id, action=action)
+        from models import db
+        db.session.commit()
+        return jsonify({"ok": True, "campaign_id": campaign.id, "status": campaign.status})
+    except DomainError as exc:
+        from models import db
+        db.session.rollback()
+        return _error(str(exc), 404 if "not found" in str(exc).lower() else 409)
+
