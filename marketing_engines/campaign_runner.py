@@ -55,8 +55,13 @@ def execute_campaign(*, campaign_id, publisher_handlers):
             or social_settings.emergency_paused
             or not (social_settings.channel_enabled or {}).get(item.channel, True)
         ):
+            previous_status = campaign.status
+            campaign.brief = {
+                **(campaign.brief or {}),
+                "_social_settings_paused": True,
+                "_social_settings_previous_status": previous_status,
+            }
             campaign.status = "paused"
-            campaign.brief = {**(campaign.brief or {}), "_social_settings_paused": True}
             db.session.add(V2CampaignEvent(
                 campaign_id=campaign.id, tenant_id=campaign.tenant_id,
                 event_type="campaign.paused_by_social_settings",
