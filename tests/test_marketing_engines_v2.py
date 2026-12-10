@@ -7,7 +7,7 @@ from marketing_engines.services import (
     DomainError, create_brand, create_campaign, approve_campaign, schedule_campaign,
 )
 from marketing_engines.automation import create_validated_workflow, activate_workflow, fire_workflow
-from marketing_engines.campaigns import create_campaign_item, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery, create_campaign_task, update_campaign_task, create_campaign_asset, set_campaign_execution_state, campaign_progress
+from marketing_engines.campaigns import create_campaign_item, approve_campaign_item, approve_campaign_with_event, queue_campaign_execution, retry_campaign_delivery, create_campaign_task, update_campaign_task, create_campaign_asset, set_campaign_execution_state, campaign_progress, update_campaign_item, cancel_campaign_item, schedule_campaign_item
 from marketing_engines.campaign_runner import execute_campaign
 from marketing_engines.services import create_brand_asset
 from marketing_engines.v2_models import V2Campaign, V2WorkflowRun, V2JobOutbox
@@ -447,3 +447,74 @@ def test_campaign_pause_resume_cancel_lifecycle(marketing_db):
             set_campaign_execution_state(
                 tenant_id=user.id, campaign_id=campaign.id, action="resume",
             )
+
+
+def test_social_campaign_item_edit_approval_schedule_and_cancel(marketing_db):
+    user = marketing_db
+    with app.app_context():
+        campaign = create_campaign(
+            tenant_id=user.id, title="Social launch",
+            objective="Promote the launch",
+            brief={"campaign_type": "social", "platforms": ["facebook", "linkedin"],
+                   "target_audience": "Small businesses", "content_strategy": "Teach then invite"},
+        )
+        item = create_campaign_item(
+            tenant_id=user.id, campaign_id=campaign.id, channel="facebook",
+            content_kind="post", content={"caption": "Draft one"},
+        )
+        edited = update_campaign_item(
+            tenant_id=user.id, item_id=item.id,
+            content={"caption": "Revised copy", "hashtags": "#launch"},
+        )
+        assert edited.content["caption"] == "Revised copy"
+        approve_campaign(tenant_id=user.id, campaign_id=campaign.id)
+        approve_campaign_item(tenant_id=user.id, item_id=item.id)
+        future = datetime.now(timezone.utc) + timedelta(hours=2)
+        scheduled_campaign, scheduled_item = schedule_campaign_item(
+            tenant_id=user.id, item_id=item.id, scheduled_at=future,
+        )
+        assert scheduled_campaign.status == "scheduled"
+        assert scheduled_item.status == "scheduled"
+        job = V2JobOutbox.query.filter_by(
+            tenant_id=user.id, topic="campaign.execute",
+        ).filter(V2JobOutbox.dedupe_key.like(f"campaign.execute:{campaign.id}:item:%")).one()
+        assert job.available_at == future
+
+        another = create_campaign_item(
+            tenant_id=user.id, campaign_id=campaign.id, channel="linkedin",
+            content_kind="post", content={"caption": "Cancel this"},
+        )
+        cancelled = cancel_campaign_item(tenant_id=user.id, item_id=another.id)
+        assert cancelled.status == "cancelled"
+
+
+def test_future_social_item_is_not_published_early(marketing_db):
+    user = marketing_db
+    with app.app_context():
+        campaign = create_campaign(
+            tenant_id=user.id, title="Timed social", objective="Timed release",
+            brief={"campaign_type": "social"},
+        )
+        approve_campaign(tenant_id=user.id, campaign_id=campaign.id)
+        item = create_campaign_item(
+            tenant_id=user.id, campaign_id=campaign.id, channel="facebook",
+            content_kind="post", content={"caption": "Not yet"},
+        )
+        approve_campaign_item(tenant_id=user.id, item_id=item.id)
+        item.status = "scheduled"
+        item.scheduled_at = datetime.now(timezone.utc) + timedelta(hours=1)
+        campaign.status = "scheduled"
+        db.session.commit()
+
+        def must_not_publish(*_args):
+            raise AssertionError("Future item was published early.")
+
+        result = execute_campaign(
+            campaign_id=campaign.id, publisher_handlers={"facebook": must_not_publish},
+        )
+        assert result.status == "scheduled"
+        assert item.status == "scheduled"
+        scheduled_job = V2JobOutbox.query.filter_by(
+            tenant_id=user.id, topic="campaign.execute",
+        ).filter(V2JobOutbox.dedupe_key.like(f"campaign.execute:{campaign.id}:item-schedule:%")).one()
+        assert scheduled_job.available_at == item.scheduled_at
