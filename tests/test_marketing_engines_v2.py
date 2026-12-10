@@ -35,12 +35,14 @@ def marketing_db():
         from marketing_engines.v2_models import (
             V2Brand, V2BrandVersion, V2BrandAsset, V2Campaign, V2CampaignItem, V2CampaignTask, V2CampaignAsset,
             V2Workflow, V2WorkflowVersion, V2WorkflowRun, V2JobOutbox, V2SocialAutomationSettings,
+            V2LegacyImportMap,
         )
         from marketing_engines.v2_execution_models import (
             V2CampaignApproval, V2CampaignDelivery, V2CampaignEvent,
             V2WorkflowStep, V2WorkflowStepAttempt,
         )
         tenant_id = user.id
+        V2LegacyImportMap.query.filter_by(tenant_id=tenant_id).delete(synchronize_session=False)
         campaign_ids = db.session.query(V2Campaign.id).filter_by(tenant_id=tenant_id)
         item_ids = db.session.query(V2CampaignItem.id).filter(V2CampaignItem.campaign_id.in_(campaign_ids))
         workflow_ids = db.session.query(V2Workflow.id).filter_by(tenant_id=tenant_id)
@@ -1034,3 +1036,128 @@ def test_monthly_social_video_budget_blocks_before_provider_call(marketing_db):
         settings.monthly_video_budget = 2
         db.session.commit()
         _assert_monthly_video_budget_available(user.id)
+
+
+
+def test_legacy_import_is_idempotent_and_never_queues_historical_posts(marketing_db):
+    import uuid
+    from models import (
+        Brand, Campaign as LegacyCampaign, CampaignTask as LegacyCampaignTask,
+        SocialCampaign, SocialPost, Workflow, WorkflowTask, WorkflowRun,
+    )
+    from marketing_engines.legacy_importer import import_legacy_marketing_data
+    from marketing_engines.v2_models import (
+        V2Brand, V2BrandVersion, V2Campaign, V2CampaignItem,
+        V2CampaignTask, V2Workflow, V2WorkflowVersion, V2LegacyImportMap,
+    )
+    from marketing_engines.v2_execution_models import V2CampaignDelivery
+
+    user = marketing_db
+    suffix = uuid.uuid4().hex[:10]
+    with app.app_context():
+        brand = Brand(user_id=user.id, name=f"Legacy brand {suffix}",
+                      primary_color="#123456", custom_instructions="Keep this")
+        db.session.add(brand)
+        db.session.flush()
+        production = LegacyCampaign(
+            user_id=user.id, brand_id=brand.id, title=f"Production {suffix}",
+            goal="Produce launch assets", status="completed", progress=100,
+        )
+        social = SocialCampaign(
+            user_id=user.id, name=f"Social {suffix}", objective="awareness",
+            platforms_json='["facebook"]', status="active",
+        )
+        db.session.add_all([production, social])
+        db.session.flush()
+        task = LegacyCampaignTask(
+            campaign_id=production.id, name="Storyboard", task_type="storyboard",
+            status="completed", progress=100,
+        )
+        post = SocialPost(
+            user_id=user.id, campaign_id=social.id, platform="facebook",
+            caption="Already scheduled legacy post", status="scheduled",
+            scheduled_at=datetime.now(timezone.utc) + timedelta(days=1),
+        )
+        workflow = Workflow(
+            legacy_id=f"legacy-{suffix}", user_id=user.id, brand_id=brand.id,
+            campaign_id=production.id, name=f"Manual workflow {suffix}",
+            trigger="manual", status="completed",
+        )
+        db.session.add_all([task, post, workflow])
+        db.session.flush()
+        node = WorkflowTask(
+            workflow_id=workflow.id, task_type="generate_content", node_index=0,
+            node_config='{"type":"generate_content","prompt":"Write a short launch draft"}',
+            internal_id="draft_copy",
+        )
+        run = WorkflowRun(
+            legacy_id=f"legacy-run-{suffix}", workflow_id=workflow.id,
+            workflow_name=workflow.name, status="completed", credits_used=1,
+        )
+        db.session.add_all([node, run])
+        db.session.commit()
+
+        first = import_legacy_marketing_data(user.id)
+        db.session.commit()
+        second = import_legacy_marketing_data(user.id)
+        db.session.commit()
+
+        brand_map = V2LegacyImportMap.query.filter_by(
+            tenant_id=user.id, source_table="brands", source_id=str(brand.id)
+        ).one()
+        assert brand_map.import_status == "imported"
+        imported_brand = V2Brand.query.filter_by(id=brand_map.target_id).one()
+        version = V2BrandVersion.query.filter_by(brand_id=imported_brand.id).one()
+        assert version.guidelines["legacy_profile"]["custom_instructions"] == "Keep this"
+
+        production_map = V2LegacyImportMap.query.filter_by(
+            tenant_id=user.id, source_table="campaigns", source_id=str(production.id)
+        ).one()
+        imported_production = V2Campaign.query.filter_by(id=production_map.target_id).one()
+        assert imported_production.brief["campaign_type"] == "production"
+        assert imported_production.status == "draft"
+        assert V2CampaignTask.query.filter_by(campaign_id=imported_production.id).count() == 1
+
+        social_map = V2LegacyImportMap.query.filter_by(
+            tenant_id=user.id, source_table="social_campaigns", source_id=str(social.id)
+        ).one()
+        social_post_map = V2LegacyImportMap.query.filter_by(
+            tenant_id=user.id, source_table="social_posts", source_id=str(post.id)
+        ).one()
+        imported_social = V2Campaign.query.filter_by(id=social_map.target_id).one()
+        imported_item = V2CampaignItem.query.filter_by(id=social_post_map.target_id).one()
+        assert imported_social.brief["campaign_type"] == "social"
+        assert imported_item.status == "draft"
+        assert imported_item.scheduled_at is None
+        assert V2CampaignDelivery.query.filter_by(campaign_item_id=imported_item.id).count() == 0
+
+        workflow_map = V2LegacyImportMap.query.filter_by(
+            tenant_id=user.id, source_table="workflows", source_id=str(workflow.id)
+        ).one()
+        imported_workflow = V2Workflow.query.filter_by(id=workflow_map.target_id).one()
+        assert imported_workflow.status == "draft"
+        assert V2WorkflowVersion.query.filter_by(workflow_id=imported_workflow.id).count() == 1
+        assert V2LegacyImportMap.query.filter_by(
+            tenant_id=user.id, source_table="workflow_runs", source_id=str(run.id),
+            import_status="snapshot_only",
+        ).count() == 1
+        assert V2JobOutbox.query.filter_by(tenant_id=user.id).count() == 0
+        assert first["brands"] == 1
+        assert first["production_campaigns"] == 1
+        assert first["social_posts"] == 1
+        assert first["workflows"] == 1
+        assert second["brands"] == 0
+        assert second["social_posts"] == 0
+        assert second["workflows"] == 0
+        assert second["already_imported"] >= 6
+
+        # Clean only legacy fixtures created by this test.
+        db.session.delete(post)
+        db.session.delete(node)
+        db.session.delete(run)
+        db.session.delete(workflow)
+        db.session.delete(task)
+        db.session.delete(production)
+        db.session.delete(social)
+        db.session.delete(brand)
+        db.session.commit()
