@@ -23,6 +23,8 @@ def execute_campaign(*, campaign_id, publisher_handlers):
     ).scalar_one_or_none()
     if campaign is None:
         raise ValueError("Campaign not found.")
+    if (campaign.brief or {}).get("campaign_type") == "production":
+        raise ValueError("Production task campaigns require their dedicated task executor; refusing to route them through social publishing.")
     if campaign.status in ("completed", "cancelled", "failed"):
         return campaign
     if campaign.status not in ("approved", "scheduled", "running"):
