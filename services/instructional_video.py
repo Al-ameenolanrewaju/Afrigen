@@ -650,7 +650,13 @@ def _storage_video_target_bitrate_kbps(
 
 
 def _compress_mp4_for_storage(local_mp4: str, size_limit_bytes: int) -> str:
-    """Create a 1080p H.264/AAC upload copy using a duration-aware two-pass bitrate."""
+    """Create a 1080p H.264/AAC upload copy, falling back to one-pass encoding.
+
+    The original master is never modified. Two-pass encoding is preferred for
+    predictable file sizes, but some FFmpeg/x264 builds fail during pass two
+    after successfully completing pass one. In that case, use bounded
+    single-pass bitrate-controlled encodes instead of failing the whole job.
+    """
     import imageio_ffmpeg
 
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
@@ -672,10 +678,58 @@ def _compress_mp4_for_storage(local_mp4: str, size_limit_bytes: int) -> str:
     )
     fd, output_path = tempfile.mkstemp(prefix="afrigen_storage_", suffix=".mp4")
     os.close(fd)
+
+    def _single_pass_fallback(start_bitrate: int, previous_error: str) -> tuple[bool, int, str]:
+        last_error = previous_error
+        last_size = 0
+        for fallback_attempt in range(3):
+            bitrate = max(250, int(start_bitrate * (0.85 ** fallback_attempt)))
+            try:
+                if os.path.exists(output_path):
+                    os.remove(output_path)
+                command = [
+                    ffmpeg_exe, "-y", "-i", local_mp4,
+                    "-map", "0:v:0", "-map", "0:a?",
+                    "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p",
+                    "-c:v", "libx264", "-preset", "veryfast",
+                    "-b:v", f"{bitrate}k",
+                    "-maxrate", f"{int(bitrate * 1.08)}k",
+                    "-bufsize", f"{bitrate * 2}k",
+                    "-profile:v", "high", "-level:v", "4.1",
+                    "-c:a", "aac", "-b:a", f"{audio_bitrate}k",
+                    "-ar", "48000", "-ac", "2",
+                    "-movflags", "+faststart", "-threads", "2",
+                    output_path,
+                ]
+                result = subprocess.run(
+                    command, capture_output=True, text=True, timeout=900,
+                )
+                if result.returncode != 0:
+                    last_error = (result.stderr or f"FFmpeg exited with {result.returncode}")[-4000:]
+                    continue
+                if not os.path.isfile(output_path):
+                    last_error = "FFmpeg reported success but did not create the upload copy."
+                    continue
+                last_size = os.path.getsize(output_path)
+                if last_size <= size_limit_bytes and last_size > 0:
+                    logger.info(
+                        "Storage single-pass fallback succeeded: duration_seconds=%.2f bitrate_kbps=%s bytes=%s",
+                        duration, bitrate, last_size,
+                    )
+                    return True, last_size, ""
+                last_error = (
+                    f"Single-pass output is {last_size} bytes; Storage limit is {size_limit_bytes} bytes."
+                )
+            except Exception as fallback_exc:
+                last_error = str(fallback_exc)
+                logger.warning("Single-pass Storage fallback attempt %s failed: %s", fallback_attempt + 1, fallback_exc)
+        return False, last_size, last_error
+
     try:
-        last_size = None
+        last_size = 0
+        last_error = ""
         for attempt in range(3):
-            bitrate = max(350, int(target_bitrate * (0.85 ** attempt)))
+            bitrate = max(250, int(target_bitrate * (0.85 ** attempt)))
             with tempfile.TemporaryDirectory(prefix="afrigen_ffmpeg_pass_") as pass_dir:
                 passlog = os.path.join(pass_dir, "encode")
                 common = [
@@ -693,7 +747,12 @@ def _compress_mp4_for_storage(local_mp4: str, size_limit_bytes: int) -> str:
                     capture_output=True, text=True, timeout=900,
                 )
                 if pass_one.returncode != 0:
-                    raise RuntimeError(f"1080p size-optimization pass 1 failed: {(pass_one.stderr or '')[-800:]}")
+                    last_error = (pass_one.stderr or f"FFmpeg exited with {pass_one.returncode}")[-4000:]
+                    logger.warning("1080p two-pass first pass failed; trying single-pass fallback: %s", last_error)
+                    break
+
+                if os.path.exists(output_path):
+                    os.remove(output_path)
                 pass_two = subprocess.run(
                     common + [
                         "-pass", "2", "-map", "0:a?", "-c:a", "aac",
@@ -703,17 +762,28 @@ def _compress_mp4_for_storage(local_mp4: str, size_limit_bytes: int) -> str:
                     capture_output=True, text=True, timeout=900,
                 )
                 if pass_two.returncode != 0 or not os.path.isfile(output_path):
-                    raise RuntimeError(f"1080p size-optimization pass 2 failed: {(pass_two.stderr or '')[-800:]}")
+                    last_error = (pass_two.stderr or f"FFmpeg exited with {pass_two.returncode}")[-4000:]
+                    logger.warning("1080p two-pass second pass failed; trying single-pass fallback: %s", last_error)
+                    break
+
             last_size = os.path.getsize(output_path)
-            if last_size <= size_limit_bytes:
+            if 0 < last_size <= size_limit_bytes:
                 logger.info(
                     "Optimized oversized 1080p master for Storage: duration_seconds=%.2f target_video_kbps=%s upload_bytes=%s",
                     duration, bitrate, last_size,
                 )
                 return output_path
+            last_error = f"Two-pass output is {last_size} bytes; Storage limit is {size_limit_bytes} bytes."
+
+        fallback_ok, fallback_size, fallback_error = _single_pass_fallback(
+            max(250, int(target_bitrate * 0.85)), last_error
+        )
+        if fallback_ok:
+            return output_path
         raise RuntimeError(
-            f"1080p MP4 remains above Storage limit after three bitrate-controlled encodes: "
-            f"{last_size} bytes (limit {size_limit_bytes})."
+            "1080p Storage optimisation failed after two-pass and single-pass fallback. "
+            f"Last output size: {fallback_size} bytes; limit: {size_limit_bytes} bytes. "
+            f"FFmpeg details: {(fallback_error or last_error or 'no FFmpeg diagnostics')[-4000:]}"
         )
     except Exception:
         try:
@@ -721,6 +791,7 @@ def _compress_mp4_for_storage(local_mp4: str, size_limit_bytes: int) -> str:
         except OSError:
             pass
         raise
+
 
 
 def _save_output_asset(local_mp4: str, filename: str) -> str:
