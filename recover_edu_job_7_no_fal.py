@@ -1,6 +1,8 @@
 """Run the no-FAL recovery for Obuma Viola's refunded Week 5 production job 7."""
 import json
 import logging
+import os
+from datetime import datetime, timedelta, timezone
 
 from app import app
 from models import EduProductionJob, db
@@ -19,7 +21,21 @@ with app.app_context():
         raise SystemExit("STOP: production job owner/project does not match the approved customer.")
     if job.status == "ready":
         raise SystemExit("STOP: job is already ready; refusing to render twice.")
-    if job.status not in ("failed", "pending_recovery", "queued"):
+    if job.status == "processing":
+        updated_at = job.updated_at
+        if updated_at and updated_at.tzinfo is None:
+            updated_at = updated_at.replace(tzinfo=timezone.utc)
+        age = datetime.now(timezone.utc) - updated_at if updated_at else timedelta(0)
+        if age < timedelta(minutes=20):
+            raise SystemExit(
+                "STOP: job is actively processing; wait for the current recovery to finish."
+            )
+        if os.environ.get("EDU_ALLOW_STALE_JOB_RECOVERY") != "1":
+            raise SystemExit(
+                "STOP: job appears stale but recovery is opt-in. First stop any old recovery "
+                "process, then set EDU_ALLOW_STALE_JOB_RECOVERY=1 to explicitly retry."
+            )
+    elif job.status not in ("failed", "pending_recovery", "queued"):
         raise SystemExit(f"STOP: unexpected job state {job.status!r}; no action taken.")
     if job.credit_refunded is not True:
         raise SystemExit("STOP: expected refunded state is not present; no action taken.")
