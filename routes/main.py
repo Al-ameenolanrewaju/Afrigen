@@ -1295,110 +1295,208 @@ def history():
 @main.route('/admin/studio-generation-monitor')
 @admin_required
 def studio_generation_monitor():
-    """Read-only monitor for Educational Studio video jobs (UserContent source='script_studio')."""
+    """Platform-wide monitor for legacy and normalized Educational Studio jobs."""
+    from types import SimpleNamespace
     from sqlalchemy import or_
-    from models import UserContent
+    from models import (
+        UserContent, EduProject, EduProductionJob, EduMediaGenerationJob, User,
+    )
     from services.instructional_video import parse_production_script
 
     status_filter = (request.args.get("status") or "").strip().lower()
     search = (request.args.get("q") or "").strip()[:120]
     page = max(1, request.args.get("page", 1, type=int))
+    allowed_statuses = {"queued", "processing", "ready", "failed", "pending",
+                        "running", "submitted", "completed", "pending_recovery",
+                        "generating", "draft", "storyboard_ready", "approved", "rendering"}
 
-    base_query = UserContent.query.filter(
-        UserContent.source == "script_studio",
+    rows = []
+    legacy_query = UserContent.query.filter(
+        UserContent.source.in_(("script_studio", "educational_studio")),
         UserContent.content_type == "video",
     )
-    total = base_query.count()
-    completed = base_query.filter(UserContent.status == "ready").count()
-    failed = base_query.filter(UserContent.status == "failed").count()
-    active = base_query.filter(
-        UserContent.status.in_(("pending", "queued", "processing", "running"))
-    ).count()
-
-    query = base_query
-    if status_filter in {"queued", "processing", "ready", "failed", "pending", "running"}:
-        query = query.filter(UserContent.status == status_filter)
-    if search:
-        query = query.join(User, UserContent.user_id == User.id).filter(
-            or_(
-                User.username.ilike(f"%{search}%"),
-                User.email.ilike(f"%{search}%"),
-                UserContent.title.ilike(f"%{search}%"),
-                UserContent.summary.ilike(f"%{search}%"),
-                UserContent.body.ilike(f"%{search}%"),
-            )
-        )
-
-    jobs = query.order_by(UserContent.created_at.desc()).paginate(
-        page=page, per_page=20, error_out=False
-    )
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
-    rows = []
-    for record in jobs.items:
+    for record in legacy_query.all():
+        meta = {}
         try:
             meta = json.loads(record.content_metadata or "{}")
             if not isinstance(meta, dict):
                 meta = {}
         except (TypeError, ValueError):
-            meta = {}
-
+            pass
         parsed = parse_production_script(record.body or "")
-        scene_assets = meta.get("scene_assets") if isinstance(meta.get("scene_assets"), dict) else {}
-        scenes_detail = []
-        total_narration_words = len((parsed.get("opening_vo") or "").split()) + len((parsed.get("conclusion_vo") or "").split())
-        for idx, sc in enumerate(parsed.get("scenes") or [], start=1):
-            s_num = int(sc.get("scene_number") or idx)
-            asset = scene_assets.get(str(s_num)) if isinstance(scene_assets.get(str(s_num)), dict) else {}
-            vo_en = sc.get("vo_en") or ""
-            vo_pcm = sc.get("vo_pcm") or ""
-            total_narration_words += len(vo_en.split())
-            scenes_detail.append({
-                "scene_number": s_num,
-                "title": sc.get("title") or f"Scene {s_num}",
-                "visual_direction": sc.get("visual_direction") or "",
-                "callout": sc.get("callout") or "",
-                "vo_en": vo_en,
-                "vo_pcm": vo_pcm,
-                "asset_url": asset.get("url"),
-                "asset_kind": asset.get("kind"),
-                "asset_source": asset.get("source") or ("attribution" if asset.get("attribution") else ""),
-                "demo": asset.get("demo") or {},
-                "attribution": asset.get("attribution") or {},
-            })
-
-        outputs = meta.get("outputs") if isinstance(meta.get("outputs"), dict) else {}
-        if not outputs and record.file_url:
-            outputs = {"en": record.file_url}
-
-        created = record.created_at
-        if created and created.tzinfo:
-            created = created.replace(tzinfo=None)
-        elapsed = max(0, int((now - created).total_seconds())) if created else None
-
+        legacy_outputs = meta.get("outputs") if isinstance(meta.get("outputs"), dict) else {}
+        if not legacy_outputs and record.file_url:
+            legacy_outputs = {"en": record.file_url}
         rows.append({
-            "record": record,
-            "meta": meta,
-            "parsed": parsed,
-            "scenes": scenes_detail,
-            "outputs": outputs,
+            "record": record, "meta": meta, "parsed": parsed,
+            "scenes": [], "outputs": legacy_outputs,
             "actual_durations": meta.get("actual_durations") if isinstance(meta.get("actual_durations"), dict) else {},
-            "total_narration_words": total_narration_words,
-            "username": record.user.username if record.user else "Unknown user",
-            "email": record.user.email if record.user else "",
-            "elapsed_seconds": elapsed,
+            "total_narration_words": 0, "username": record.user.username if record.user else "Unknown user",
+            "email": record.user.email if record.user else "", "record_type": "Legacy saved generation",
+            "deletable": record.source == "script_studio",
+        })
+        rows[-1]["scenes"] = _studio_monitor_scenes(parsed, meta)
+        rows[-1]["total_narration_words"] = _studio_monitor_word_count(parsed)
+
+    production_jobs = EduProductionJob.query.all()
+    linked_content_ids = {j.user_content_id for j in production_jobs if j.user_content_id is not None}
+    for job in production_jobs:
+        project = db.session.get(EduProject, job.project_id)
+        owner = db.session.get(User, job.user_id)
+        content = db.session.get(UserContent, job.user_content_id) if job.user_content_id else None
+        try:
+            meta = json.loads(content.content_metadata or "{}") if content else {}
+            if not isinstance(meta, dict):
+                meta = {}
+        except (TypeError, ValueError):
+            meta = {}
+        try:
+            outputs_data = json.loads(job.outputs_json or "{}")
+            if not isinstance(outputs_data, dict):
+                outputs_data = {}
+        except (TypeError, ValueError):
+            outputs_data = {}
+        outputs = {}
+        for key, value in outputs_data.items():
+            if isinstance(value, str) and value:
+                outputs[key] = value
+            elif isinstance(value, dict):
+                url = value.get("url") or value.get("video_url") or value.get("storage_url")
+                if url:
+                    outputs[key] = url
+        if not outputs and content and content.file_url:
+            outputs = {"en": content.file_url}
+        snapshot = {}
+        try:
+            snapshot = json.loads(job.approved_snapshot_json or "{}")
+            if not isinstance(snapshot, dict):
+                snapshot = {}
+        except (TypeError, ValueError):
+            pass
+        rec = SimpleNamespace(
+            id=-int(job.id), user_id=job.user_id,
+            title=(project.title if project else None) or (content.title if content else None) or f"Educational production #{job.id}",
+            summary=getattr(project, "course", "") if project else "",
+            status=job.status, created_at=job.created_at, updated_at=job.updated_at,
+            provider_used="normalized_educational_studio",
+            file_url=(content.file_url if content else None), body=(getattr(project, "prompt", None) if project else None) or snapshot.get("prompt") or "",
+        )
+        merged_meta = {**meta, "progress": 100 if job.status in {"ready", "completed"} else meta.get("progress", 0),
+                       "stage": job.status, "credit_cost": job.credit_cost,
+                       "credit_charged": job.credit_charged, "credit_refunded": job.credit_refunded,
+                       "target_duration_minutes": getattr(project, "target_duration_minutes", 3) if project else 3,
+                       "visual_mode": getattr(project, "visual_mode", "hybrid") if project else "hybrid",
+                       "language_mode": getattr(project, "language_mode", "en") if project else "en",
+                       "outputs": outputs, "error": job.error_message or meta.get("error")}
+        if content and content.id in linked_content_ids:
+            # Linked legacy row is represented by this normalized production record.
+            rows = [r for r in rows if getattr(r["record"], "id", None) != content.id]
+        rows.append({
+            "record": rec, "meta": merged_meta, "parsed": {"scenes": [], "opening_vo": "", "conclusion_vo": ""},
+            "scenes": [], "outputs": outputs, "actual_durations": meta.get("actual_durations", {}),
+            "total_narration_words": 0, "username": getattr(owner, "username", None) or "Unknown user",
+            "email": getattr(owner, "email", None) or "", "record_type": "Final video production",
+            "deletable": False,
         })
 
+    for job in EduMediaGenerationJob.query.all():
+        owner = db.session.get(User, job.user_id)
+        project = db.session.get(EduProject, job.project_id) if job.project_id else None
+        media_url = job.storage_url or job.provider_video_url
+        outputs = {f"Scene {job.scene_number}": media_url} if media_url else {}
+        rec = SimpleNamespace(
+            id=-1000000-int(job.id), user_id=job.user_id,
+            title=f"{getattr(project, 'title', 'Educational Studio')} · Scene {job.scene_number}",
+            summary=getattr(project, "course", "") if project else "",
+            status=job.status, created_at=job.created_at, updated_at=job.updated_at,
+            provider_used=job.provider or "media provider", file_url=media_url,
+            body=job.prompt or (getattr(project, "prompt", "") if project else ""),
+        )
+        meta = {"stage": job.status, "progress": 100 if job.status in {"completed", "ready"} else 0,
+                "credit_cost": job.credit_cost, "credit_charged": job.credit_charged,
+                "credit_refunded": job.credit_refunded, "error": job.error_message,
+                "target_duration_minutes": getattr(project, "target_duration_minutes", 3) if project else 3,
+                "visual_mode": getattr(project, "visual_mode", "hybrid") if project else "hybrid",
+                "language_mode": getattr(project, "language_mode", "en") if project else "en",
+                "outputs": outputs, "media_category": job.media_category, "generation_mode": job.generation_mode}
+        rows.append({
+            "record": rec, "meta": meta, "parsed": {"scenes": [], "opening_vo": "", "conclusion_vo": ""},
+            "scenes": [], "outputs": outputs, "actual_durations": {},
+            "total_narration_words": 0, "username": getattr(owner, "username", None) or "Unknown user",
+            "email": getattr(owner, "email", None) or "", "record_type": "Scene media generation",
+            "deletable": False,
+        })
+
+    def _sort_value(row):
+        value = row["record"].created_at
+        if value and value.tzinfo:
+            value = value.replace(tzinfo=None)
+        return value or datetime.min
+    rows.sort(key=_sort_value, reverse=True)
+
+    if status_filter in allowed_statuses:
+        rows = [r for r in rows if (r["record"].status or "").lower() == status_filter]
+    if search:
+        needle = search.casefold()
+        rows = [r for r in rows if needle in " ".join([
+            r["username"], r["email"], r["record"].title or "",
+            r["record"].summary or "", r["record"].body or "",
+        ]).casefold()]
+
+    total = len(rows)
+    completed = sum((r["record"].status or "").lower() in {"ready", "completed"} for r in rows)
+    failed = sum((r["record"].status or "").lower() == "failed" for r in rows)
+    active = sum((r["record"].status or "").lower() in {"queued", "processing", "pending", "running", "submitted", "pending_recovery", "generating"} for r in rows)
+
+    class MonitorPagination:
+        per_page = 20
+        def __init__(self, items, page_number):
+            self.total = len(items)
+            self.pages = max(1, (self.total + self.per_page - 1) // self.per_page)
+            self.page = min(max(1, page_number), self.pages)
+            self.items = items[(self.page - 1) * self.per_page:self.page * self.per_page]
+            self.has_prev = self.page > 1
+            self.has_next = self.page < self.pages
+            self.prev_num = max(1, self.page - 1)
+            self.next_num = min(self.pages, self.page + 1)
+        def iter_pages(self, left_edge=1, right_edge=1, left_current=2, right_current=2):
+            return range(1, self.pages + 1)
+
+    pagination = MonitorPagination(rows, page)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    for row in pagination.items:
+        created = row["record"].created_at
+        if created and created.tzinfo:
+            created = created.replace(tzinfo=None)
+        row["elapsed_seconds"] = max(0, int((now - created).total_seconds())) if created else None
+
     return render_template(
-        "main/studio_generation_monitor.html",
-        jobs=rows,
-        pagination=jobs,
-        total=total,
-        completed=completed,
-        failed=failed,
-        active=active,
-        status_filter=status_filter,
-        search=search,
+        "main/studio_generation_monitor.html", jobs=pagination.items,
+        pagination=pagination, total=total, completed=completed,
+        failed=failed, active=active, status_filter=status_filter, search=search,
     )
+
+
+def _studio_monitor_scenes(parsed, meta):
+    scene_assets = meta.get("scene_assets") if isinstance(meta.get("scene_assets"), dict) else {}
+    result = []
+    for idx, scene in enumerate(parsed.get("scenes") or [], start=1):
+        number = int(scene.get("scene_number") or idx)
+        asset = scene_assets.get(str(number)) if isinstance(scene_assets.get(str(number)), dict) else {}
+        result.append({
+            "scene_number": number, "title": scene.get("title") or f"Scene {number}",
+            "visual_direction": scene.get("visual_direction") or "", "callout": scene.get("callout") or "",
+            "vo_en": scene.get("vo_en") or "", "vo_pcm": scene.get("vo_pcm") or "",
+            "asset_url": asset.get("url"), "asset_kind": asset.get("kind"),
+            "asset_source": asset.get("source") or ("attribution" if asset.get("attribution") else ""),
+            "demo": asset.get("demo") or {}, "attribution": asset.get("attribution") or {},
+        })
+    return result
+
+
+def _studio_monitor_word_count(parsed):
+    total = len((parsed.get("opening_vo") or "").split()) + len((parsed.get("conclusion_vo") or "").split())
+    return total + sum(len((scene.get("vo_en") or "").split()) for scene in parsed.get("scenes") or [])
 
 
 @main.route('/admin/studio-generation-monitor/<int:job_id>/delete', methods=['POST'])
