@@ -12,7 +12,17 @@ from services.instructional_video import (
     master_broadcast_mp4,
     parse_production_script,
     render_broadcast_scene_segment,
+    _storage_video_target_bitrate_kbps,
 )
+
+def test_storage_video_bitrate_scales_with_duration_and_reserves_overhead():
+    short_video_bitrate = _storage_video_target_bitrate_kbps(60)
+    long_video_bitrate = _storage_video_target_bitrate_kbps(240)
+
+    assert short_video_bitrate > long_video_bitrate
+    assert long_video_bitrate >= 350
+    assert _storage_video_target_bitrate_kbps(240) == long_video_bitrate
+
 
 EDUMINDS_SAMPLE_SCRIPT = """====================================================================
 EDUMINDS VOCATIONAL VIDEO PRODUCTION & VOICEOVER SCRIPT (LEADDE.AI)
