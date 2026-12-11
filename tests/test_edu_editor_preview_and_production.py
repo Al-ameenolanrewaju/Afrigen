@@ -8,7 +8,7 @@ import imageio_ffmpeg
 from PIL import Image
 
 from app import app
-from models import EduProductionJob, EduProject, User, UserContent, db
+from models import CreditLedger, EduProductionJob, EduProject, User, UserContent, db
 from services.edu_editor import (
     approve_project_for_production,
     create_edu_project_from_script,
@@ -203,5 +203,20 @@ def test_failed_hybrid_production_refunds_credits_once(monkeypatch):
         db.session.expire_all()
         assert db.session.get(User, uid).credits == 30  # Refunded back to 30!
         job = db.session.get(EduProductionJob, info["edu_job_id"])
-        assert job.status == "failed"
-        assert job.credit_refunded is True
+        content = db.session.get(UserContent, info["job_id"])
+        metadata = json.loads(content.content_metadata or "{}")
+        refund_reason = f"Educational Studio refund [job:{content.id}]"
+        refund_ledger = CreditLedger.query.filter_by(user_id=uid, reason=refund_reason).first()
+        observed = {
+            "job_status": job.status,
+            "job_credit_refunded": job.credit_refunded,
+            "content_credit_refunded": metadata.get("credit_refunded"),
+            "refund_ledger_exists": refund_ledger is not None,
+            "refund_ledger_delta": refund_ledger.delta if refund_ledger else None,
+        }
+        assert (
+            job.status == "failed"
+            and job.credit_refunded is True
+            and metadata.get("credit_refunded") is True
+            and refund_ledger is not None
+        ), f"Refund state diverged after queue cleanup: {observed}"
