@@ -232,3 +232,64 @@ def test_admin_can_delete_queued_educational_job_with_credit_refund(monkeypatch)
     with app.app_context():
         assert db.session.get(UserContent, ready_id) is None
         assert db.session.get(User, learner_id).credits == 20
+
+
+def test_educational_intelligence_monitor_includes_all_users_and_normalized_jobs(monkeypatch):
+    import routes.main as main_routes
+    from models import EduProject, EduProductionJob, EduMediaGenerationJob
+
+    monkeypatch.setattr(main_routes, "ADMIN_EMAILS", {"admin@afrigen.com"})
+    with app.app_context():
+        admin = User(username="adminuser", email="admin@afrigen.com", password="x")
+        learner_one = User(username="learner_one", email="one@afrigen.com", password="x")
+        learner_two = User(username="learner_two", email="two@afrigen.com", password="x")
+        db.session.add_all([admin, learner_one, learner_two])
+        db.session.commit()
+
+        legacy = UserContent(
+            user_id=learner_one.id, content_type="video", title="Legacy lesson",
+            source="script_studio", status="ready", body="Legacy prompt",
+            content_metadata=json.dumps({"outputs": {"en": "https://cdn.test/legacy.mp4"}}),
+        )
+        project = EduProject(
+            user_id=learner_two.id, title="Normalized lesson",
+            prompt="Explain photosynthesis", target_duration_minutes=2,
+        )
+        db.session.add_all([legacy, project])
+        db.session.commit()
+
+        production = EduProductionJob(
+            project_id=project.id, user_id=learner_two.id,
+            idempotency_key="admin-monitor-production-test",
+            approved_snapshot_json=json.dumps({"prompt": "Explain photosynthesis"}),
+            status="ready", outputs_json=json.dumps({"en": "https://cdn.test/final.mp4"}),
+            credit_cost=20, credit_charged=True,
+        )
+        media = EduMediaGenerationJob(
+            project_id=project.id, user_id=learner_two.id,
+            scene_number=1, media_category="video", generation_mode="text_to_video",
+            idempotency_key="admin-monitor-media-test", content_hash="a" * 64,
+            status="completed", prompt="A leaf absorbing sunlight",
+            storage_url="https://cdn.test/scene.mp4",
+        )
+        db.session.add_all([production, media])
+        db.session.commit()
+        admin_id = admin.id
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(admin_id)
+        sess["_fresh"] = True
+
+    response = client.get("/admin/intelligence/educational-studio")
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert "Legacy lesson" in html
+    assert "Normalized lesson" in html
+    assert "learner_one" in html
+    assert "learner_two" in html
+    assert "Final video production" in html
+    assert "Scene media" in html
+    assert "cdn.test/final.mp4" in html
+    assert "cdn.test/scene.mp4" in html
+    assert "Total generation records" in html
