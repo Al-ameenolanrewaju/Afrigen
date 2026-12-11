@@ -1829,17 +1829,28 @@ def submit_approved_project_for_production(
     if requested_approval != cost_estimate["total_credits"]:
         raise EduEditorError("The production cost has changed. Review the updated estimate and approve it again.")
     credit_cost = 0 if is_admin(user) else cost_estimate["total_credits"]
+    fal_credit_cost = 0 if is_admin(user) else cost_estimate["fal_credits"]
+    finishing_fee = 0 if is_admin(user) else cost_estimate["finishing_fee"]
     charged = False
-    if credit_cost > 0:
+    # Check the full approved quote, but collect only FAL scene costs now.
+    # The finishing fee is collected only after the final MP4 is validated and stored.
+    if credit_cost > 0 and int(user.credits or 0) < credit_cost:
+        db.session.rollback()
+        return False, {
+            "error": f"This video needs {credit_cost} credits. Please top up your balance and try again.",
+            "credit_cost": credit_cost,
+            "status_code": 402,
+        }
+    if fal_credit_cost > 0:
         ok_charge, err_charge = deduct_credits_atomic(
             user_id,
-            credit_cost,
-            reason=f"Educational Studio production ({project.target_duration_minutes} min) [{idem}]",
+            fal_credit_cost,
+            reason=f"Educational Studio FAL scenes [{idem}]",
         )
         if not ok_charge:
             db.session.rollback()
             return False, {
-                "error": f"This video needs {credit_cost} credits. Please top up your balance and try again.",
+                "error": f"The FAL scenes need {fal_credit_cost} credits. Please top up your balance and try again.",
                 "credit_cost": credit_cost,
                 "status_code": 402,
             }
@@ -1901,7 +1912,11 @@ def submit_approved_project_for_production(
         "scenes_count": len(snapshot.get("scenes") or []),
         "target_duration_minutes": int(project.target_duration_minutes or 3),
         "approved_timeline_seconds": round(total_duration, 2),
-        "credit_cost": credit_cost,
+        "credit_cost": fal_credit_cost,
+        "approved_total_credit_cost": credit_cost,
+        "credit_fal_cost": fal_credit_cost,
+        "credit_finishing_fee": finishing_fee,
+        "credit_finishing_charged": False,
         "credit_charged": charged,
         "credit_refunded": False,
         "edu_project_id": project.id,
