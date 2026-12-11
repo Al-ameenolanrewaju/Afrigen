@@ -88,6 +88,11 @@ def _naive_utcnow() -> datetime:
     return _utcnow().replace(tzinfo=None)
 
 
+def calculate_educational_credit_cost(target_duration_minutes: int) -> int:
+    """Legacy compatibility only; production billing uses per-scene estimates."""
+    return max(1, int(target_duration_minutes or 1)) * 10
+
+
 def calculate_fal_scene_credit_cost(duration_seconds: float) -> int:
     """Educational Studio FAL pricing: 5 credits base + 2 credits per generated second."""
     seconds = max(1, int(round(float(duration_seconds or 5))))
