@@ -469,10 +469,13 @@ def educational_studio():
             durations=meta.get("actual_durations") or meta.get("actual_duration_seconds") or {},
         ))
 
-    rows.sort(
-        key=lambda row: row["created_at"] or datetime.min,
-        reverse=True,
-    )
+    def _created_sort_key(row):
+        value = row["created_at"]
+        if value and value.tzinfo:
+            value = value.replace(tzinfo=None)
+        return value or datetime.min
+
+    rows.sort(key=_created_sort_key, reverse=True)
     total = len(rows)
     ready = sum(row["status"] in {"ready", "completed"} for row in rows)
     failed = sum(row["status"] == "failed" for row in rows)
