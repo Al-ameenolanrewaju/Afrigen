@@ -1093,7 +1093,9 @@ def produce_instructional_videos(
                     if attribution and os.path.isfile(researched_video_path):
                         asset_path, is_video = researched_video_path, True
 
-                    if not asset_path:
+                    # A still image is a valid fallback only for image-classified scenes.
+                    # Motion-critical/video scenes must not silently become static slides.
+                    if not asset_path and category == "image":
                         image_query = _compact_scene_video_query(sc, lesson or course)
                         researched_image_path = os.path.join(temp_dir, f"researched_scene_{s_num}.jpg")
                         image_attribution = _research_free_scene_image(image_query, researched_image_path)
