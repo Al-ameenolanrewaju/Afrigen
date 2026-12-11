@@ -89,7 +89,7 @@ def _naive_utcnow() -> datetime:
 
 
 def calculate_educational_credit_cost(target_duration_minutes: int) -> int:
-    """Educational Video production price: 10 credits per selected minute."""
+    """Legacy compatibility only; production billing uses per-scene estimates."""
     return max(1, int(target_duration_minutes or 1)) * 10
 
 
