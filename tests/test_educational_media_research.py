@@ -183,3 +183,30 @@ def test_search_educational_videos_isolates_provider_failures(monkeypatch):
     assert out["results"][0]["source"] == "pexels"
     assert out["results"][0]["relevant"] is True
     assert any(a["provider"] == "pixabay" and a["ok"] is False for a in out["attempts"])
+
+def test_pixabay_is_searched_before_other_free_sources(monkeypatch):
+    from services import educational_media_research as research
+
+    calls = []
+    monkeypatch.setattr(research, "search_pixabay", lambda *a, **k: calls.append("pixabay") or [])
+    monkeypatch.setattr(research, "search_wikimedia", lambda *a, **k: calls.append("wikimedia") or [])
+    monkeypatch.setattr(research, "search_openverse", lambda *a, **k: calls.append("openverse") or [])
+
+    research.search_educational_media("barber taper fade", media_type="image", limit=5)
+
+    assert calls == ["pixabay", "wikimedia", "openverse"]
+
+
+def test_pixabay_video_provider_runs_before_pexels(monkeypatch):
+    from services import educational_media_research as research
+
+    calls = []
+    monkeypatch.setattr(research, "search_pixabay", lambda *a, **k: calls.append("pixabay") or [])
+    monkeypatch.setattr(research, "search_pexels_videos", lambda *a, **k: calls.append("pexels") or [])
+    monkeypatch.setattr(research, "search_wikimedia_videos", lambda *a, **k: calls.append("wikimedia") or [])
+    monkeypatch.setattr(research, "search_nasa_videos", lambda *a, **k: calls.append("nasa") or [])
+    monkeypatch.setattr(research, "search_internet_archive_videos", lambda *a, **k: calls.append("archive") or [])
+
+    research.search_educational_videos("barber taper fade", limit=5)
+
+    assert calls[:2] == ["pixabay", "pexels"]
