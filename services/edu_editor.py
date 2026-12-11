@@ -88,10 +88,45 @@ def _naive_utcnow() -> datetime:
     return _utcnow().replace(tzinfo=None)
 
 
-def calculate_educational_credit_cost(target_duration_minutes: int) -> int:
-    """Real FAL video production: 10 credits per selected minute."""
-    minutes = max(1, int(target_duration_minutes or 1))
-    return minutes * 10
+def calculate_fal_scene_credit_cost(duration_seconds: float) -> int:
+    """Educational Studio FAL pricing: 5 credits base + 2 credits per generated second."""
+    seconds = max(1, int(round(float(duration_seconds or 5))))
+    return 5 + (2 * seconds)
+
+
+def estimate_educational_production_cost(snapshot: Dict[str, Any]) -> Dict[str, Any]:
+    """Estimate charges from the immutable scene snapshot before production is submitted."""
+    from services.educational_video_gen import classify_educational_scene_media
+
+    project = snapshot.get("project") or {}
+    fal_scenes = []
+    free_scenes = []
+    for index, scene in enumerate(snapshot.get("scenes") or [], start=1):
+        asset = scene.get("active_asset") or {}
+        source = str(asset.get("source_type") or "")
+        if source and source != "generated_demo":
+            free_scenes.append({"scene_number": index, "reason": "selected or reusable media", "credits": 0})
+            continue
+        hint = ((asset.get("attribution") or {}).get("media_category"))
+        category = classify_educational_scene_media(scene, explicit_hint=hint)
+        if project.get("visual_mode") == "hybrid" and category == "video":
+            duration = 10 if float(scene.get("duration_seconds") or 5) >= 9 else 5
+            cost = calculate_fal_scene_credit_cost(duration)
+            fal_scenes.append({"scene_number": index, "duration_seconds": duration, "credits": cost})
+        else:
+            free_scenes.append({"scene_number": index, "reason": "free image/demo path", "credits": 0})
+
+    fal_credits = sum(item["credits"] for item in fal_scenes)
+    finishing_fee = 5 if snapshot.get("scenes") else 0
+    return {
+        "fal_scenes": fal_scenes,
+        "free_scenes": free_scenes,
+        "fal_scene_count": len(fal_scenes),
+        "free_scene_count": len(free_scenes),
+        "fal_credits": fal_credits,
+        "finishing_fee": finishing_fee,
+        "total_credits": fal_credits + finishing_fee,
+    }
 
 
 def _text_hash(value: str) -> str:
@@ -588,7 +623,8 @@ def serialize_edu_project(project: EduProject) -> Dict[str, Any]:
             "errors": validation_errors,
             "warnings": validation_warnings,
         },
-        "credit_estimate": calculate_educational_credit_cost(project.target_duration_minutes),
+        "credit_estimate": estimate_educational_production_cost(snapshot)["total_credits"],
+        "production_cost_estimate": estimate_educational_production_cost(snapshot),
         "pricing_options": {
             "ai_image_credits": AI_IMAGE_REPLACEMENT_COST,
             "ai_video_5s_credits": AI_VIDEO_5S_REPLACEMENT_COST,
@@ -1776,7 +1812,14 @@ def submit_approved_project_for_production(
     if not user:
         raise EduEditorError("User account not found.")
 
-    credit_cost = 0 if is_admin(user) else calculate_educational_credit_cost(project.target_duration_minutes)
+    cost_estimate = estimate_educational_production_cost(snapshot)
+    approved_cost = int((snapshot.get("production_cost_estimate") or {}).get("total_credits") or cost_estimate["total_credits"])
+    requested_approval = (snapshot.get("approved_credit_cost"))
+    if requested_approval is None:
+        raise EduEditorError("Please review and approve the production credit estimate before generation.")
+    if int(requested_approval) != cost_estimate["total_credits"]:
+        raise EduEditorError("The production cost has changed. Review the updated estimate and approve it again.")
+    credit_cost = 0 if is_admin(user) else cost_estimate["total_credits"]
     charged = False
     if credit_cost > 0:
         ok_charge, err_charge = deduct_credits_atomic(
