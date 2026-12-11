@@ -244,13 +244,14 @@
       );
     }
     const produceBtn = $('eeProduceBtn');
+    const quote = state.production_cost_estimate || {};
     if (produceBtn) {
       const isApproved = p.status === 'approved';
       produceBtn.disabled = !isApproved || p.status === 'queued' || p.status === 'rendering';
       produceBtn.title = isApproved
-        ? `Produce Final Video (${state.credit_estimate || 10} credits)`
+        ? `Produce Final Video (${quote.total_credits ?? state.credit_estimate ?? 5} credits)`
         : 'Approve the edited project first to unlock final production';
-      produceBtn.innerHTML = `<i class="fa-solid fa-film me-1"></i>Produce Final Video (${state.credit_estimate || 10} cr)`;
+      produceBtn.innerHTML = `<i class="fa-solid fa-film me-1"></i>Produce Final Video (${quote.total_credits ?? state.credit_estimate ?? 5} cr)`;
     }
     const approveBtn = $('eeApproveBtn');
     if (approveBtn) {
@@ -1315,6 +1316,12 @@
       showBanner('Please click Approve before producing the final video.', 'danger');
       return;
     }
+    const quote = state.production_cost_estimate || {};
+    const falLines = (quote.fal_scenes || []).map((scene) => `Scene ${scene.scene_number}: FAL ${scene.duration_seconds}s — ${scene.credits} credits`);
+    const freeLines = (quote.free_scenes || []).map((scene) => `Scene ${scene.scene_number}: Free media — 0 credits`);
+    const breakdown = [...falLines, ...freeLines, `FAL scene subtotal: ${quote.fal_credits || 0} credits`, `Final video completion fee: ${quote.finishing_fee ?? 5} credits`, `TOTAL: ${quote.total_credits ?? state.credit_estimate ?? 5} credits`].join('\n');
+    const approvedCost = Number(quote.total_credits ?? state.credit_estimate ?? 5);
+    if (!window.confirm(`Review Educational Studio production cost before generation:\n\n${breakdown}\n\nGeneration starts only after you approve this estimate. Continue?`)) return;
     const btn = $('eeProduceBtn');
     btn.disabled = true;
     const idemKey = `edu-prod-${projectId}-v${p.approved_version_id || p.current_version_number}-${Date.now()}`;
@@ -1322,7 +1329,7 @@
     try {
       const { resp, data } = await apiJson(`${baseUrl}/produce`, {
         method: 'POST',
-        body: { idempotency_key: idemKey },
+        body: { idempotency_key: idemKey, approved_credit_cost: approvedCost },
       });
       if (!resp.ok || !data.ok) throw new Error(data.error || 'Could not queue production.');
       if (data.edu_job_id) pollProductionJob(data.edu_job_id);
