@@ -1878,9 +1878,24 @@ def produce_approved_edu_project(edu_job_id: int, *, allow_fal_generation: bool 
                     refund_recorded = CreditLedger.query.filter_by(
                         user_id=uc_row.user_id, reason=refund_reason
                     ).first() is not None
-                    prod_job.credit_refunded = bool(
+                    refund_confirmed = bool(
                         refund_applied or meta.get("credit_refunded") or refund_recorded
                     )
+                    if refund_confirmed:
+                        # Persist the refund marker with an explicit UPDATE. The
+                        # refund helper may have loaded this same ORM row during
+                        # the failure transaction; a direct update avoids stale
+                        # identity-map state overwriting the marker on commit.
+                        db.session.query(EduProductionJob).filter(
+                            EduProductionJob.id == prod_job.id
+                        ).update(
+                            {"credit_refunded": True},
+                            synchronize_session=False,
+                        )
+                        db.session.expire(prod_job, ["credit_refunded"])
+                        prod_job.credit_refunded = True
+                    else:
+                        prod_job.credit_refunded = False
                     uc_row.status = "failed"
                     uc_row.content_metadata = json.dumps(meta)
                 db.session.commit()
