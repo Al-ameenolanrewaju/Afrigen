@@ -1378,11 +1378,11 @@ def _mix_background_music(
         raise RuntimeError(f"Background music mixing failed: {(proc.stderr or '')[-600:]}")
 
 
-def produce_approved_edu_project(edu_job_id: int) -> Dict:
-    """Render an approved, immutable Hybrid Educational Editor snapshot to 1080p30 MP4(s)."""
+def produce_approved_edu_project(edu_job_id: int, *, allow_fal_generation: bool = True) -> Dict:
+    """Render an approved snapshot; allow_fal_generation=False is reserved for no-cost recovery."""
     import imageio_ffmpeg
     from flask import current_app, has_app_context
-    from models import EduProductionJob, EduProject
+    from models import EduMediaGenerationJob, EduProductionJob, EduProject
 
     prod_job = db.session.get(EduProductionJob, edu_job_id)
     if not prod_job:
@@ -1437,8 +1437,27 @@ def produce_approved_edu_project(edu_job_id: int) -> Dict:
         except (TypeError, ValueError):
             init_meta = {}
         saved_assets: Dict[str, Any] = dict(init_meta.get("scene_assets") or {})
+        if not allow_fal_generation:
+            # Recovery only: reuse completed scene media already persisted for this production.
+            completed_media = EduMediaGenerationJob.query.filter_by(
+                edu_production_job_id=prod_job.id,
+                status="completed",
+            ).filter(EduMediaGenerationJob.storage_url.isnot(None)).order_by(
+                EduMediaGenerationJob.scene_number.asc(), EduMediaGenerationJob.id.asc()
+            ).all()
+            for media_job in completed_media:
+                scene_key = str(int(media_job.scene_number or 0))
+                if scene_key != "0" and scene_key not in saved_assets:
+                    saved_assets[scene_key] = {
+                        "url": media_job.storage_url,
+                        "kind": "video",
+                        "source": "existing_completed_media_job",
+                        "media_job_id": media_job.id,
+                    }
         use_two_category_ai = (
-            snap_proj.get("visual_mode") != "demonstration" and is_educational_fal_enabled()
+            allow_fal_generation
+            and snap_proj.get("visual_mode") != "demonstration"
+            and is_educational_fal_enabled()
         )
 
         _update_progress(10, "Resolving approved scene visuals...")
@@ -1766,6 +1785,11 @@ def produce_approved_edu_project(edu_job_id: int) -> Dict:
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
+
+
+def recover_approved_edu_project_without_fal(edu_job_id: int) -> Dict:
+    """Explicit no-FAL recovery: reuse completed scene clips and demo-render missing scenes."""
+    return produce_approved_edu_project(edu_job_id, allow_fal_generation=False)
 
 def _recover_original_job_69_assets() -> bool:
     """Recover only the three already-submitted Kling results for legacy job 69.
