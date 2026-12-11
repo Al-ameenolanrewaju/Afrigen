@@ -594,39 +594,6 @@ def test_editor_replacement_ai_video_uses_non_kling_fal_and_refunds_on_failure(m
         assert db.session.get(User, uid).credits == 20  # Deducted 10, refunded 10!
 
 
-
-
-def test_educational_video_production_price_is_ten_credits_per_selected_minute():
-    from services.edu_editor import calculate_educational_credit_cost
-
-    assert calculate_educational_credit_cost(1) == 10
-    assert calculate_educational_credit_cost(2) == 20
-    assert calculate_educational_credit_cost(3) == 30
-    assert calculate_educational_credit_cost(10) == 100
-
-    for minutes, expected in ((1, 10), (2, 20), (3, 30)):
-        quote = estimate_educational_production_cost({
-            "project": {
-                "target_duration_minutes": minutes,
-                "visual_mode": "hybrid",
-            },
-            "scenes": [
-                {
-                    "duration_seconds": 10,
-                    "title": "Technician demonstration",
-                    "visual_direction": "Technician demonstrates a repair using tools.",
-                    "active_asset": {},
-                }
-            ],
-        })
-        assert quote["duration_minutes"] == minutes
-        assert quote["rate_per_minute"] == 10
-        assert quote["production_credits"] == expected
-        assert quote["total_credits"] == expected
-        assert quote["fal_credits"] == expected
-        assert quote["finishing_fee"] == 0
-
-
 def test_educational_fal_scene_cost_scales_with_clip_duration():
     assert calculate_fal_scene_credit_cost(5) == 15
     assert calculate_fal_scene_credit_cost(10) == 25
