@@ -48,14 +48,16 @@ def _refund_script_studio_job(row, meta, reason="Educational Studio generation r
             return False
         from models import CreditLedger, User
         refund_reason = f"Educational Studio refund [job:{row.id}]"
+        # Serialize refunds for this user, then re-check the ledger while holding
+        # the row lock so concurrent recovery/failure handlers cannot refund twice.
+        user = User.query.filter_by(id=row.user_id).with_for_update().first()
+        if not user:
+            logger.error("Cannot refund Script Studio job %s: user %s missing", row.id, row.user_id)
+            return False
         prior_refund = CreditLedger.query.filter_by(user_id=row.user_id, reason=refund_reason).first()
         if prior_refund:
             meta["credit_refunded"] = True
             row.content_metadata = json.dumps(meta)
-            return False
-        user = User.query.filter_by(id=row.user_id).with_for_update().first()
-        if not user:
-            logger.error("Cannot refund Script Studio job %s: user %s missing", row.id, row.user_id)
             return False
         user.credits = int(user.credits or 0) + cost
         db.session.add(CreditLedger(user_id=user.id, delta=cost, reason=refund_reason))
@@ -1855,9 +1857,10 @@ def produce_approved_edu_project(edu_job_id: int, *, allow_fal_generation: bool 
                     project.status = "failed"
                 if uc_row:
                     meta.update({"progress": 0, "stage": f"Failed: {exc}", "error": str(exc)})
-                    refunded = _refund_script_studio_job(uc_row, meta, "Educational Studio failed production refund")
-                    if refunded:
-                        prod_job.credit_refunded = True
+                    _refund_script_studio_job(uc_row, meta, "Educational Studio failed production refund")
+                    # Keep the production-job flag synchronized even when the
+                    # helper finds an already-posted refund ledger entry.
+                    prod_job.credit_refunded = bool(meta.get("credit_refunded"))
                     uc_row.status = "failed"
                     uc_row.content_metadata = json.dumps(meta)
                 db.session.commit()
