@@ -1919,6 +1919,18 @@ def produce_approved_edu_project(edu_job_id: int, *, allow_fal_generation: bool 
                     uc_row.status = "failed"
                     uc_row.content_metadata = json.dumps(meta)
                 db.session.commit()
+                # Reconcile from the committed refund ledger in a fresh transaction.
+                # The ledger is the source of truth; never infer a refund from balance.
+                if uc_row:
+                    committed_refund = CreditLedger.query.filter_by(
+                        user_id=uc_row.user_id,
+                        reason=f"Educational Studio refund [job:{uc_row.id}]",
+                    ).first()
+                    if committed_refund:
+                        db.session.query(EduProductionJob).filter_by(
+                            id=edu_job_id
+                        ).update({"credit_refunded": True}, synchronize_session=False)
+                        db.session.commit()
         except Exception:
             if not is_recoverable:
                 db.session.rollback()
