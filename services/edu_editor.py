@@ -1763,6 +1763,7 @@ def submit_approved_project_for_production(
     *,
     idempotency_key: str,
     sync: bool = False,
+    approved_credit_cost: Optional[int] = None,
 ) -> Tuple[bool, Dict[str, Any]]:
     """Create an immutable production snapshot, charge once idempotently, and enqueue rendering."""
     idem = (idempotency_key or "").strip()[:150]
@@ -1813,8 +1814,7 @@ def submit_approved_project_for_production(
         raise EduEditorError("User account not found.")
 
     cost_estimate = estimate_educational_production_cost(snapshot)
-    approved_cost = int((snapshot.get("production_cost_estimate") or {}).get("total_credits") or cost_estimate["total_credits"])
-    requested_approval = (snapshot.get("approved_credit_cost"))
+    requested_approval = approved_credit_cost
     if requested_approval is None:
         raise EduEditorError("Please review and approve the production credit estimate before generation.")
     if int(requested_approval) != cost_estimate["total_credits"]:
