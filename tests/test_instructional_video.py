@@ -77,6 +77,42 @@ def test_storage_compression_falls_back_when_two_pass_second_pass_fails(monkeypa
     os.remove(compressed)
 
 
+def test_storage_compression_fallback_encodes_valid_mp4_with_ffmpeg(monkeypatch, tmp_path):
+    import imageio_ffmpeg
+    from services import instructional_video
+
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    source = tmp_path / "source.mp4"
+    subprocess.run(
+        [
+            ffmpeg_exe, "-y", "-f", "lavfi", "-i", "color=c=navy:s=640x360:d=2",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            str(source),
+        ],
+        check=True, capture_output=True,
+    )
+
+    real_run = subprocess.run
+    def fail_only_second_pass(command, **kwargs):
+        if "-pass" in command and command[command.index("-pass") + 1] == "2":
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr="simulated pass 2 failure")
+        return real_run(command, **kwargs)
+
+    monkeypatch.setattr(instructional_video.subprocess, "run", fail_only_second_pass)
+    output = instructional_video._compress_mp4_for_storage(str(source), 8 * 1024 * 1024)
+
+    try:
+        assert os.path.isfile(output)
+        assert 0 < os.path.getsize(output) <= 8 * 1024 * 1024
+        probe = real_run([ffmpeg_exe, "-i", output], capture_output=True, text=True)
+        assert "1920x1080" in probe.stderr
+        assert "Video: h264" in probe.stderr
+        assert source.exists()
+    finally:
+        if os.path.isfile(output):
+            os.remove(output)
+
+
 def test_storage_video_bitrate_scales_with_duration_and_reserves_overhead():
     short_video_bitrate = _storage_video_target_bitrate_kbps(60)
     long_video_bitrate = _storage_video_target_bitrate_kbps(240)
