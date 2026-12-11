@@ -1822,7 +1822,11 @@ def submit_approved_project_for_production(
     requested_approval = approved_credit_cost
     if requested_approval is None:
         raise EduEditorError("Please review and approve the production credit estimate before generation.")
-    if int(requested_approval) != cost_estimate["total_credits"]:
+    try:
+        requested_approval = int(requested_approval)
+    except (TypeError, ValueError):
+        raise EduEditorError("Invalid production credit approval. Review the estimate and approve it again.")
+    if requested_approval != cost_estimate["total_credits"]:
         raise EduEditorError("The production cost has changed. Review the updated estimate and approve it again.")
     credit_cost = 0 if is_admin(user) else cost_estimate["total_credits"]
     charged = False
