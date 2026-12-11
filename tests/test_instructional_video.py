@@ -160,6 +160,8 @@ def test_script_studio_endpoints_and_dual_language_render(monkeypatch):
     assert "Educational Studio" in page_text
     assert heading_soup.select_one("#educationalPrompt") is not None
     assert heading_soup.select_one("#educationalGenerateButton") is not None
+    assert b"fetch('/movie-studio/script-studio/jobs/' + id" in page.data
+    assert b"fetch('/script-studio/jobs/' + id" not in page.data
     assert heading_soup.select_one("#sceneEditor") is None
 
     parse_resp = client.post("/movie-studio/script-studio/parse", json={"script": EDUMINDS_SAMPLE_SCRIPT})
