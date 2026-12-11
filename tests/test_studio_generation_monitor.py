@@ -263,6 +263,7 @@ def test_educational_intelligence_monitor_includes_all_users_and_normalized_jobs
             idempotency_key="admin-monitor-production-test",
             approved_snapshot_json=json.dumps({"prompt": "Explain photosynthesis"}),
             status="ready", outputs_json=json.dumps({"en": "https://cdn.test/final.mp4"}),
+            error_message="stale FFmpeg failure from earlier attempt",
             credit_cost=20, credit_charged=True,
         )
         media = EduMediaGenerationJob(
@@ -293,6 +294,8 @@ def test_educational_intelligence_monitor_includes_all_users_and_normalized_jobs
     assert "cdn.test/final.mp4" in html
     assert "cdn.test/scene.mp4" in html
     assert "Total generation records" in html
+    assert "stale FFmpeg failure from earlier attempt" not in html
+    assert "production-1" in html
 
     # The primary monitor URL must include the same cross-user normalized records.
     primary_response = client.get("/admin/studio-generation-monitor")
@@ -306,3 +309,5 @@ def test_educational_intelligence_monitor_includes_all_users_and_normalized_jobs
     assert "Scene media generation" in primary_html
     assert "cdn.test/final.mp4" in primary_html
     assert "cdn.test/scene.mp4" in primary_html
+    assert "Production #1" in primary_html
+    assert "stale FFmpeg failure from earlier attempt" not in primary_html
