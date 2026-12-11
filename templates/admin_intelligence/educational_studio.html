@@ -23,21 +23,21 @@
 </style>
 <div class="es-monitor">
   <div class="es-head">
-    <div><span class="es-muted">AFRIGEN / ADMIN INTELLIGENCE / STUDIO</span><h1>Educational Studio Monitoring</h1><div class="es-muted">Live records from saved Studio jobs. This page is read-only.</div></div>
+    <div><span class="es-muted">AFRIGEN / ADMIN INTELLIGENCE / STUDIO</span><h1>Educational Studio Monitoring</h1><div class="es-muted">Platform-wide generation activity across legacy records, final productions, and scene media jobs. Read-only.</div></div>
     <a href="{{ url_for('admin_intelligence.overview') }}">← Back to Admin Intelligence</a>
   </div>
   <section class="es-kpis">
-    <article class="es-kpi"><span>Total Studio jobs</span><strong>{{ total }}</strong></article>
+    <article class="es-kpi"><span>Total generation records</span><strong>{{ total }}</strong></article>
     <article class="es-kpi"><span>Completed / ready</span><strong>{{ ready }}</strong></article>
     <article class="es-kpi"><span>Failed jobs</span><strong>{{ failed }}</strong></article>
     <article class="es-kpi"><span>Active jobs</span><strong>{{ active }}</strong></article>
   </section>
-  <div class="es-muted">Credits charged on the latest 250 listed records (excluding recorded refunds): <strong>{{ charged_credits }}</strong>. This is not a lifetime ledger reconciliation.</div>
+  <div class="es-muted">Credits charged across the latest 500 displayed records (excluding recorded refunds): <strong>{{ charged_credits }}</strong>. This is not a lifetime ledger reconciliation.</div>
   <form class="es-filter" method="get">
     <label for="status">Filter by status</label>
     <select name="status" id="status">
       <option value="" {% if not status_filter %}selected{% endif %}>All statuses</option>
-      {% for state in ['ready','processing','pending','queued','failed'] %}<option value="{{ state }}" {% if status_filter==state %}selected{% endif %}>{{ state|title }}</option>{% endfor %}
+      {% for state in ['ready','completed','processing','pending','queued','running','submitted','pending_recovery','generating','failed'] %}<option value="{{ state }}" {% if status_filter==state %}selected{% endif %}>{{ state|title }}</option>{% endfor %}
     </select>
     <button type="submit">Apply filter</button>
     <a href="{{ url_for('admin_intelligence.educational_studio') }}">Clear</a>
@@ -45,7 +45,7 @@
   {% for job in jobs %}
   <details class="es-job">
     <summary>
-      <span><span class="es-job-title">#{{ job.id }} · {{ job.title }}</span><br><span class="es-muted">{{ job.username }} · {{ job.email }} · {{ job.created_at.strftime('%d %b %Y, %H:%M') if job.created_at else 'Date unavailable' }}</span></span>
+      <span><span class="es-job-title">#{{ job.id }} · {{ job.title }}</span><br><span class="es-muted">{{ job.record_type }}</span><br><span class="es-muted">{{ job.username }} · {{ job.email }} · {{ job.created_at.strftime('%d %b %Y, %H:%M') if job.created_at else 'Date unavailable' }}</span></span>
       <span class="es-pill {{ job.status }}">{{ job.status|title }}</span>
     </summary>
     <div class="es-details">
@@ -75,6 +75,6 @@
   {% else %}
   <article class="es-job"><p>No Educational Studio jobs matched this filter.</p></article>
   {% endfor %}
-  <div class="es-muted">Showing up to 250 most recent Studio jobs. Worker execution logs and external queue events are not shown unless they are persisted in the job metadata.</div>
+  <div class="es-muted">Showing up to 500 most recent Educational Studio generation records. Scene media entries are individual scene-level jobs, not separate final videos. Worker execution logs and external queue events are not shown unless they are persisted in the job metadata.</div>
 </div>
 {% endblock %}
