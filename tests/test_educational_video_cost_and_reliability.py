@@ -479,7 +479,11 @@ On-Screen Callout: Output Verification
             uc_id = info["job_id"]
             edu_job_id = info["edu_job_id"]
             approved_cost = info["credit_cost"]
-            assert db.session.get(User, uid).credits == 50 - approved_cost  # Charged approved estimate once
+            approved_estimate = estimate_educational_production_cost(
+                __import__("services.edu_editor", fromlist=["build_project_snapshot"]).build_project_snapshot(proj)
+            )
+            assert approved_cost == approved_estimate["total_credits"]
+            assert db.session.get(User, uid).credits == 50 - approved_estimate["fal_credits"]  # Finishing fee waits for final MP4
 
             # Pass 1: Scenes 1-4 succeed (1=image, 2=fal, 3=image, 4=fal), Scene 5 fails recoverably!
             assert run_pending_instructional_video_jobs() is False
