@@ -371,7 +371,7 @@
     const asset = sc.active_asset;
     if ($('eeActiveAssetTitle')) $('eeActiveAssetTitle').textContent = asset ? (asset.title || asset.source_type) : 'No asset selected';
     if ($('eeActiveAssetSourceBadge')) {
-      $('eeActiveAssetSourceBadge').textContent = asset ? (asset.source_type || '').replace(/_/g, ' ') : 'missing';
+      $('eeActiveAssetSourceBadge').textContent = asset ? (({uploaded:'Your upload',stock_search:'Library media',existing_library:'Saved media',generated_demo:'Demo visual'}[asset.source_type] || 'Saved media') : 'missing';
     }
     if ($('eeClearOverlayBtn')) {
       $('eeClearOverlayBtn').classList.toggle('d-none', !sc.overlay_asset_id);
@@ -1145,7 +1145,7 @@
                 : `<img src="${esc(item.thumbnail_url || item.url)}" alt="${esc(item.title)}" style="object-fit:cover;">`}
             </div>
             <div class="small fw-semibold text-truncate">${esc(item.title)}</div>
-            <div class="text-muted" style="font-size:.7rem;">${esc(item._group)} · ${item.is_ai_generated ? 'AI' : esc(item.source_type)}</div>
+            <div class="text-muted" style="font-size:.7rem;">${esc(item._group)} · ${item.is_ai_generated ? 'AI' : (item.is_ai_generated ? 'AI video' : 'Library media')}</div>
           </div>
           <button type="button" class="btn btn-sm btn-outline-warning mt-2 ee-pick-existing" data-idx="${i}">Use Asset (Free)</button>
         </div>
@@ -1196,7 +1196,7 @@
                 : `<img src="${esc(item.preview_url || item.download_url)}" alt="${esc(item.title)}" style="object-fit:cover;">`}
             </div>
             <div class="small fw-semibold text-truncate">${esc(item.title)}</div>
-            <div class="text-muted" style="font-size:.7rem;">${esc(item.source)} · ${esc(item.license || 'Licensed')} · 0 cr</div>
+            <div class="text-muted" style="font-size:.7rem;">${'Library media'} · ${esc(item.license || 'Licensed')} · 0 cr</div>
           </div>
           <button type="button" class="btn btn-sm btn-outline-warning mt-2 ee-pick-stock" data-idx="${i}">Use Stock (Free)</button>
         </div>
@@ -1317,11 +1317,11 @@
       return;
     }
     const quote = state.production_cost_estimate || {};
-    const falLines = (quote.fal_scenes || []).map((scene) => `Scene ${scene.scene_number}: FAL ${scene.duration_seconds}s — ${scene.credits} credits`);
+    const falLines = (quote.fal_scenes || []).map((scene) => `Scene ${scene.scene_number}: AI video (${scene.duration_seconds}s) — ${scene.credits} credits`);
     const freeLines = (quote.free_scenes || []).map((scene) => `Scene ${scene.scene_number}: Free media — 0 credits`);
-    const breakdown = [...falLines, ...freeLines, `FAL scene subtotal: ${quote.fal_credits || 0} credits`, `Final video completion fee: ${quote.finishing_fee ?? 5} credits`, `TOTAL: ${quote.total_credits ?? state.credit_estimate ?? 5} credits`].join('\n');
+    const breakdown = [...falLines, ...freeLines, `AI video subtotal: ${quote.fal_credits || 0} credits`, `Video finishing: ${quote.finishing_fee ?? 5} credits`, `TOTAL: ${quote.total_credits ?? state.credit_estimate ?? 5} credits`].join('\n');
     const approvedCost = Number(quote.total_credits ?? state.credit_estimate ?? 5);
-    if (!window.confirm(`Review Educational Studio production cost before generation:\n\n${breakdown}\n\nGeneration starts only after you approve this estimate. Continue?`)) return;
+    if (!window.confirm(`Review the exact video production cost before continuing:\n\n${breakdown}\n\nProduction starts only after you approve this estimate. Continue?`)) return;
     const btn = $('eeProduceBtn');
     btn.disabled = true;
     const idemKey = `edu-prod-${projectId}-v${p.approved_version_id || p.current_version_number}-${Date.now()}`;
