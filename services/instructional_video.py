@@ -2224,7 +2224,18 @@ def run_pending_instructional_video_jobs() -> bool:
                     refund_exists = bool(parent_job.user_content_id) and CreditLedger.query.filter_by(
                         user_id=parent_job.user_id, reason=refund_key
                     ).first() is not None
-                    if refund_exists:
+                    linked_content = (
+                        db.session.get(UserContent, parent_job.user_content_id)
+                        if parent_job.user_content_id else None
+                    )
+                    try:
+                        linked_meta = json.loads(linked_content.content_metadata or "{}") if linked_content else {}
+                    except (TypeError, ValueError):
+                        linked_meta = {}
+                    # The refund ledger is authoritative; metadata is a secondary
+                    # durable signal written in the same refund transaction.
+                    refund_confirmed = refund_exists or bool(linked_meta.get("credit_refunded"))
+                    if refund_confirmed:
                         db.session.query(EduProductionJob).filter_by(id=parent_job.id).update(
                             {"credit_refunded": True}, synchronize_session=False
                         )
