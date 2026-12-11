@@ -1317,14 +1317,10 @@
       return;
     }
     const quote = state.production_cost_estimate || {};
-    const breakdown = [
-      `Selected duration: ${quote.duration_minutes || p.target_duration_minutes || 1} minute(s)`,
-      `Rate: ${quote.rate_per_minute || 10} credits per minute`,
-      `Final video production: ${quote.production_credits ?? quote.total_credits ?? state.credit_estimate ?? 10} credits`,
-      `Completion fee: included`,
-      `TOTAL: ${quote.total_credits ?? state.credit_estimate ?? 10} credits`,
-    ].join('\n');
-    const approvedCost = Number(quote.total_credits ?? state.credit_estimate ?? 10);
+    const falLines = (quote.fal_scenes || []).map((scene) => `Scene ${scene.scene_number}: FAL ${scene.duration_seconds}s — ${scene.credits} credits`);
+    const freeLines = (quote.free_scenes || []).map((scene) => `Scene ${scene.scene_number}: Free media — 0 credits`);
+    const breakdown = [...falLines, ...freeLines, `FAL scene subtotal: ${quote.fal_credits || 0} credits`, `Final video completion fee: ${quote.finishing_fee ?? 5} credits`, `TOTAL: ${quote.total_credits ?? state.credit_estimate ?? 5} credits`].join('\n');
+    const approvedCost = Number(quote.total_credits ?? state.credit_estimate ?? 5);
     if (!window.confirm(`Review Educational Studio production cost before generation:\n\n${breakdown}\n\nGeneration starts only after you approve this estimate. Continue?`)) return;
     const btn = $('eeProduceBtn');
     btn.disabled = true;
