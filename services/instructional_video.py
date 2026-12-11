@@ -1082,22 +1082,35 @@ def produce_instructional_videos(
             )
             if strict_two_category:
                 category = classify_educational_scene_media(sc)
-                if category == "image":
-                    img_prompt = build_educational_image_prompt(sc, course=course, lesson=lesson)
-                    asset_path = _generate_16_9_scene_image(img_prompt, master_prompt)
-                    is_video = False
-                else:
-                    if visual_mode == "hybrid":
-                        video_query = _compact_scene_video_query(sc, lesson or course)
-                        researched_video_path = os.path.join(temp_dir, f"researched_scene_{s_num}.mp4")
-                        attribution = _research_free_scene_video(video_query, researched_video_path, ffmpeg_exe=ffmpeg_exe)
-                        if attribution and os.path.isfile(researched_video_path):
-                            asset_path, is_video = researched_video_path, True
+                if visual_mode == "hybrid":
+                    # Cost-aware order: reuse relevant stock video first, then stock stills.
+                    # Only scenes that genuinely require motion may fall through to paid FAL.
+                    video_query = _compact_scene_video_query(sc, lesson or course)
+                    researched_video_path = os.path.join(temp_dir, f"researched_scene_{s_num}.mp4")
+                    attribution = _research_free_scene_video(
+                        video_query, researched_video_path, ffmpeg_exe=ffmpeg_exe
+                    )
+                    if attribution and os.path.isfile(researched_video_path):
+                        asset_path, is_video = researched_video_path, True
+
                     if not asset_path:
-                        # Strictly generate genuine moving footage via FAL (never replace failed video with image).
+                        image_query = _compact_scene_video_query(sc, lesson or course)
+                        researched_image_path = os.path.join(temp_dir, f"researched_scene_{s_num}.jpg")
+                        image_attribution = _research_free_scene_image(image_query, researched_image_path)
+                        if image_attribution and os.path.isfile(researched_image_path):
+                            attribution = image_attribution
+                            asset_path, is_video = researched_image_path, False
+
+                    if not asset_path and category == "image":
+                        img_prompt = build_educational_image_prompt(sc, course=course, lesson=lesson)
+                        asset_path = _generate_16_9_scene_image(img_prompt, master_prompt)
+                        is_video = False
+
+                    if not asset_path and category == "video":
+                        # Existing media could not explain this motion-critical scene.
                         vid_prompt = build_educational_video_prompt(sc, course=course, lesson=lesson)
                         fal_idem = f"script-studio:{job_content_id or uuid.uuid4().hex}:scene:{s_num}"
-                        logger.info("Submitting non-Kling FAL video generation for scene %s", s_num)
+                        logger.info("Submitting FAL only after free video and image search for scene %s", s_num)
                         fal_res = generate_educational_video_persistent(
                             user_id=user_id,
                             prompt=vid_prompt,
@@ -1120,6 +1133,43 @@ def produce_instructional_videos(
                             "media_job_id": fal_res.get("job_id"),
                             "validation": fal_res.get("validation"),
                         }
+
+                    if not asset_path:
+                        raise RuntimeError(
+                            f"No suitable visual could be prepared for educational scene {s_num}; "
+                            "stopping instead of silently substituting unrelated media."
+                        )
+                elif category == "image":
+                    img_prompt = build_educational_image_prompt(sc, course=course, lesson=lesson)
+                    asset_path = _generate_16_9_scene_image(img_prompt, master_prompt)
+                    is_video = False
+                else:
+                    # ai_video mode retains its existing FAL-only behavior.
+                    vid_prompt = build_educational_video_prompt(sc, course=course, lesson=lesson)
+                    fal_idem = f"script-studio:{job_content_id or uuid.uuid4().hex}:scene:{s_num}"
+                    logger.info("Submitting non-Kling FAL video generation for scene %s", s_num)
+                    fal_res = generate_educational_video_persistent(
+                        user_id=user_id,
+                        prompt=vid_prompt,
+                        idempotency_key=fal_idem,
+                        scene_number=s_num,
+                        user_content_id=job_content_id,
+                        duration_seconds=5,
+                        aspect_ratio="16:9",
+                        reuse_unchanged=True,
+                    )
+                    if not fal_res.get("success") or not fal_res.get("video_url"):
+                        raise RuntimeError(fal_res.get("error") or f"FAL video generation failed for scene {s_num}")
+                    dl_path = os.path.join(temp_dir, f"fal_scene_{s_num}.mp4")
+                    _download_scene_asset(fal_res["video_url"], dl_path)
+                    asset_path, is_video = dl_path, True
+                    fal_meta = {
+                        "url": fal_res["video_url"],
+                        "model_id": fal_res.get("model_id"),
+                        "provider_job_id": fal_res.get("provider_job_id"),
+                        "media_job_id": fal_res.get("job_id"),
+                        "validation": fal_res.get("validation"),
+                    }
             else:
                 demo_path = os.path.join(temp_dir, f"demo_scene_{s_num}.mp4")
                 if visual_mode != "demonstration":
