@@ -123,7 +123,8 @@ def test_real_ffmpeg_render_from_approved_edited_snapshot_and_immutability(monke
 
             approve_project_for_production(project, uid)
             ok, info = submit_approved_project_for_production(
-                app, project, uid, idempotency_key="real-render-idem-1", sync=False
+                app, project, uid, idempotency_key="real-render-idem-1", sync=False,
+                approved_credit_cost=estimate_educational_production_cost(build_project_snapshot(project))["total_credits"],
             )
             assert ok is True
             edu_job_id = info["edu_job_id"]
