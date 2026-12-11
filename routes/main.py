@@ -1324,9 +1324,12 @@ def studio_generation_monitor():
         except (TypeError, ValueError):
             pass
         parsed = parse_production_script(record.body or "")
+        legacy_outputs = meta.get("outputs") if isinstance(meta.get("outputs"), dict) else {}
+        if not legacy_outputs and record.file_url:
+            legacy_outputs = {"en": record.file_url}
         rows.append({
             "record": record, "meta": meta, "parsed": parsed,
-            "scenes": [], "outputs": meta.get("outputs") if isinstance(meta.get("outputs"), dict) else {},
+            "scenes": [], "outputs": legacy_outputs,
             "actual_durations": meta.get("actual_durations") if isinstance(meta.get("actual_durations"), dict) else {},
             "total_narration_words": 0, "username": record.user.username if record.user else "Unknown user",
             "email": record.user.email if record.user else "", "record_type": "Legacy saved generation",
