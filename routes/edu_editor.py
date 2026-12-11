@@ -30,6 +30,7 @@ from services.edu_editor import (
     delete_edu_scene,
     duplicate_edu_scene,
     generate_replacement_asset,
+    estimate_educational_production_cost,
     list_reusable_user_media,
     regenerate_scene_voiceover,
     reorder_edu_scenes,
@@ -435,6 +436,7 @@ def produce_project(project_id: int):
             current_user.id,
             idempotency_key=idempotency_key,
             sync=bool(payload.get("sync", False) and current_app.config.get("TESTING")),
+            approved_credit_cost=payload.get("approved_credit_cost"),
         )
         if not ok:
             status_code = int(info.pop("status_code", 400))
