@@ -1323,7 +1323,7 @@
       `Final video production: ${quote.production_credits ?? quote.total_credits ?? state.credit_estimate ?? 10} credits`,
       `Completion fee: included`,
       `TOTAL: ${quote.total_credits ?? state.credit_estimate ?? 10} credits`,
-    ].join('\\n');
+    ].join('\n');
     const approvedCost = Number(quote.total_credits ?? state.credit_estimate ?? 10);
     if (!window.confirm(`Review Educational Studio production cost before generation:\n\n${breakdown}\n\nGeneration starts only after you approve this estimate. Continue?`)) return;
     const btn = $('eeProduceBtn');
