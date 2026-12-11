@@ -593,3 +593,18 @@ def test_educational_video_production_cost_is_ten_credits_per_minute():
     assert calculate_educational_credit_cost(3) == 30
     assert calculate_educational_credit_cost(10) == 100
     assert calculate_educational_credit_cost(30) == 300
+
+def test_no_fal_approved_recovery_wrapper_never_enables_fal(monkeypatch):
+    import services.instructional_video as instructional_video
+
+    calls = []
+    monkeypatch.setattr(
+        instructional_video,
+        "produce_approved_edu_project",
+        lambda job_id, *, allow_fal_generation=True: calls.append((job_id, allow_fal_generation)) or {"ok": True},
+    )
+
+    result = instructional_video.recover_approved_edu_project_without_fal(1)
+
+    assert result == {"ok": True}
+    assert calls == [(1, False)]
