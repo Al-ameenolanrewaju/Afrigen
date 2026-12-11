@@ -597,7 +597,7 @@ def _compress_mp4_for_storage(local_mp4: str, size_limit_bytes: int) -> str:
         [ffmpeg_exe, "-i", local_mp4],
         capture_output=True, text=True, timeout=45,
     )
-    duration_match = re.search(r"Duration:\\s*(\\d+):(\\d+):(\\d+(?:\\.\\d+)?)", probe.stderr or "")
+    duration_match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", probe.stderr or "")
     if not duration_match:
         raise RuntimeError("Could not determine the 1080p master duration for Storage optimisation.")
     duration = (
