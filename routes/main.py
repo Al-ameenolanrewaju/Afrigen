@@ -1323,6 +1323,12 @@ def studio_generation_monitor():
                 meta = {}
         except (TypeError, ValueError):
             pass
+        # A completed recovery can retain a historical failure message. Only
+        # show legacy errors while the record itself is failed.
+        if (record.status or "").lower() != "failed":
+            meta.pop("error", None)
+            meta.pop("error_message", None)
+        meta["record_label"] = f"Legacy job #{record.id}"
         parsed = parse_production_script(record.body or "")
         legacy_outputs = meta.get("outputs") if isinstance(meta.get("outputs"), dict) else {}
         if not legacy_outputs and record.file_url:
@@ -1382,12 +1388,14 @@ def studio_generation_monitor():
             file_url=(content.file_url if content else None), body=(getattr(project, "prompt", None) if project else None) or snapshot.get("prompt") or "",
         )
         merged_meta = {**meta, "progress": 100 if job.status in {"ready", "completed"} else meta.get("progress", 0),
-                       "stage": job.status, "credit_cost": job.credit_cost,
+                       "stage": job.status, "record_label": f"Production #{job.id}",
+                       "production_job_id": int(job.id), "credit_cost": job.credit_cost,
                        "credit_charged": job.credit_charged, "credit_refunded": job.credit_refunded,
                        "target_duration_minutes": getattr(project, "target_duration_minutes", 3) if project else 3,
                        "visual_mode": getattr(project, "visual_mode", "hybrid") if project else "hybrid",
                        "language_mode": getattr(project, "language_mode", "en") if project else "en",
-                       "outputs": outputs, "error": job.error_message or meta.get("error")}
+                       "outputs": outputs,
+                       "error": (job.error_message or meta.get("error")) if job.status == "failed" else None}
         if content and content.id in linked_content_ids:
             # Linked legacy row is represented by this normalized production record.
             rows = [r for r in rows if getattr(r["record"], "id", None) != content.id]
@@ -1412,9 +1420,11 @@ def studio_generation_monitor():
             provider_used=job.provider or "media provider", file_url=media_url,
             body=job.prompt or (getattr(project, "prompt", "") if project else ""),
         )
-        meta = {"stage": job.status, "progress": 100 if job.status in {"completed", "ready"} else 0,
+        meta = {"stage": job.status, "record_label": f"Scene media #{job.id}",
+                "progress": 100 if job.status in {"completed", "ready"} else 0,
                 "credit_cost": job.credit_cost, "credit_charged": job.credit_charged,
-                "credit_refunded": job.credit_refunded, "error": job.error_message,
+                "credit_refunded": job.credit_refunded,
+                "error": job.error_message if job.status == "failed" else None,
                 "target_duration_minutes": getattr(project, "target_duration_minutes", 3) if project else 3,
                 "visual_mode": getattr(project, "visual_mode", "hybrid") if project else "hybrid",
                 "language_mode": getattr(project, "language_mode", "en") if project else "en",
