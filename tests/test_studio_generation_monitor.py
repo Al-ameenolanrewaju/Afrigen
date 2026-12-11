@@ -293,3 +293,16 @@ def test_educational_intelligence_monitor_includes_all_users_and_normalized_jobs
     assert "cdn.test/final.mp4" in html
     assert "cdn.test/scene.mp4" in html
     assert "Total generation records" in html
+
+    # The primary monitor URL must include the same cross-user normalized records.
+    primary_response = client.get("/admin/studio-generation-monitor")
+    assert primary_response.status_code == 200
+    primary_html = primary_response.get_data(as_text=True)
+    assert "Legacy lesson" in primary_html
+    assert "Normalized lesson" in primary_html
+    assert "learner_one" in primary_html
+    assert "learner_two" in primary_html
+    assert "Final video production" in primary_html
+    assert "Scene media generation" in primary_html
+    assert "cdn.test/final.mp4" in primary_html
+    assert "cdn.test/scene.mp4" in primary_html
