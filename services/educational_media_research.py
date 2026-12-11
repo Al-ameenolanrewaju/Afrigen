@@ -376,8 +376,8 @@ def search_educational_videos(query: str, limit: int = 8, timeout=(3, 5)) -> dic
     """Search verified moving-video providers with bounded timeouts and strict relevance checks."""
     query = _clean_query(query)
     providers = [
-        ("pexels", search_pexels_videos),
         ("pixabay", lambda q, limit=limit, timeout=timeout: search_pixabay(q, media_type="video", limit=limit, timeout=timeout)),
+        ("pexels", search_pexels_videos),
         ("wikimedia_commons", search_wikimedia_videos),
         ("nasa", search_nasa_videos),
         ("internet_archive", search_internet_archive_videos),
@@ -419,11 +419,11 @@ def search_educational_media(query: str, media_type: str = "all", limit: int = 8
     if media_type not in {"all", "image", "video"}:
         raise MediaResearchError("Media type must be all, image or video.")
     results: list[dict[str, Any]] = []
-    # Commons is the primary source for diagrams and technical reference images.
+    # Prefer the already-configured Pixabay library before other free sources.
+    results.extend(search_pixabay(query, media_type=media_type, limit=limit))
     results.extend(search_wikimedia(query, limit=limit))
     if media_type != "video":
         results.extend(search_openverse(query, media_type="images", limit=limit))
-    results.extend(search_pixabay(query, media_type=media_type, limit=limit))
 
     seen = set()
     unique = []
