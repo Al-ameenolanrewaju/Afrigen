@@ -89,7 +89,7 @@ def _naive_utcnow() -> datetime:
 
 
 def calculate_educational_credit_cost(target_duration_minutes: int) -> int:
-    """Legacy compatibility only; production billing uses per-scene estimates."""
+    """Educational Video production price: 10 credits per selected minute."""
     return max(1, int(target_duration_minutes or 1)) * 10
 
 
@@ -100,38 +100,64 @@ def calculate_fal_scene_credit_cost(duration_seconds: float) -> int:
 
 
 def estimate_educational_production_cost(snapshot: Dict[str, Any]) -> Dict[str, Any]:
-    """Estimate charges from the immutable scene snapshot before production is submitted."""
+    """Quote the final Educational Video at 10 credits per selected minute.
+
+    Per-scene AI replacement generation remains separately priced when the user
+    explicitly replaces an asset. The final production quote is duration-based
+    and is charged once; the completion fee is included in that price.
+    """
     from services.educational_video_gen import classify_educational_scene_media
 
     project = snapshot.get("project") or {}
+    scenes = snapshot.get("scenes") or []
+    duration_minutes = max(1, min(30, int(project.get("target_duration_minutes") or 1)))
+    production_credits = calculate_educational_credit_cost(duration_minutes)
     fal_scenes = []
     free_scenes = []
-    for index, scene in enumerate(snapshot.get("scenes") or [], start=1):
+
+    for index, scene in enumerate(scenes, start=1):
         asset = scene.get("active_asset") or {}
         source = str(asset.get("source_type") or "")
         if source and source != "generated_demo":
-            free_scenes.append({"scene_number": index, "reason": "selected or reusable media", "credits": 0})
+            free_scenes.append({
+                "scene_number": index,
+                "reason": "selected or reusable media",
+                "credits": 0,
+            })
             continue
         hint = ((asset.get("attribution") or {}).get("media_category"))
         category = classify_educational_scene_media(scene, explicit_hint=hint)
         if project.get("visual_mode") == "hybrid" and category == "video":
             duration = 10 if float(scene.get("duration_seconds") or 5) >= 9 else 5
-            cost = calculate_fal_scene_credit_cost(duration)
-            fal_scenes.append({"scene_number": index, "duration_seconds": duration, "credits": cost})
+            fal_scenes.append({
+                "scene_number": index,
+                "duration_seconds": duration,
+                "credits": 0,
+                "included_in_duration_price": True,
+            })
         else:
-            free_scenes.append({"scene_number": index, "reason": "free image/demo path", "credits": 0})
+            free_scenes.append({
+                "scene_number": index,
+                "reason": "free image/demo path",
+                "credits": 0,
+            })
 
-    fal_credits = sum(item["credits"] for item in fal_scenes)
-    finishing_fee = 5 if snapshot.get("scenes") else 0
     return {
+        "duration_minutes": duration_minutes,
+        "rate_per_minute": 10,
+        "pricing_basis": "10 credits per selected minute",
         "fal_scenes": fal_scenes,
         "free_scenes": free_scenes,
         "fal_scene_count": len(fal_scenes),
         "free_scene_count": len(free_scenes),
-        "fal_credits": fal_credits,
-        "finishing_fee": finishing_fee,
-        "total_credits": fal_credits + finishing_fee,
+        # Keep the legacy field for existing billing/refund code. It now holds
+        # the single duration-based production debit, not a per-scene subtotal.
+        "fal_credits": production_credits,
+        "production_credits": production_credits,
+        "finishing_fee": 0,
+        "total_credits": production_credits,
     }
+
 
 
 def _text_hash(value: str) -> str:
