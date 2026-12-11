@@ -467,7 +467,7 @@ def script_studio_generate():
 
     try:
         from services.educational_prompt import generate_educational_script, EducationalPromptError
-        from services.edu_editor import EduEditorError, calculate_educational_credit_cost, create_edu_project_from_script
+        from services.edu_editor import EduEditorError, build_project_snapshot, estimate_educational_production_cost, create_edu_project_from_script
 
         lesson = generate_educational_script(
             prompt, language_mode=language_mode,
@@ -485,7 +485,8 @@ def script_studio_generate():
             scene_media_hints=lesson.get("scene_media_hints"),
         )
         redirect_url = url_for("edu_editor.editor", project_id=project.id)
-        credit_cost = calculate_educational_credit_cost(target_duration_minutes)
+        cost_estimate = estimate_educational_production_cost(build_project_snapshot(project))
+        credit_cost = cost_estimate["total_credits"]
 
         # Optional one-prompt production path. The existing editor-first path remains
         # unchanged for customers who want to review and manually edit their lesson.
@@ -501,6 +502,7 @@ def script_studio_generate():
                 current_user.id,
                 idempotency_key=f"edu-prompt-direct:{project.id}",
                 sync=bool(current_app.config.get("TESTING")),
+                approved_credit_cost=payload.get("approved_credit_cost"),
             )
             if not queued:
                 status_code = int(production.pop("status_code", 400))
@@ -524,6 +526,7 @@ def script_studio_generate():
             "redirect_url": redirect_url,
             "scenes": len(project.scenes),
             "credit_cost": credit_cost,
+            "production_cost_estimate": cost_estimate,
             "status": project.status,
             "message": "Storyboard ready! Opening the Hybrid Educational Editor.",
         }), 201
