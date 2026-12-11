@@ -794,6 +794,12 @@ def _compress_mp4_for_storage(local_mp4: str, size_limit_bytes: int) -> str:
 
 
 
+class StorageDeliveryError(RuntimeError):
+    """A final-video Storage failure that can safely retry from saved scene assets."""
+
+    recoverable = True
+
+
 def _save_output_asset(local_mp4: str, filename: str) -> str:
     """Persist a finished MP4 to Supabase Storage, with provider/local fallbacks."""
     supabase_url = (os.environ.get("SUPABASE_URL") or "").rstrip("/")
@@ -846,7 +852,7 @@ def _save_output_asset(local_mp4: str, filename: str) -> str:
                 "Supabase Storage upload failed for instructional video: %s; response=%s",
                 exc, (response_body or "")[:2000],
             )
-            raise RuntimeError(
+            raise StorageDeliveryError(
                 f"Supabase Storage upload failed: {exc}; "
                 f"details={(response_body or 'no response body')[:1000]}"
             ) from exc
