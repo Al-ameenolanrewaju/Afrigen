@@ -39,42 +39,62 @@ logger = logging.getLogger(__name__)
 
 
 def _refund_script_studio_job(row, meta, reason="Educational Studio generation refund"):
-    """Refund the FAL-scene debit once, using a ledger key and a locked user row."""
+    """Refund the FAL-scene debit once and always synchronize its production job."""
     if not isinstance(meta, dict):
         meta = {}
     try:
-        cost = int(meta.get("credit_fal_cost", meta.get("credit_cost")) or 0)
-        if cost <= 0 or not meta.get("credit_charged") or meta.get("credit_refunded"):
-            return False
         from models import CreditLedger, EduProductionJob, User
+
         refund_reason = f"Educational Studio refund [job:{row.id}]"
-        # Serialize refunds for this user, then re-check the ledger while holding
-        # the row lock so concurrent recovery/failure handlers cannot refund twice.
+        production_job_id = meta.get("edu_production_job_id")
+        production_job = None
+        if production_job_id:
+            production_job = db.session.get(EduProductionJob, int(production_job_id))
+        if production_job is None:
+            production_job = EduProductionJob.query.filter_by(user_content_id=row.id).first()
+
+        # The ledger is authoritative: a prior refund still needs its parent
+        # production record synchronized, even if metadata was only partly saved.
+        prior_refund = CreditLedger.query.filter_by(
+            user_id=row.user_id, reason=refund_reason
+        ).first()
+        if prior_refund:
+            meta["credit_refunded"] = True
+            row.content_metadata = json.dumps(meta)
+            if production_job:
+                production_job.credit_refunded = True
+            return False
+
+        cost = int(meta.get("credit_fal_cost", meta.get("credit_cost")) or 0)
+        if cost <= 0 or not meta.get("credit_charged"):
+            if production_job:
+                production_job.credit_refunded = False
+            return False
+
         user = User.query.filter_by(id=row.user_id).with_for_update().first()
         if not user:
             logger.error("Cannot refund Script Studio job %s: user %s missing", row.id, row.user_id)
             return False
-        prior_refund = CreditLedger.query.filter_by(user_id=row.user_id, reason=refund_reason).first()
+
+        # Re-check after acquiring the user lock to serialize concurrent refunds.
+        prior_refund = CreditLedger.query.filter_by(
+            user_id=row.user_id, reason=refund_reason
+        ).first()
         if prior_refund:
             meta["credit_refunded"] = True
             row.content_metadata = json.dumps(meta)
-            refunded = False
-        else:
-            user.credits = int(user.credits or 0) + cost
-            db.session.add(CreditLedger(user_id=user.id, delta=cost, reason=refund_reason))
-            meta["credit_refunded"] = True
-            meta["credit_refund_reason"] = reason
-            row.content_metadata = json.dumps(meta)
-            refunded = True
-
-        # Keep the parent production record in sync with the authoritative refund
-        # ledger, even when a retry discovers that the refund was already applied.
-        production_job_id = meta.get("edu_production_job_id")
-        if production_job_id:
-            production_job = db.session.get(EduProductionJob, int(production_job_id))
             if production_job:
                 production_job.credit_refunded = True
-        return refunded
+            return False
+
+        user.credits = int(user.credits or 0) + cost
+        db.session.add(CreditLedger(user_id=user.id, delta=cost, reason=refund_reason))
+        meta["credit_refunded"] = True
+        meta["credit_refund_reason"] = reason
+        row.content_metadata = json.dumps(meta)
+        if production_job:
+            production_job.credit_refunded = True
+        return True
     except Exception:
         logger.exception("Script Studio credit refund failed for job %s", getattr(row, "id", None))
         raise
