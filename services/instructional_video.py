@@ -33,29 +33,67 @@ from typing import Dict, List, Optional, Tuple
 
 import requests
 
-from models import Notification, UserContent, db
+from models import CreditLedger, Notification, UserContent, db
 
 logger = logging.getLogger(__name__)
 
 
 def _refund_script_studio_job(row, meta, reason="Educational Studio generation refund"):
-    """Refund a charged Script Studio job once; metadata makes retries idempotent."""
+    """Refund the FAL-scene debit once and always synchronize its production job."""
     if not isinstance(meta, dict):
         meta = {}
     try:
-        cost = int(meta.get("credit_cost") or 0)
-        if cost <= 0 or not meta.get("credit_charged") or meta.get("credit_refunded"):
+        from models import CreditLedger, EduProductionJob, User
+
+        refund_reason = f"Educational Studio refund [job:{row.id}]"
+        production_job_id = meta.get("edu_production_job_id")
+        production_job = None
+        if production_job_id:
+            production_job = db.session.get(EduProductionJob, int(production_job_id))
+        if production_job is None:
+            production_job = EduProductionJob.query.filter_by(user_content_id=row.id).first()
+
+        # The ledger is authoritative: a prior refund still needs its parent
+        # production record synchronized, even if metadata was only partly saved.
+        prior_refund = CreditLedger.query.filter_by(
+            user_id=row.user_id, reason=refund_reason
+        ).first()
+        if prior_refund:
+            meta["credit_refunded"] = True
+            row.content_metadata = json.dumps(meta)
+            if production_job:
+                production_job.credit_refunded = True
             return False
-        from models import CreditLedger, User
-        user = db.session.get(User, row.user_id)
+
+        cost = int(meta.get("credit_fal_cost", meta.get("credit_cost")) or 0)
+        if cost <= 0 or not meta.get("credit_charged"):
+            if production_job:
+                production_job.credit_refunded = False
+            return False
+
+        user = User.query.filter_by(id=row.user_id).with_for_update().first()
         if not user:
             logger.error("Cannot refund Script Studio job %s: user %s missing", row.id, row.user_id)
             return False
+
+        # Re-check after acquiring the user lock to serialize concurrent refunds.
+        prior_refund = CreditLedger.query.filter_by(
+            user_id=row.user_id, reason=refund_reason
+        ).first()
+        if prior_refund:
+            meta["credit_refunded"] = True
+            row.content_metadata = json.dumps(meta)
+            if production_job:
+                production_job.credit_refunded = True
+            return False
+
         user.credits = int(user.credits or 0) + cost
-        db.session.add(CreditLedger(user_id=user.id, delta=cost, reason=f"{reason} (job {row.id})"))
+        db.session.add(CreditLedger(user_id=user.id, delta=cost, reason=refund_reason))
         meta["credit_refunded"] = True
         meta["credit_refund_reason"] = reason
         row.content_metadata = json.dumps(meta)
+        if production_job:
+            production_job.credit_refunded = True
         return True
     except Exception:
         logger.exception("Script Studio credit refund failed for job %s", getattr(row, "id", None))
@@ -1434,7 +1472,7 @@ def produce_approved_edu_project(edu_job_id: int, *, allow_fal_generation: bool 
     """Render an approved snapshot; allow_fal_generation=False is reserved for no-cost recovery."""
     import imageio_ffmpeg
     from flask import current_app, has_app_context
-    from models import EduMediaGenerationJob, EduProductionJob, EduProject
+    from models import CreditLedger, EduMediaGenerationJob, EduProductionJob, EduProject
 
     prod_job = db.session.get(EduProductionJob, edu_job_id)
     if not prod_job:
@@ -1755,6 +1793,31 @@ def produce_approved_edu_project(edu_job_id: int, *, allow_fal_generation: bool 
                 saved_url = _save_output_asset(master_local, filename)
             outputs[lang] = saved_url
 
+        # Collect the finishing fee only after every final MP4 has been validated
+        # and stored. A failed finalization rolls back this debit and refunds FAL costs.
+        if uc_id:
+            from services.credits import deduct_credits_atomic
+            uc_for_billing = db.session.get(UserContent, uc_id)
+            billing_meta = json.loads(uc_for_billing.content_metadata or "{}") if uc_for_billing else {}
+            finishing_fee = int(billing_meta.get("credit_finishing_fee") or 0)
+            finish_reason = f"Educational Studio finishing fee [job:{prod_job.id}]"
+            prior_finish = CreditLedger.query.filter_by(user_id=user_id, reason=finish_reason).first()
+            if finishing_fee > 0 and not prior_finish:
+                ok_finish, _finish_error = deduct_credits_atomic(
+                    user_id, finishing_fee, reason=finish_reason
+                )
+                if not ok_finish:
+                    raise RuntimeError(
+                        "The final 5-credit completion fee could not be collected. "
+                        "The video was not marked complete; FAL scene credits will be refunded."
+                    )
+            billing_meta["credit_finishing_charged"] = finishing_fee > 0 or bool(prior_finish)
+            billing_meta["credit_total_charged"] = (
+                int(billing_meta.get("credit_fal_cost") or 0)
+                + (finishing_fee if billing_meta["credit_finishing_charged"] else 0)
+            )
+            uc_for_billing.content_metadata = json.dumps(billing_meta)
+
         prod_job.status = "ready"
         prod_job.outputs_json = json.dumps(outputs)
         prod_job.completed_at = datetime.now(timezone.utc)
@@ -1824,12 +1887,50 @@ def produce_approved_edu_project(edu_job_id: int, *, allow_fal_generation: bool 
                     project.status = "failed"
                 if uc_row:
                     meta.update({"progress": 0, "stage": f"Failed: {exc}", "error": str(exc)})
-                    refunded = _refund_script_studio_job(uc_row, meta, "Educational Studio failed production refund")
-                    if refunded:
+                    refund_applied = _refund_script_studio_job(
+                        uc_row, meta, "Educational Studio failed production refund"
+                    )
+                    # The helper's return value confirms a new refund; metadata and
+                    # the unique ledger key cover retries where that refund already
+                    # existed before this failure handler ran.
+                    db.session.flush()
+                    refund_reason = f"Educational Studio refund [job:{uc_row.id}]"
+                    refund_recorded = CreditLedger.query.filter_by(
+                        user_id=uc_row.user_id, reason=refund_reason
+                    ).first() is not None
+                    refund_confirmed = bool(
+                        refund_applied or meta.get("credit_refunded") or refund_recorded
+                    )
+                    if refund_confirmed:
+                        # Persist the refund marker with an explicit UPDATE. The
+                        # refund helper may have loaded this same ORM row during
+                        # the failure transaction; a direct update avoids stale
+                        # identity-map state overwriting the marker on commit.
+                        db.session.query(EduProductionJob).filter(
+                            EduProductionJob.id == prod_job.id
+                        ).update(
+                            {"credit_refunded": True},
+                            synchronize_session=False,
+                        )
+                        db.session.expire(prod_job, ["credit_refunded"])
                         prod_job.credit_refunded = True
+                    else:
+                        prod_job.credit_refunded = False
                     uc_row.status = "failed"
                     uc_row.content_metadata = json.dumps(meta)
                 db.session.commit()
+                # Reconcile from the committed refund ledger in a fresh transaction.
+                # The ledger is the source of truth; never infer a refund from balance.
+                if uc_row:
+                    committed_refund = CreditLedger.query.filter_by(
+                        user_id=uc_row.user_id,
+                        reason=f"Educational Studio refund [job:{uc_row.id}]",
+                    ).first()
+                    if committed_refund:
+                        db.session.query(EduProductionJob).filter_by(
+                            id=edu_job_id
+                        ).update({"credit_refunded": True}, synchronize_session=False)
+                        db.session.commit()
         except Exception:
             if not is_recoverable:
                 db.session.rollback()
@@ -2110,6 +2211,38 @@ def run_pending_instructional_video_jobs() -> bool:
     except Exception as exc:
         db.session.rollback()
         logger.exception("Script Studio queue runner failed")
+        # Educational Editor has its own failure handler, which may already have
+        # committed the UserContent failure/refund before control reaches this
+        # queue boundary. Reconcile the parent job here from the durable refund
+        # ledger so a stale ORM instance cannot leave the parent flag false.
+        try:
+            if edu_job_id:
+                from models import CreditLedger, EduProductionJob
+                parent_job = db.session.get(EduProductionJob, int(edu_job_id))
+                if parent_job:
+                    refund_key = f"Educational Studio refund [job:{parent_job.user_content_id}]"
+                    refund_exists = bool(parent_job.user_content_id) and CreditLedger.query.filter_by(
+                        user_id=parent_job.user_id, reason=refund_key
+                    ).first() is not None
+                    linked_content = (
+                        db.session.get(UserContent, parent_job.user_content_id)
+                        if parent_job.user_content_id else None
+                    )
+                    try:
+                        linked_meta = json.loads(linked_content.content_metadata or "{}") if linked_content else {}
+                    except (TypeError, ValueError):
+                        linked_meta = {}
+                    # The refund ledger is authoritative; metadata is a secondary
+                    # durable signal written in the same refund transaction.
+                    refund_confirmed = refund_exists or bool(linked_meta.get("credit_refunded"))
+                    if refund_confirmed:
+                        db.session.query(EduProductionJob).filter_by(id=parent_job.id).update(
+                            {"credit_refunded": True}, synchronize_session=False
+                        )
+                        db.session.commit()
+        except Exception:
+            db.session.rollback()
+            logger.exception("Could not reconcile Educational Studio refund marker at queue boundary")
         try:
             failed_row = db.session.get(UserContent, job_id) if job_id else None
             if failed_row and (failed_row.source != "script_studio" or failed_row.status != "processing"):
@@ -2143,6 +2276,34 @@ def run_pending_instructional_video_jobs() -> bool:
         except Exception:
             db.session.rollback()
             logger.exception("Could not persist Script Studio queue failure state")
+
+        # Final reconciliation must run after the queue's own UserContent failure
+        # commit. That commit can flush a previously loaded identity-map instance;
+        # therefore re-read the linked content and refund ledger, then update the
+        # parent in a clean transaction as the final write in this failure path.
+        try:
+            if edu_job_id:
+                from models import CreditLedger, EduProductionJob
+                db.session.expire_all()
+                final_parent = db.session.get(EduProductionJob, int(edu_job_id))
+                if final_parent and final_parent.user_content_id:
+                    final_content = db.session.get(UserContent, final_parent.user_content_id)
+                    try:
+                        final_meta = json.loads(final_content.content_metadata or "{}") if final_content else {}
+                    except (TypeError, ValueError):
+                        final_meta = {}
+                    final_refund_key = f"Educational Studio refund [job:{final_parent.user_content_id}]"
+                    final_ledger = CreditLedger.query.filter_by(
+                        user_id=final_parent.user_id, reason=final_refund_key
+                    ).first()
+                    if final_ledger or final_meta.get("credit_refunded"):
+                        db.session.query(EduProductionJob).filter_by(
+                            id=final_parent.id
+                        ).update({"credit_refunded": True}, synchronize_session=False)
+                        db.session.commit()
+        except Exception:
+            db.session.rollback()
+            logger.exception("Final Educational Studio refund reconciliation failed")
         return False
     finally:
         db.session.remove()

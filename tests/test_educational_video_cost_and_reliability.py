@@ -24,7 +24,8 @@ from models import (
     db,
 )
 from services.edu_editor import (
-    calculate_educational_credit_cost,
+    calculate_fal_scene_credit_cost,
+    estimate_educational_production_cost,
     approve_project_for_production,
     create_edu_project_from_script,
     generate_replacement_asset,
@@ -471,12 +472,18 @@ On-Screen Callout: Output Verification
             )
             approve_project_for_production(proj, uid)
             ok, info = submit_approved_project_for_production(
-                app, proj, uid, idempotency_key="scene5-recovery-test", sync=False
+                app, proj, uid, idempotency_key="scene5-recovery-test", sync=False,
+                approved_credit_cost=estimate_educational_production_cost(__import__("services.edu_editor", fromlist=["build_project_snapshot"]).build_project_snapshot(proj))["total_credits"],
             )
             assert ok is True
             uc_id = info["job_id"]
             edu_job_id = info["edu_job_id"]
-            assert db.session.get(User, uid).credits == 40  # Charged 10 once
+            approved_cost = info["credit_cost"]
+            approved_estimate = estimate_educational_production_cost(
+                __import__("services.edu_editor", fromlist=["build_project_snapshot"]).build_project_snapshot(proj)
+            )
+            assert approved_cost == approved_estimate["total_credits"]
+            assert db.session.get(User, uid).credits == 50 - approved_estimate["fal_credits"]  # Finishing fee waits for final MP4
 
             # Pass 1: Scenes 1-4 succeed (1=image, 2=fal, 3=image, 4=fal), Scene 5 fails recoverably!
             assert run_pending_instructional_video_jobs() is False
@@ -486,7 +493,7 @@ On-Screen Callout: Output Verification
             assert uc.status == "pending_recovery"
             assert epj.status == "pending_recovery"
             assert epj.credit_refunded is False
-            assert db.session.get(User, uid).credits == 40  # No refund yet, no duplicate charge!
+            assert db.session.get(User, uid).credits == 50 - approved_estimate["fal_credits"]  # No refund or second charge during recovery!
             meta = json.loads(uc.content_metadata)
             assert set(meta["scene_assets"].keys()) == {"1", "2", "3", "4"}
             assert fal_calls_by_scene == [2, 4, 5]
@@ -502,7 +509,7 @@ On-Screen Callout: Output Verification
             assert uc_done.status == "ready"
             assert epj_done.status == "ready"
             assert fal_calls_by_scene == [5]  # ONLY scene 5 generated on recovery!
-            assert db.session.get(User, uid).credits == 40  # Still charged 10 total, zero extra deductions!
+            assert db.session.get(User, uid).credits == 50 - approved_cost  # FAL scenes plus one finishing fee; recovery does not charge twice.
 
             # Cleanup local rendered MP4 if written in TESTING mode
             outputs = json.loads(epj_done.outputs_json or "{}")
@@ -587,12 +594,11 @@ def test_editor_replacement_ai_video_uses_non_kling_fal_and_refunds_on_failure(m
         assert db.session.get(User, uid).credits == 20  # Deducted 10, refunded 10!
 
 
-def test_educational_video_production_cost_is_ten_credits_per_minute():
-    assert calculate_educational_credit_cost(1) == 10
-    assert calculate_educational_credit_cost(2) == 20
-    assert calculate_educational_credit_cost(3) == 30
-    assert calculate_educational_credit_cost(10) == 100
-    assert calculate_educational_credit_cost(30) == 300
+def test_educational_fal_scene_cost_scales_with_clip_duration():
+    assert calculate_fal_scene_credit_cost(5) == 15
+    assert calculate_fal_scene_credit_cost(10) == 25
+    assert calculate_fal_scene_credit_cost(15) == 35
+    assert calculate_fal_scene_credit_cost(20) == 45
 
 def test_no_fal_approved_recovery_wrapper_never_enables_fal(monkeypatch):
     import services.instructional_video as instructional_video

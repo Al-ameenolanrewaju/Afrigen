@@ -89,9 +89,49 @@ def _naive_utcnow() -> datetime:
 
 
 def calculate_educational_credit_cost(target_duration_minutes: int) -> int:
-    """Real FAL video production: 10 credits per selected minute."""
-    minutes = max(1, int(target_duration_minutes or 1))
-    return minutes * 10
+    """Legacy compatibility only; production billing uses per-scene estimates."""
+    return max(1, int(target_duration_minutes or 1)) * 10
+
+
+def calculate_fal_scene_credit_cost(duration_seconds: float) -> int:
+    """Educational Studio FAL pricing: 5 credits base + 2 credits per generated second."""
+    seconds = max(1, int(round(float(duration_seconds or 5))))
+    return 5 + (2 * seconds)
+
+
+def estimate_educational_production_cost(snapshot: Dict[str, Any]) -> Dict[str, Any]:
+    """Estimate charges from the immutable scene snapshot before production is submitted."""
+    from services.educational_video_gen import classify_educational_scene_media
+
+    project = snapshot.get("project") or {}
+    fal_scenes = []
+    free_scenes = []
+    for index, scene in enumerate(snapshot.get("scenes") or [], start=1):
+        asset = scene.get("active_asset") or {}
+        source = str(asset.get("source_type") or "")
+        if source and source != "generated_demo":
+            free_scenes.append({"scene_number": index, "reason": "selected or reusable media", "credits": 0})
+            continue
+        hint = ((asset.get("attribution") or {}).get("media_category"))
+        category = classify_educational_scene_media(scene, explicit_hint=hint)
+        if project.get("visual_mode") == "hybrid" and category == "video":
+            duration = 10 if float(scene.get("duration_seconds") or 5) >= 9 else 5
+            cost = calculate_fal_scene_credit_cost(duration)
+            fal_scenes.append({"scene_number": index, "duration_seconds": duration, "credits": cost})
+        else:
+            free_scenes.append({"scene_number": index, "reason": "free image/demo path", "credits": 0})
+
+    fal_credits = sum(item["credits"] for item in fal_scenes)
+    finishing_fee = 5 if snapshot.get("scenes") else 0
+    return {
+        "fal_scenes": fal_scenes,
+        "free_scenes": free_scenes,
+        "fal_scene_count": len(fal_scenes),
+        "free_scene_count": len(free_scenes),
+        "fal_credits": fal_credits,
+        "finishing_fee": finishing_fee,
+        "total_credits": fal_credits + finishing_fee,
+    }
 
 
 def _text_hash(value: str) -> str:
@@ -588,7 +628,8 @@ def serialize_edu_project(project: EduProject) -> Dict[str, Any]:
             "errors": validation_errors,
             "warnings": validation_warnings,
         },
-        "credit_estimate": calculate_educational_credit_cost(project.target_duration_minutes),
+        "credit_estimate": estimate_educational_production_cost(snapshot)["total_credits"],
+        "production_cost_estimate": estimate_educational_production_cost(snapshot),
         "pricing_options": {
             "ai_image_credits": AI_IMAGE_REPLACEMENT_COST,
             "ai_video_5s_credits": AI_VIDEO_5S_REPLACEMENT_COST,
@@ -1727,6 +1768,7 @@ def submit_approved_project_for_production(
     *,
     idempotency_key: str,
     sync: bool = False,
+    approved_credit_cost: Optional[int] = None,
 ) -> Tuple[bool, Dict[str, Any]]:
     """Create an immutable production snapshot, charge once idempotently, and enqueue rendering."""
     idem = (idempotency_key or "").strip()[:150]
@@ -1776,18 +1818,39 @@ def submit_approved_project_for_production(
     if not user:
         raise EduEditorError("User account not found.")
 
-    credit_cost = 0 if is_admin(user) else calculate_educational_credit_cost(project.target_duration_minutes)
+    cost_estimate = estimate_educational_production_cost(snapshot)
+    requested_approval = approved_credit_cost
+    if requested_approval is None:
+        raise EduEditorError("Please review and approve the production credit estimate before generation.")
+    try:
+        requested_approval = int(requested_approval)
+    except (TypeError, ValueError):
+        raise EduEditorError("Invalid production credit approval. Review the estimate and approve it again.")
+    if requested_approval != cost_estimate["total_credits"]:
+        raise EduEditorError("The production cost has changed. Review the updated estimate and approve it again.")
+    credit_cost = 0 if is_admin(user) else cost_estimate["total_credits"]
+    fal_credit_cost = 0 if is_admin(user) else cost_estimate["fal_credits"]
+    finishing_fee = 0 if is_admin(user) else cost_estimate["finishing_fee"]
     charged = False
-    if credit_cost > 0:
+    # Check the full approved quote, but collect only FAL scene costs now.
+    # The finishing fee is collected only after the final MP4 is validated and stored.
+    if credit_cost > 0 and int(user.credits or 0) < credit_cost:
+        db.session.rollback()
+        return False, {
+            "error": f"This video needs {credit_cost} credits. Please top up your balance and try again.",
+            "credit_cost": credit_cost,
+            "status_code": 402,
+        }
+    if fal_credit_cost > 0:
         ok_charge, err_charge = deduct_credits_atomic(
             user_id,
-            credit_cost,
-            reason=f"Educational Studio production ({project.target_duration_minutes} min) [{idem}]",
+            fal_credit_cost,
+            reason=f"Educational Studio FAL scenes [{idem}]",
         )
         if not ok_charge:
             db.session.rollback()
             return False, {
-                "error": f"This video needs {credit_cost} credits. Please top up your balance and try again.",
+                "error": f"The FAL scenes need {fal_credit_cost} credits. Please top up your balance and try again.",
                 "credit_cost": credit_cost,
                 "status_code": 402,
             }
@@ -1849,7 +1912,11 @@ def submit_approved_project_for_production(
         "scenes_count": len(snapshot.get("scenes") or []),
         "target_duration_minutes": int(project.target_duration_minutes or 3),
         "approved_timeline_seconds": round(total_duration, 2),
-        "credit_cost": credit_cost,
+        "credit_cost": fal_credit_cost,
+        "approved_total_credit_cost": credit_cost,
+        "credit_fal_cost": fal_credit_cost,
+        "credit_finishing_fee": finishing_fee,
+        "credit_finishing_charged": False,
         "credit_charged": charged,
         "credit_refunded": False,
         "edu_project_id": project.id,

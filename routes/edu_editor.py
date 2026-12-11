@@ -435,6 +435,7 @@ def produce_project(project_id: int):
             current_user.id,
             idempotency_key=idempotency_key,
             sync=bool(payload.get("sync", False) and current_app.config.get("TESTING")),
+            approved_credit_cost=payload.get("approved_credit_cost"),
         )
         if not ok:
             status_code = int(info.pop("status_code", 400))
