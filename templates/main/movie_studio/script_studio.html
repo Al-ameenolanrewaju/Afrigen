@@ -200,7 +200,7 @@
     const id = card.dataset.jobId;
     const poll = async () => {
       try {
-        const response = await fetch('/script-studio/jobs/' + id, {headers:{'Accept':'application/json'}});
+        const response = await fetch('{{ url_for("movie_studio.script_studio") }}/jobs/' + id, {headers:{'Accept':'application/json'}});
         if (!response.ok) return;
         const job = await response.json();
         const bar = card.querySelector('.edu-job-progress');

@@ -12,7 +12,42 @@ from services.instructional_video import (
     master_broadcast_mp4,
     parse_production_script,
     render_broadcast_scene_segment,
+    _storage_video_target_bitrate_kbps,
+    _save_output_asset,
 )
+
+def test_script_studio_storage_upload_retries_transient_response(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    source = tmp_path / "lesson.mp4"
+    source.write_bytes(b"valid-test-video-bytes")
+    monkeypatch.setenv("SUPABASE_URL", "https://project.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-role-test")
+    monkeypatch.setenv("SUPABASE_STORAGE_BUCKET", "generated-media")
+
+    responses = []
+    for status_code in (503, 200):
+        response = Mock()
+        response.status_code = status_code
+        response.raise_for_status.return_value = None
+        responses.append(response)
+
+    with patch("services.instructional_video.requests.post", side_effect=responses) as upload, \
+         patch("services.instructional_video.time.sleep"):
+        result = _save_output_asset(str(source), "retry-test.mp4")
+
+    assert result == "https://project.supabase.co/storage/v1/object/public/generated-media/instructional-videos/retry-test.mp4"
+    assert upload.call_count == 2
+
+
+def test_storage_video_bitrate_scales_with_duration_and_reserves_overhead():
+    short_video_bitrate = _storage_video_target_bitrate_kbps(60)
+    long_video_bitrate = _storage_video_target_bitrate_kbps(240)
+
+    assert short_video_bitrate > long_video_bitrate
+    assert long_video_bitrate >= 350
+    assert _storage_video_target_bitrate_kbps(240) == long_video_bitrate
+
 
 EDUMINDS_SAMPLE_SCRIPT = """====================================================================
 EDUMINDS VOCATIONAL VIDEO PRODUCTION & VOICEOVER SCRIPT (LEADDE.AI)
@@ -160,6 +195,8 @@ def test_script_studio_endpoints_and_dual_language_render(monkeypatch):
     assert "Educational Studio" in page_text
     assert heading_soup.select_one("#educationalPrompt") is not None
     assert heading_soup.select_one("#educationalGenerateButton") is not None
+    assert b"fetch('/movie-studio/script-studio/jobs/' + id" in page.data
+    assert b"fetch('/script-studio/jobs/' + id" not in page.data
     assert heading_soup.select_one("#sceneEditor") is None
 
     parse_resp = client.post("/movie-studio/script-studio/parse", json={"script": EDUMINDS_SAMPLE_SCRIPT})

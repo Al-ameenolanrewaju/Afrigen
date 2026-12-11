@@ -573,52 +573,140 @@ def master_broadcast_mp4(segment_paths: List[str], output_mp4: str, ffmpeg_exe: 
 # 5. End-to-End Instructional Production Orchestrator
 # ---------------------------------------------------------------------------
 
+def _storage_video_target_bitrate_kbps(
+    duration_seconds: float,
+    *,
+    size_limit_bytes: int = 40 * 1024 * 1024,
+    audio_bitrate_kbps: int = 96,
+) -> int:
+    """Calculate a conservative video bitrate that keeps the complete MP4 below Storage's cap."""
+    duration = float(duration_seconds or 0)
+    if duration <= 0:
+        raise ValueError("Cannot size-optimise a video without a valid duration.")
+    # Reserve 10% for container overhead and bitrate variance.
+    total_budget_kbps = (int(size_limit_bytes) * 8 * 0.90) / duration / 1000
+    return max(350, int(total_budget_kbps - int(audio_bitrate_kbps)))
+
+
+def _compress_mp4_for_storage(local_mp4: str, size_limit_bytes: int) -> str:
+    """Create a 1080p H.264/AAC upload copy using a duration-aware two-pass bitrate."""
+    import imageio_ffmpeg
+
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    probe = subprocess.run(
+        [ffmpeg_exe, "-i", local_mp4],
+        capture_output=True, text=True, timeout=45,
+    )
+    duration_match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", probe.stderr or "")
+    if not duration_match:
+        raise RuntimeError("Could not determine the 1080p master duration for Storage optimisation.")
+    duration = (
+        int(duration_match.group(1)) * 3600
+        + int(duration_match.group(2)) * 60
+        + float(duration_match.group(3))
+    )
+    audio_bitrate = 96
+    target_bitrate = _storage_video_target_bitrate_kbps(
+        duration, size_limit_bytes=size_limit_bytes, audio_bitrate_kbps=audio_bitrate
+    )
+    fd, output_path = tempfile.mkstemp(prefix="afrigen_storage_", suffix=".mp4")
+    os.close(fd)
+    try:
+        last_size = None
+        for attempt in range(3):
+            bitrate = max(350, int(target_bitrate * (0.85 ** attempt)))
+            with tempfile.TemporaryDirectory(prefix="afrigen_ffmpeg_pass_") as pass_dir:
+                passlog = os.path.join(pass_dir, "encode")
+                common = [
+                    ffmpeg_exe, "-y", "-i", local_mp4,
+                    "-map", "0:v:0",
+                    "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p",
+                    "-c:v", "libx264", "-preset", "fast",
+                    "-b:v", f"{bitrate}k", "-maxrate", f"{int(bitrate * 1.12)}k",
+                    "-bufsize", f"{bitrate * 2}k",
+                    "-profile:v", "high", "-level:v", "4.1",
+                    "-passlogfile", passlog, "-threads", "2",
+                ]
+                pass_one = subprocess.run(
+                    common + ["-pass", "1", "-an", "-f", "null", os.devnull],
+                    capture_output=True, text=True, timeout=900,
+                )
+                if pass_one.returncode != 0:
+                    raise RuntimeError(f"1080p size-optimization pass 1 failed: {(pass_one.stderr or '')[-800:]}")
+                pass_two = subprocess.run(
+                    common + [
+                        "-pass", "2", "-map", "0:a?", "-c:a", "aac",
+                        "-b:a", f"{audio_bitrate}k", "-ar", "48000", "-ac", "2",
+                        "-movflags", "+faststart", output_path,
+                    ],
+                    capture_output=True, text=True, timeout=900,
+                )
+                if pass_two.returncode != 0 or not os.path.isfile(output_path):
+                    raise RuntimeError(f"1080p size-optimization pass 2 failed: {(pass_two.stderr or '')[-800:]}")
+            last_size = os.path.getsize(output_path)
+            if last_size <= size_limit_bytes:
+                logger.info(
+                    "Optimized oversized 1080p master for Storage: duration_seconds=%.2f target_video_kbps=%s upload_bytes=%s",
+                    duration, bitrate, last_size,
+                )
+                return output_path
+        raise RuntimeError(
+            f"1080p MP4 remains above Storage limit after three bitrate-controlled encodes: "
+            f"{last_size} bytes (limit {size_limit_bytes})."
+        )
+    except Exception:
+        try:
+            os.remove(output_path)
+        except OSError:
+            pass
+        raise
+
+
 def _save_output_asset(local_mp4: str, filename: str) -> str:
     """Persist a finished MP4 to Supabase Storage, with provider/local fallbacks."""
     supabase_url = (os.environ.get("SUPABASE_URL") or "").rstrip("/")
     service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or ""
     bucket = (os.environ.get("SUPABASE_STORAGE_BUCKET") or "").strip()
     if supabase_url and service_key and bucket:
+        upload_copy = None
         try:
-            # Supabase Storage rejects oversized objects (413). Keep the 1080p
-            # master intact when it already fits; otherwise create a compact
-            # 1080p H.264/AAC upload copy before retrying Storage.
+            # Keep the original 1080p master untouched. Compress only a separate
+            # upload copy, sized from the actual duration to fit the 40 MiB cap.
             upload_path = local_mp4
-            upload_copy = None
             size_limit = 40 * 1024 * 1024
-            if os.path.getsize(local_mp4) > size_limit:
-                import imageio_ffmpeg
-                ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-                fd, upload_copy = tempfile.mkstemp(suffix=".mp4")
-                os.close(fd)
-                compact_cmd = [
-                    ffmpeg_exe, "-y", "-i", local_mp4,
-                    "-map", "0:v:0", "-map", "0:a?",
-                    "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p",
-                    "-c:v", "libx264", "-preset", "medium", "-crf", "29",
-                    "-maxrate", "1800k", "-bufsize", "3600k",
-                    "-profile:v", "high", "-level:v", "4.1",
-                    "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
-                    "-movflags", "+faststart", "-threads", "2", upload_copy,
-                ]
-                compact = subprocess.run(compact_cmd, capture_output=True, text=True, timeout=900)
-                if compact.returncode != 0 or not os.path.exists(upload_copy):
-                    raise RuntimeError(f"1080p size-optimization failed: {(compact.stderr or '')[-1000:]}")
-                optimized_size = os.path.getsize(upload_copy)
-                logger.info("Optimized oversized 1080p master for Storage: original_bytes=%s upload_bytes=%s", os.path.getsize(local_mp4), optimized_size)
-                if optimized_size > size_limit:
-                    raise RuntimeError(f"Optimized 1080p MP4 is still too large for Storage: {optimized_size} bytes (limit target {size_limit}).")
+            original_size = os.path.getsize(local_mp4)
+            if original_size > size_limit:
+                upload_copy = _compress_mp4_for_storage(local_mp4, size_limit)
                 upload_path = upload_copy
             object_path = "instructional-videos/" + filename
             endpoint = f"{supabase_url}/storage/v1/object/{bucket}/{object_path}"
-            with open(upload_path, "rb") as media_file:
-                response = requests.post(
-                    endpoint, data=media_file,
-                    headers={"apikey": service_key, "Authorization": f"Bearer {service_key}",
-                             "Content-Type": "video/mp4", "x-upsert": "true"},
-                    timeout=(30, 900),
-                )
-            response.raise_for_status()
+            transient_statuses = {408, 429, 500, 502, 503, 504}
+            for attempt in range(3):
+                try:
+                    with open(upload_path, "rb") as media_file:
+                        response = requests.post(
+                            endpoint, data=media_file,
+                            headers={"apikey": service_key, "Authorization": f"Bearer {service_key}",
+                                     "Content-Type": "video/mp4", "x-upsert": "true"},
+                            timeout=(30, 900),
+                        )
+                    if response.status_code in transient_statuses and attempt < 2:
+                        logger.warning(
+                            "Transient Supabase upload response %s for %s; retry %s/3",
+                            response.status_code, filename, attempt + 2,
+                        )
+                        time.sleep(2 ** attempt)
+                        continue
+                    response.raise_for_status()
+                    break
+                except requests.RequestException:
+                    if attempt >= 2:
+                        raise
+                    logger.warning(
+                        "Transient Supabase upload error for %s; retry %s/3",
+                        filename, attempt + 2, exc_info=True,
+                    )
+                    time.sleep(2 ** attempt)
             return f"{supabase_url}/storage/v1/object/public/{bucket}/{object_path}"
         except Exception as exc:
             response_body = getattr(locals().get("response"), "text", "")
@@ -626,18 +714,21 @@ def _save_output_asset(local_mp4: str, filename: str) -> str:
                 "Supabase Storage upload failed for instructional video: %s; response=%s",
                 exc, (response_body or "")[:2000],
             )
-            # A local Render filesystem is ephemeral; never return a URL that
-            # appears successful but will disappear on restart/redeploy.
             raise RuntimeError(
                 f"Supabase Storage upload failed: {exc}; "
                 f"details={(response_body or 'no response body')[:1000]}"
             ) from exc
+        finally:
+            if upload_copy:
+                try:
+                    os.remove(upload_copy)
+                except OSError:
+                    logger.warning("Could not remove temporary Storage upload copy %s", upload_copy)
 
-    if not (supabase_url and service_key and bucket):
-        raise RuntimeError(
-            "Cannot persist instructional video: SUPABASE_URL, "
-            "SUPABASE_SERVICE_ROLE_KEY and SUPABASE_STORAGE_BUCKET are required."
-        )
+    raise RuntimeError(
+        "Cannot persist instructional video: SUPABASE_URL, "
+        "SUPABASE_SERVICE_ROLE_KEY and SUPABASE_STORAGE_BUCKET are required."
+    )
 
 
 def _persist_scene_asset(local_path: str, scene_number: int, is_video: bool) -> Optional[str]:
