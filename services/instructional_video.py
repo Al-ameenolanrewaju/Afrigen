@@ -1858,9 +1858,17 @@ def produce_approved_edu_project(edu_job_id: int, *, allow_fal_generation: bool 
                 if uc_row:
                     meta.update({"progress": 0, "stage": f"Failed: {exc}", "error": str(exc)})
                     _refund_script_studio_job(uc_row, meta, "Educational Studio failed production refund")
-                    # Keep the production-job flag synchronized even when the
-                    # helper finds an already-posted refund ledger entry.
-                    prod_job.credit_refunded = bool(meta.get("credit_refunded"))
+                    # The unique ledger row is the durable source of truth. Read it
+                    # after the refund helper so the job flag remains correct even
+                    # if metadata was stale when failure handling began.
+                    from models import CreditLedger
+                    refund_reason = f"Educational Studio refund [job:{uc_row.id}]"
+                    refund_recorded = CreditLedger.query.filter_by(
+                        user_id=uc_row.user_id, reason=refund_reason
+                    ).first() is not None
+                    prod_job.credit_refunded = bool(
+                        meta.get("credit_refunded") or refund_recorded
+                    )
                     uc_row.status = "failed"
                     uc_row.content_metadata = json.dumps(meta)
                 db.session.commit()
