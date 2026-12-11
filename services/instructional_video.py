@@ -2199,6 +2199,27 @@ def run_pending_instructional_video_jobs() -> bool:
     except Exception as exc:
         db.session.rollback()
         logger.exception("Script Studio queue runner failed")
+        # Educational Editor has its own failure handler, which may already have
+        # committed the UserContent failure/refund before control reaches this
+        # queue boundary. Reconcile the parent job here from the durable refund
+        # ledger so a stale ORM instance cannot leave the parent flag false.
+        try:
+            if edu_job_id:
+                from models import CreditLedger, EduProductionJob
+                parent_job = db.session.get(EduProductionJob, int(edu_job_id))
+                if parent_job:
+                    refund_key = f"Educational Studio refund [job:{parent_job.user_content_id}]"
+                    refund_exists = bool(parent_job.user_content_id) and CreditLedger.query.filter_by(
+                        user_id=parent_job.user_id, reason=refund_key
+                    ).first() is not None
+                    if refund_exists:
+                        db.session.query(EduProductionJob).filter_by(id=parent_job.id).update(
+                            {"credit_refunded": True}, synchronize_session=False
+                        )
+                        db.session.commit()
+        except Exception:
+            db.session.rollback()
+            logger.exception("Could not reconcile Educational Studio refund marker at queue boundary")
         try:
             failed_row = db.session.get(UserContent, job_id) if job_id else None
             if failed_row and (failed_row.source != "script_studio" or failed_row.status != "processing"):
