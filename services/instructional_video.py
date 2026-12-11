@@ -680,49 +680,66 @@ def _compress_mp4_for_storage(local_mp4: str, size_limit_bytes: int) -> str:
     os.close(fd)
 
     def _single_pass_fallback(start_bitrate: int, previous_error: str) -> tuple[bool, int, str]:
+        """Try bounded one-pass encodes at 1080p, then 720p as a delivery fallback."""
         last_error = previous_error
         last_size = 0
-        for fallback_attempt in range(3):
-            bitrate = max(250, int(start_bitrate * (0.85 ** fallback_attempt)))
-            try:
-                if os.path.exists(output_path):
-                    os.remove(output_path)
-                command = [
-                    ffmpeg_exe, "-y", "-i", local_mp4,
-                    "-map", "0:v:0", "-map", "0:a?",
-                    "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p",
-                    "-c:v", "libx264", "-preset", "veryfast",
-                    "-b:v", f"{bitrate}k",
-                    "-maxrate", f"{int(bitrate * 1.08)}k",
-                    "-bufsize", f"{bitrate * 2}k",
-                    "-profile:v", "high", "-level:v", "4.1",
-                    "-c:a", "aac", "-b:a", f"{audio_bitrate}k",
-                    "-ar", "48000", "-ac", "2",
-                    "-movflags", "+faststart", "-threads", "2",
-                    output_path,
-                ]
-                result = subprocess.run(
-                    command, capture_output=True, text=True, timeout=900,
-                )
-                if result.returncode != 0:
-                    last_error = (result.stderr or f"FFmpeg exited with {result.returncode}")[-4000:]
-                    continue
-                if not os.path.isfile(output_path):
-                    last_error = "FFmpeg reported success but did not create the upload copy."
-                    continue
-                last_size = os.path.getsize(output_path)
-                if last_size <= size_limit_bytes and last_size > 0:
-                    logger.info(
-                        "Storage single-pass fallback succeeded: duration_seconds=%.2f bitrate_kbps=%s bytes=%s",
-                        duration, bitrate, last_size,
+        # Keep 1080p whenever possible. If the host's x264 build cannot finish
+        # that encode reliably, a 720p MP4 is preferable to losing the whole job.
+        for width, height in ((1920, 1080), (1280, 720)):
+            for fallback_attempt in range(4):
+                bitrate = max(220, int(start_bitrate * (0.82 ** fallback_attempt)))
+                try:
+                    if os.path.exists(output_path):
+                        os.remove(output_path)
+                    command = [
+                        ffmpeg_exe, "-y", "-i", local_mp4,
+                        "-map", "0:v:0", "-map", "0:a?",
+                        "-vf", (
+                            f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p"
+                        ),
+                        "-c:v", "libx264", "-preset", "ultrafast",
+                        "-b:v", f"{bitrate}k",
+                        "-maxrate", f"{int(bitrate * 1.08)}k",
+                        "-bufsize", f"{bitrate * 2}k",
+                        "-profile:v", "high", "-level:v", "4.1",
+                        "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-b:a", f"{audio_bitrate}k",
+                        "-ar", "48000", "-ac", "2",
+                        "-movflags", "+faststart", "-threads", "1",
+                        output_path,
+                    ]
+                    result = subprocess.run(
+                        command, capture_output=True, text=True, timeout=900,
                     )
-                    return True, last_size, ""
-                last_error = (
-                    f"Single-pass output is {last_size} bytes; Storage limit is {size_limit_bytes} bytes."
-                )
-            except Exception as fallback_exc:
-                last_error = str(fallback_exc)
-                logger.warning("Single-pass Storage fallback attempt %s failed: %s", fallback_attempt + 1, fallback_exc)
+                    if result.returncode != 0:
+                        last_error = (result.stderr or f"FFmpeg exited with {result.returncode}")[-4000:]
+                        logger.warning(
+                            "Storage fallback encode failed at %sp: attempt %s/4: %s",
+                            height, fallback_attempt + 1, last_error[-700:],
+                        )
+                        continue
+                    if not os.path.isfile(output_path):
+                        last_error = "FFmpeg reported success but did not create the upload copy."
+                        continue
+                    last_size = os.path.getsize(output_path)
+                    if 0 < last_size <= size_limit_bytes:
+                        logger.info(
+                            "Storage fallback succeeded: resolution=%sx%s duration_seconds=%.2f "
+                            "bitrate_kbps=%s upload_bytes=%s",
+                            width, height, duration, bitrate, last_size,
+                        )
+                        return True, last_size, ""
+                    last_error = (
+                        f"{width}x{height} single-pass output is {last_size} bytes; "
+                        f"Storage limit is {size_limit_bytes} bytes."
+                    )
+                except Exception as fallback_exc:
+                    last_error = str(fallback_exc)
+                    logger.warning(
+                        "Storage fallback attempt %s at %sp failed: %s",
+                        fallback_attempt + 1, height, fallback_exc,
+                    )
         return False, last_size, last_error
 
     try:
