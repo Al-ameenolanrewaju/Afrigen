@@ -30,7 +30,6 @@ from services.edu_editor import (
     delete_edu_scene,
     duplicate_edu_scene,
     generate_replacement_asset,
-    estimate_educational_production_cost,
     list_reusable_user_media,
     regenerate_scene_voiceover,
     reorder_edu_scenes,
