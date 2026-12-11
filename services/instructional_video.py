@@ -1629,20 +1629,36 @@ def produce_approved_edu_project(edu_job_id: int, *, allow_fal_generation: bool 
         saved_assets: Dict[str, Any] = dict(init_meta.get("scene_assets") or {})
         if not allow_fal_generation:
             # Recovery only: reuse completed scene media already persisted for this production.
+            # A failed production may have been retried as a new EduProductionJob
+            # while its already-paid FAL scene jobs remain linked to the earlier job.
+            # Recover by project + exact scene_id, not only by production-job id or
+            # scene_number (scene numbering can shift between snapshots).
             completed_media = EduMediaGenerationJob.query.filter_by(
-                edu_production_job_id=prod_job.id,
+                project_id=prod_job.project_id,
                 status="completed",
             ).filter(EduMediaGenerationJob.storage_url.isnot(None)).order_by(
-                EduMediaGenerationJob.scene_number.asc(), EduMediaGenerationJob.id.asc()
+                EduMediaGenerationJob.completed_at.asc(), EduMediaGenerationJob.id.asc()
             ).all()
+            snapshot_scene_indexes = {
+                int(scene.get("id")): index
+                for index, scene in enumerate(scenes, start=1)
+                if scene.get("id") is not None
+            }
             for media_job in completed_media:
-                scene_key = str(int(media_job.scene_number or 0))
+                scene_index = snapshot_scene_indexes.get(int(media_job.scene_id or 0))
+                if scene_index is None:
+                    # Legacy jobs without scene_id may only use their scene number
+                    # when their production job is this exact production.
+                    if media_job.edu_production_job_id == prod_job.id:
+                        scene_index = int(media_job.scene_number or 0)
+                scene_key = str(scene_index or 0)
                 if scene_key != "0" and scene_key not in saved_assets:
                     saved_assets[scene_key] = {
                         "url": media_job.storage_url,
                         "kind": "video",
                         "source": "existing_completed_media_job",
                         "media_job_id": media_job.id,
+                        "provider_job_id": media_job.provider_job_id,
                     }
         use_two_category_ai = (
             allow_fal_generation
