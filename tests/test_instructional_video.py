@@ -142,6 +142,46 @@ def test_storage_compression_fallback_encodes_valid_mp4_with_ffmpeg(monkeypatch,
             os.remove(output)
 
 
+
+def test_storage_compression_uses_720p_when_1080p_fallback_encoder_fails(monkeypatch, tmp_path):
+    """A broken 1080p x264 pass must not prevent a deliverable lower-res master."""
+    import imageio_ffmpeg
+    from services import instructional_video
+
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    source = tmp_path / "source-720-fallback.mp4"
+    subprocess.run(
+        [
+            ffmpeg_exe, "-y", "-f", "lavfi", "-i", "color=c=navy:s=640x360:d=2",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            str(source),
+        ],
+        check=True, capture_output=True,
+    )
+
+    real_run = subprocess.run
+
+    def fail_1080p_upload_fallback(command, **kwargs):
+        if "-pass" in command and command[command.index("-pass") + 1] == "2":
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr="simulated x264 pass-two failure")
+        if "-pass" not in command and any("scale=1920:1080" in str(arg) for arg in command):
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr="simulated 1080p encoder failure")
+        return real_run(command, **kwargs)
+
+    monkeypatch.setattr(instructional_video.subprocess, "run", fail_1080p_upload_fallback)
+    output = instructional_video._compress_mp4_for_storage(str(source), 8 * 1024 * 1024)
+
+    try:
+        assert os.path.isfile(output)
+        assert 0 < os.path.getsize(output) <= 8 * 1024 * 1024
+        probe = real_run([ffmpeg_exe, "-i", output], capture_output=True, text=True)
+        assert "1280x720" in probe.stderr
+        assert "Video: h264" in probe.stderr
+        assert source.exists()
+    finally:
+        if os.path.isfile(output):
+            os.remove(output)
+
 def test_storage_video_bitrate_scales_with_duration_and_reserves_overhead():
     short_video_bitrate = _storage_video_target_bitrate_kbps(60)
     long_video_bitrate = _storage_video_target_bitrate_kbps(240)
