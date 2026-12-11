@@ -40,6 +40,108 @@ def test_script_studio_storage_upload_retries_transient_response(monkeypatch, tm
     assert upload.call_count == 2
 
 
+def test_storage_delivery_error_is_recoverable_from_saved_scenes(monkeypatch, tmp_path):
+    from services import instructional_video
+
+    source = tmp_path / "oversized-master.mp4"
+    source.write_bytes(b"master")
+    monkeypatch.setenv("SUPABASE_URL", "https://project.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-role-test")
+    monkeypatch.setenv("SUPABASE_STORAGE_BUCKET", "generated-media")
+
+    real_getsize = os.path.getsize
+    monkeypatch.setattr(
+        instructional_video.os.path,
+        "getsize",
+        lambda path: 41 * 1024 * 1024 if str(path) == str(source) else real_getsize(path),
+    )
+    monkeypatch.setattr(
+        instructional_video,
+        "_compress_mp4_for_storage",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("simulated compression failure")),
+    )
+
+    try:
+        instructional_video._save_output_asset(str(source), "failed-upload.mp4")
+        assert False, "Storage failure should be raised"
+    except instructional_video.StorageDeliveryError as exc:
+        assert exc.recoverable is True
+        assert "simulated compression failure" in str(exc)
+
+
+def test_storage_compression_falls_back_when_two_pass_second_pass_fails(monkeypatch, tmp_path):
+    import imageio_ffmpeg
+    from types import SimpleNamespace
+    from services import instructional_video
+
+    source = tmp_path / "large-master.mp4"
+    source.write_bytes(b"master-video")
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        if "-i" in command and command.index("-i") == 1 and len(command) == 3:
+            return SimpleNamespace(returncode=1, stderr="Duration: 00:00:10.00")
+        if "-pass" in command and command[command.index("-pass") + 1] == "1":
+            return SimpleNamespace(returncode=0, stderr="")
+        if "-pass" in command and command[command.index("-pass") + 1] == "2":
+            return SimpleNamespace(returncode=1, stderr="x264 pass two failed\nConversion failed!")
+        output_path = command[-1]
+        with open(output_path, "wb") as output:
+            output.write(b"compressed-1080p-video")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(imageio_ffmpeg, "get_ffmpeg_exe", lambda: "ffmpeg-test")
+    monkeypatch.setattr(instructional_video.subprocess, "run", fake_run)
+
+    compressed = instructional_video._compress_mp4_for_storage(str(source), 1024 * 1024)
+
+    assert os.path.isfile(compressed)
+    assert os.path.getsize(compressed) > 0
+    assert source.read_bytes() == b"master-video"
+    fallback_commands = [cmd for cmd in calls if "-pass" not in cmd]
+    assert fallback_commands
+    assert "-b:v" in fallback_commands[-1]
+    assert "-movflags" in fallback_commands[-1]
+    os.remove(compressed)
+
+
+def test_storage_compression_fallback_encodes_valid_mp4_with_ffmpeg(monkeypatch, tmp_path):
+    import imageio_ffmpeg
+    from services import instructional_video
+
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    source = tmp_path / "source.mp4"
+    subprocess.run(
+        [
+            ffmpeg_exe, "-y", "-f", "lavfi", "-i", "color=c=navy:s=640x360:d=2",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            str(source),
+        ],
+        check=True, capture_output=True,
+    )
+
+    real_run = subprocess.run
+    def fail_only_second_pass(command, **kwargs):
+        if "-pass" in command and command[command.index("-pass") + 1] == "2":
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr="simulated pass 2 failure")
+        return real_run(command, **kwargs)
+
+    monkeypatch.setattr(instructional_video.subprocess, "run", fail_only_second_pass)
+    output = instructional_video._compress_mp4_for_storage(str(source), 8 * 1024 * 1024)
+
+    try:
+        assert os.path.isfile(output)
+        assert 0 < os.path.getsize(output) <= 8 * 1024 * 1024
+        probe = real_run([ffmpeg_exe, "-i", output], capture_output=True, text=True)
+        assert "1920x1080" in probe.stderr
+        assert "Video: h264" in probe.stderr
+        assert source.exists()
+    finally:
+        if os.path.isfile(output):
+            os.remove(output)
+
+
 def test_storage_video_bitrate_scales_with_duration_and_reserves_overhead():
     short_video_bitrate = _storage_video_target_bitrate_kbps(60)
     long_video_bitrate = _storage_video_target_bitrate_kbps(240)

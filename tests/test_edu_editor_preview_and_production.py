@@ -361,6 +361,11 @@ def test_successful_production_charges_finishing_fee_once(monkeypatch):
         finish_reason = f"Educational Studio finishing fee [job:{job.id}]"
         finish = CreditLedger.query.filter_by(user_id=uid, reason=finish_reason).first()
         assert job.status == "ready"
+        assert content.status == "ready"
+        saved_outputs = json.loads(job.outputs_json or "{}")
+        assert saved_outputs.get("en")
+        assert content.file_url == saved_outputs.get("en")
+        assert metadata.get("outputs", {}).get("en") == saved_outputs.get("en")
         assert metadata["credit_finishing_charged"] is True
         assert finish is not None and finish.delta == -5
         assert CreditLedger.query.filter_by(user_id=uid, reason=finish_reason).count() == 1
