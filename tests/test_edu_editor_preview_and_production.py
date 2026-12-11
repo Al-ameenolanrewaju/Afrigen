@@ -257,7 +257,7 @@ def test_failed_hybrid_production_refunds_credits_once(monkeypatch):
         assert db.session.get(EduProductionJob, info["edu_job_id"]).credit_refunded is True
 
 
-def test_failed_production_without_a_fal_debit_does_not_refund(monkeypatch):
+def test_failed_production_without_fal_scenes_refunds_duration_price(monkeypatch):
     with app.app_context():
         director = User(username="no_debit_dir", email="no-debit@afrigen.com", password="x", plan="director", credits=30)
         db.session.add(director)
@@ -269,13 +269,14 @@ def test_failed_production_without_a_fal_debit_does_not_refund(monkeypatch):
         )
         approve_project_for_production(project, uid)
         quote = estimate_educational_production_cost(build_project_snapshot(project))
-        assert quote["fal_credits"] == 0
+        assert quote["fal_credits"] == quote["total_credits"] == 10
+        assert quote["finishing_fee"] == 0
         ok, info = submit_approved_project_for_production(
             app, project, uid, idempotency_key="no-debit-failure", sync=False,
             approved_credit_cost=quote["total_credits"],
         )
         assert ok is True
-        assert db.session.get(User, uid).credits == 30
+        assert db.session.get(User, uid).credits == 20  # 10 credits charged for the selected minute
 
         monkeypatch.setattr("services.educational_video_gen.is_educational_fal_enabled", lambda: False)
         monkeypatch.setattr(
@@ -288,18 +289,19 @@ def test_failed_production_without_a_fal_debit_does_not_refund(monkeypatch):
         job = db.session.get(EduProductionJob, info["edu_job_id"])
         content = db.session.get(UserContent, info["job_id"])
         metadata = json.loads(content.content_metadata or "{}")
-        assert db.session.get(User, uid).credits == 30
-        assert job.credit_refunded is False
-        assert metadata["credit_refunded"] is False
-        assert CreditLedger.query.filter_by(
+        assert db.session.get(User, uid).credits == 30  # The 10-credit production debit was refunded once
+        assert job.credit_refunded is True
+        assert metadata["credit_refunded"] is True
+        refund = CreditLedger.query.filter_by(
             user_id=uid, reason=f"Educational Studio refund [job:{content.id}]"
-        ).count() == 0
+        ).one()
+        assert refund.delta == 10
         assert CreditLedger.query.filter_by(
             user_id=uid, reason=f"Educational Studio finishing fee [job:{job.id}]"
         ).count() == 0
 
 
-def test_successful_production_charges_finishing_fee_once(monkeypatch):
+def test_successful_production_charges_duration_price_once(monkeypatch):
     with app.app_context():
         director = User(username="success_dir", email="success@afrigen.com", password="x", plan="director", credits=60)
         db.session.add(director)
@@ -361,10 +363,11 @@ def test_successful_production_charges_finishing_fee_once(monkeypatch):
         finish_reason = f"Educational Studio finishing fee [job:{job.id}]"
         finish = CreditLedger.query.filter_by(user_id=uid, reason=finish_reason).first()
         assert job.status == "ready"
-        assert metadata["credit_finishing_charged"] is True
-        assert finish is not None and finish.delta == -5
-        assert CreditLedger.query.filter_by(user_id=uid, reason=finish_reason).count() == 1
-        assert db.session.get(User, uid).credits == 60 - quote["fal_credits"] - 5
+        assert metadata["credit_finishing_charged"] is False
+        assert finish is None
+        assert CreditLedger.query.filter_by(user_id=uid, reason=finish_reason).count() == 0
+        assert metadata["credit_total_charged"] == quote["total_credits"] == 10
+        assert db.session.get(User, uid).credits == 60 - quote["total_credits"]
 
         for output_set in (first_outputs, json.loads(job.outputs_json or "{}")):
             for output_url in output_set.values():
