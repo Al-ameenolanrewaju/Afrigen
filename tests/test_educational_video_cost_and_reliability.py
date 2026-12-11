@@ -493,7 +493,7 @@ On-Screen Callout: Output Verification
             assert uc.status == "pending_recovery"
             assert epj.status == "pending_recovery"
             assert epj.credit_refunded is False
-            assert db.session.get(User, uid).credits == 50 - approved_cost  # No refund yet, no duplicate charge!
+            assert db.session.get(User, uid).credits == 50 - approved_estimate["fal_credits"]  # No refund or second charge during recovery!
             meta = json.loads(uc.content_metadata)
             assert set(meta["scene_assets"].keys()) == {"1", "2", "3", "4"}
             assert fal_calls_by_scene == [2, 4, 5]
@@ -509,7 +509,7 @@ On-Screen Callout: Output Verification
             assert uc_done.status == "ready"
             assert epj_done.status == "ready"
             assert fal_calls_by_scene == [5]  # ONLY scene 5 generated on recovery!
-            assert db.session.get(User, uid).credits == 50 - approved_cost  # Recovery reuses the original approved charge; no second deduction.
+            assert db.session.get(User, uid).credits == 50 - approved_cost  # FAL scenes plus one finishing fee; recovery does not charge twice.
 
             # Cleanup local rendered MP4 if written in TESTING mode
             outputs = json.loads(epj_done.outputs_json or "{}")
