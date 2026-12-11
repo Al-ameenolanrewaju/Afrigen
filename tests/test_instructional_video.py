@@ -40,6 +40,35 @@ def test_script_studio_storage_upload_retries_transient_response(monkeypatch, tm
     assert upload.call_count == 2
 
 
+def test_storage_delivery_error_is_recoverable_from_saved_scenes(monkeypatch, tmp_path):
+    from services import instructional_video
+
+    source = tmp_path / "oversized-master.mp4"
+    source.write_bytes(b"master")
+    monkeypatch.setenv("SUPABASE_URL", "https://project.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-role-test")
+    monkeypatch.setenv("SUPABASE_STORAGE_BUCKET", "generated-media")
+
+    real_getsize = os.path.getsize
+    monkeypatch.setattr(
+        instructional_video.os.path,
+        "getsize",
+        lambda path: 41 * 1024 * 1024 if str(path) == str(source) else real_getsize(path),
+    )
+    monkeypatch.setattr(
+        instructional_video,
+        "_compress_mp4_for_storage",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("simulated compression failure")),
+    )
+
+    try:
+        instructional_video._save_output_asset(str(source), "failed-upload.mp4")
+        assert False, "Storage failure should be raised"
+    except instructional_video.StorageDeliveryError as exc:
+        assert exc.recoverable is True
+        assert "simulated compression failure" in str(exc)
+
+
 def test_storage_compression_falls_back_when_two_pass_second_pass_fails(monkeypatch, tmp_path):
     import imageio_ffmpeg
     from types import SimpleNamespace
