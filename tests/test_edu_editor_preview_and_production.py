@@ -14,6 +14,8 @@ from services.edu_editor import (
     create_edu_project_from_script,
     save_edu_project,
     submit_approved_project_for_production,
+    estimate_educational_production_cost,
+    build_project_snapshot,
 )
 from services.instructional_video import probe_media_duration, run_pending_instructional_video_jobs
 
@@ -184,10 +186,11 @@ def test_failed_hybrid_production_refunds_credits_once(monkeypatch):
         )
         approve_project_for_production(project, uid)
         ok, info = submit_approved_project_for_production(
-            app, project, uid, idempotency_key="fail-render-idem-1", sync=False
+            app, project, uid, idempotency_key="fail-render-idem-1", sync=False,
+            approved_credit_cost=estimate_educational_production_cost(build_project_snapshot(project))["total_credits"],
         )
         assert ok is True
-        assert db.session.get(User, uid).credits == 20  # 10 credits charged
+        assert db.session.get(User, uid).credits == 30 - info["credit_cost"]  # Approved scene estimate charged
 
         monkeypatch.setattr(
             "services.instructional_video._generate_demonstration_scene_video",
