@@ -33,26 +33,32 @@ from typing import Dict, List, Optional, Tuple
 
 import requests
 
-from models import Notification, UserContent, db
+from models import CreditLedger, Notification, UserContent, db
 
 logger = logging.getLogger(__name__)
 
 
 def _refund_script_studio_job(row, meta, reason="Educational Studio generation refund"):
-    """Refund a charged Script Studio job once; metadata makes retries idempotent."""
+    """Refund the FAL-scene debit once, using a ledger key and a locked user row."""
     if not isinstance(meta, dict):
         meta = {}
     try:
-        cost = int(meta.get("credit_cost") or 0)
+        cost = int(meta.get("credit_fal_cost", meta.get("credit_cost")) or 0)
         if cost <= 0 or not meta.get("credit_charged") or meta.get("credit_refunded"):
             return False
         from models import CreditLedger, User
-        user = db.session.get(User, row.user_id)
+        refund_reason = f"Educational Studio refund [job:{row.id}]"
+        prior_refund = CreditLedger.query.filter_by(user_id=row.user_id, reason=refund_reason).first()
+        if prior_refund:
+            meta["credit_refunded"] = True
+            row.content_metadata = json.dumps(meta)
+            return False
+        user = User.query.filter_by(id=row.user_id).with_for_update().first()
         if not user:
             logger.error("Cannot refund Script Studio job %s: user %s missing", row.id, row.user_id)
             return False
         user.credits = int(user.credits or 0) + cost
-        db.session.add(CreditLedger(user_id=user.id, delta=cost, reason=f"{reason} (job {row.id})"))
+        db.session.add(CreditLedger(user_id=user.id, delta=cost, reason=refund_reason))
         meta["credit_refunded"] = True
         meta["credit_refund_reason"] = reason
         row.content_metadata = json.dumps(meta)
@@ -1754,6 +1760,31 @@ def produce_approved_edu_project(edu_job_id: int, *, allow_fal_generation: bool 
             else:
                 saved_url = _save_output_asset(master_local, filename)
             outputs[lang] = saved_url
+
+        # Collect the finishing fee only after every final MP4 has been validated
+        # and stored. A failed finalization rolls back this debit and refunds FAL costs.
+        if uc_id:
+            from services.credits import deduct_credits_atomic
+            uc_for_billing = db.session.get(UserContent, uc_id)
+            billing_meta = json.loads(uc_for_billing.content_metadata or "{}") if uc_for_billing else {}
+            finishing_fee = int(billing_meta.get("credit_finishing_fee") or 0)
+            finish_reason = f"Educational Studio finishing fee [job:{prod_job.id}]"
+            prior_finish = CreditLedger.query.filter_by(user_id=user_id, reason=finish_reason).first()
+            if finishing_fee > 0 and not prior_finish:
+                ok_finish, _finish_error = deduct_credits_atomic(
+                    user_id, finishing_fee, reason=finish_reason
+                )
+                if not ok_finish:
+                    raise RuntimeError(
+                        "The final 5-credit completion fee could not be collected. "
+                        "The video was not marked complete; FAL scene credits will be refunded."
+                    )
+            billing_meta["credit_finishing_charged"] = finishing_fee > 0 or bool(prior_finish)
+            billing_meta["credit_total_charged"] = (
+                int(billing_meta.get("credit_fal_cost") or 0)
+                + (finishing_fee if billing_meta["credit_finishing_charged"] else 0)
+            )
+            uc_for_billing.content_metadata = json.dumps(billing_meta)
 
         prod_job.status = "ready"
         prod_job.outputs_json = json.dumps(outputs)
