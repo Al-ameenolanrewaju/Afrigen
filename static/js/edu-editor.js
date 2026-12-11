@@ -285,7 +285,7 @@
       const assetBadge = asset
         ? (asset.is_ai_generated ? '<span class="ee-mini-badge ai">AI Asset</span>'
           : asset.source_type === 'uploaded' ? '<span class="ee-mini-badge ok">Uploaded</span>'
-          : asset.source_type === 'stock_search' ? '<span class="ee-mini-badge ok">Stock</span>'
+          : asset.source_type === 'stock_search' ? '<span class="ee-mini-badge ok">Library</span>'
           : '<span class="ee-mini-badge">Demo</span>')
         : '<span class="ee-mini-badge warn">Missing Media</span>';
 
@@ -371,7 +371,7 @@
     const asset = sc.active_asset;
     if ($('eeActiveAssetTitle')) $('eeActiveAssetTitle').textContent = asset ? (asset.title || asset.source_type) : 'No asset selected';
     if ($('eeActiveAssetSourceBadge')) {
-      $('eeActiveAssetSourceBadge').textContent = asset ? (({uploaded:'Your upload',stock_search:'Library media',existing_library:'Saved media',generated_demo:'Demo visual'}[asset.source_type] || 'Saved media') : 'missing';
+      $('eeActiveAssetSourceBadge').textContent = asset ? ({uploaded:'Your upload',stock_search:'Library media',existing_library:'Saved media',generated_demo:'Demo visual'}[asset.source_type] || 'Saved media') : 'missing';
     }
     if ($('eeClearOverlayBtn')) {
       $('eeClearOverlayBtn').classList.toggle('d-none', !sc.overlay_asset_id);
@@ -1196,7 +1196,7 @@
                 : `<img src="${esc(item.preview_url || item.download_url)}" alt="${esc(item.title)}" style="object-fit:cover;">`}
             </div>
             <div class="small fw-semibold text-truncate">${esc(item.title)}</div>
-            <div class="text-muted" style="font-size:.7rem;">${'Library media'} · ${esc(item.license || 'Licensed')} · 0 cr</div>
+            <div class="text-muted" style="font-size:.7rem;">Library media · ${esc(item.license || 'Licensed')} · 0 cr</div>
           </div>
           <button type="button" class="btn btn-sm btn-outline-warning mt-2 ee-pick-stock" data-idx="${i}">Use Stock (Free)</button>
         </div>
