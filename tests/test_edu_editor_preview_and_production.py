@@ -191,7 +191,8 @@ def test_failed_hybrid_production_refunds_credits_once(monkeypatch):
             approved_credit_cost=estimate_educational_production_cost(build_project_snapshot(project))["total_credits"],
         )
         assert ok is True
-        assert db.session.get(User, uid).credits == 30 - info["credit_cost"]  # Approved scene estimate charged
+        quote = estimate_educational_production_cost(build_project_snapshot(project))
+        assert db.session.get(User, uid).credits == 30 - quote["fal_credits"]  # FAL scene costs charged; finishing fee deferred
 
         monkeypatch.setattr(
             "services.instructional_video._generate_demonstration_scene_video",
