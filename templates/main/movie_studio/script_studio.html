@@ -123,7 +123,7 @@
               <div class="text-white fw-semibold">{{ row.title }}</div>
               <div class="edu-muted small">{{ row.summary or 'Educational lesson' }}</div>
             </div>
-            <span class="badge {% if row.status == 'ready' %}bg-success{% elif row.status == 'failed' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ row.status|upper }}</span>
+            <span class="badge edu-job-status {% if row.status == 'ready' %}bg-success{% elif row.status == 'failed' %}bg-danger{% else %}bg-warning text-dark{% endif %}" data-job-status>{{ row.status|upper }}</span>
           </div>
           {% if row.status in ['queued', 'processing'] %}
             <div class="small text-info mt-2 edu-job-stage">{{ meta.stage or 'Preparing your lesson...' }}</div>
@@ -198,9 +198,141 @@
 
   document.querySelectorAll('.edu-job[data-job-id]').forEach(card => {
     const id = card.dataset.jobId;
+    let pollTimer = null;
+    let polling = false;
+
+    const renderCompletedJob = (job) => {
+      const statusBadge = card.querySelector('[data-job-status]');
+      if (statusBadge) {
+        statusBadge.textContent = 'READY';
+        statusBadge.className = 'badge edu-job-status bg-success';
+      }
+      card.querySelector('.edu-job-stage')?.remove();
+      card.querySelector('.progress')?.remove();
+      card.querySelector('.edu-job-percent')?.remove();
+
+      const existingOutput = card.querySelector('.edu-job-terminal-content');
+      if (existingOutput) existingOutput.remove();
+      const content = document.createElement('div');
+      content.className = 'edu-job-terminal-content';
+
+      const outputs = job.outputs && typeof job.outputs === 'object' ? job.outputs : {};
+      Object.entries(outputs).forEach(([language, mediaUrl]) => {
+        if (typeof mediaUrl !== 'string' || !mediaUrl.startsWith('https://')) return;
+        const label = document.createElement('div');
+        label.className = 'edu-output-label';
+        label.textContent = language.toUpperCase() + ' · FINAL';
+        content.appendChild(label);
+
+        const preview = document.createElement('div');
+        preview.className = 'edu-video-preview';
+        const video = document.createElement('video');
+        video.controls = true;
+        video.playsInline = true;
+        video.preload = 'none';
+        video.setAttribute('aria-label', (job.title || 'Educational video') + ' — ' + language.toUpperCase());
+        const source = document.createElement('source');
+        source.src = mediaUrl;
+        source.type = 'video/mp4';
+        video.appendChild(source);
+        preview.appendChild(video);
+        content.appendChild(preview);
+
+        const actions = document.createElement('div');
+        actions.className = 'd-flex flex-wrap gap-2 mt-3';
+        const openLink = document.createElement('a');
+        openLink.className = 'btn btn-sm btn-outline-warning';
+        openLink.href = mediaUrl;
+        openLink.target = '_blank';
+        openLink.rel = 'noopener noreferrer';
+        openLink.textContent = 'Open video';
+        const downloadLink = document.createElement('a');
+        downloadLink.className = 'btn btn-sm btn-outline-light';
+        downloadLink.href = '/movie-studio/script-studio/jobs/' + encodeURIComponent(id) + '/download/' + encodeURIComponent(language);
+        downloadLink.textContent = 'Download';
+        actions.append(openLink, downloadLink);
+        content.appendChild(actions);
+      });
+
+      const deleteWrap = document.createElement('div');
+      deleteWrap.className = 'mt-3';
+      const deleteButton = document.createElement('button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'btn btn-sm btn-outline-danger edu-delete-job';
+      deleteButton.dataset.deleteUrl = '/movie-studio/script-studio/jobs/' + encodeURIComponent(id) + '/delete';
+      deleteButton.textContent = 'Delete';
+      deleteWrap.appendChild(deleteButton);
+      content.appendChild(deleteWrap);
+      card.appendChild(content);
+
+      deleteButton.addEventListener('click', async () => {
+        if (!window.confirm('Remove this completed or failed video from your history?')) return;
+        deleteButton.disabled = true;
+        deleteButton.textContent = 'Deleting...';
+        try {
+          const csrf = form.querySelector('input[name="csrf_token"]')?.value || '';
+          const response = await fetch(deleteButton.dataset.deleteUrl, {
+            method: 'POST',
+            headers: {'Accept':'application/json', 'X-CSRFToken':csrf}
+          });
+          const result = await response.json();
+          if (!response.ok || !result.ok) throw new Error(result.error || 'Could not delete this video.');
+          card.remove();
+        } catch (error) {
+          window.alert(error.message || 'Could not delete this video.');
+          deleteButton.disabled = false;
+          deleteButton.textContent = 'Delete';
+        }
+      });
+    };
+
+    const renderFailedJob = (job) => {
+      const statusBadge = card.querySelector('[data-job-status]');
+      if (statusBadge) {
+        statusBadge.textContent = 'FAILED';
+        statusBadge.className = 'badge edu-job-status bg-danger';
+      }
+      card.querySelector('.edu-job-stage')?.remove();
+      card.querySelector('.progress')?.remove();
+      card.querySelector('.edu-job-percent')?.remove();
+      const message = document.createElement('div');
+      message.className = 'small text-danger mt-2 edu-job-terminal-content';
+      message.textContent = job.error || 'This video could not be completed. Please try again with a new prompt.';
+      card.appendChild(message);
+
+      const deleteWrap = document.createElement('div');
+      deleteWrap.className = 'mt-3 edu-job-terminal-content';
+      const deleteButton = document.createElement('button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'btn btn-sm btn-outline-danger edu-delete-job';
+      deleteButton.dataset.deleteUrl = '/movie-studio/script-studio/jobs/' + encodeURIComponent(id) + '/delete';
+      deleteButton.textContent = 'Delete';
+      deleteButton.addEventListener('click', async () => {
+        if (!window.confirm('Remove this completed or failed video from your history?')) return;
+        deleteButton.disabled = true;
+        try {
+          const csrf = form.querySelector('input[name="csrf_token"]')?.value || '';
+          const response = await fetch(deleteButton.dataset.deleteUrl, {method:'POST', headers:{'Accept':'application/json','X-CSRFToken':csrf}});
+          const result = await response.json();
+          if (!response.ok || !result.ok) throw new Error(result.error || 'Could not delete this video.');
+          card.remove();
+        } catch (error) {
+          window.alert(error.message || 'Could not delete this video.');
+          deleteButton.disabled = false;
+        }
+      });
+      deleteWrap.appendChild(deleteButton);
+      card.appendChild(deleteWrap);
+    };
+
     const poll = async () => {
+      if (polling) return;
+      polling = true;
       try {
-        const response = await fetch('{{ url_for("movie_studio.script_studio") }}/jobs/' + id, {headers:{'Accept':'application/json'}});
+        const response = await fetch('{{ url_for("movie_studio.script_studio") }}/jobs/' + id, {
+          headers: {'Accept':'application/json'},
+          cache: 'no-store'
+        });
         if (!response.ok) return;
         const job = await response.json();
         const bar = card.querySelector('.edu-job-progress');
@@ -213,11 +345,23 @@
           if (percent) percent.textContent = value + '%';
         }
         if (stage && job.stage) stage.textContent = job.stage;
-        if (job.status === 'ready' || job.status === 'failed') window.location.reload();
-      } catch (_) {}
+
+        if (job.status === 'ready' || job.status === 'failed') {
+          if (pollTimer) window.clearInterval(pollTimer);
+          if (job.status === 'ready') renderCompletedJob(job);
+          else renderFailedJob(job);
+        }
+      } catch (_) {
+        // A transient polling failure must not refresh or interrupt the page.
+      } finally {
+        polling = false;
+      }
     };
-    poll();
-    window.setInterval(poll, 4000);
+
+    if (card.querySelector('.edu-job-progress')) {
+      poll();
+      pollTimer = window.setInterval(poll, 4000);
+    }
   });
   const directButton = document.getElementById('educationalDirectGenerateButton');
   const runGeneration = async (direct) => {
