@@ -40,6 +40,43 @@ def test_script_studio_storage_upload_retries_transient_response(monkeypatch, tm
     assert upload.call_count == 2
 
 
+def test_storage_compression_falls_back_when_two_pass_second_pass_fails(monkeypatch, tmp_path):
+    import imageio_ffmpeg
+    from types import SimpleNamespace
+    from services import instructional_video
+
+    source = tmp_path / "large-master.mp4"
+    source.write_bytes(b"master-video")
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        if "-i" in command and command.index("-i") == 1 and len(command) == 3:
+            return SimpleNamespace(returncode=1, stderr="Duration: 00:00:10.00")
+        if "-pass" in command and command[command.index("-pass") + 1] == "1":
+            return SimpleNamespace(returncode=0, stderr="")
+        if "-pass" in command and command[command.index("-pass") + 1] == "2":
+            return SimpleNamespace(returncode=1, stderr="x264 pass two failed\nConversion failed!")
+        output_path = command[-1]
+        with open(output_path, "wb") as output:
+            output.write(b"compressed-1080p-video")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(imageio_ffmpeg, "get_ffmpeg_exe", lambda: "ffmpeg-test")
+    monkeypatch.setattr(instructional_video.subprocess, "run", fake_run)
+
+    compressed = instructional_video._compress_mp4_for_storage(str(source), 1024 * 1024)
+
+    assert os.path.isfile(compressed)
+    assert os.path.getsize(compressed) > 0
+    assert source.read_bytes() == b"master-video"
+    fallback_commands = [cmd for cmd in calls if "-pass" not in cmd]
+    assert fallback_commands
+    assert "-b:v" in fallback_commands[-1]
+    assert "-movflags" in fallback_commands[-1]
+    os.remove(compressed)
+
+
 def test_storage_video_bitrate_scales_with_duration_and_reserves_overhead():
     short_video_bitrate = _storage_video_target_bitrate_kbps(60)
     long_video_bitrate = _storage_video_target_bitrate_kbps(240)
