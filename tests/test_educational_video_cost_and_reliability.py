@@ -505,7 +505,7 @@ On-Screen Callout: Output Verification
             assert uc_done.status == "ready"
             assert epj_done.status == "ready"
             assert fal_calls_by_scene == [5]  # ONLY scene 5 generated on recovery!
-            assert db.session.get(User, uid).credits == 40  # Still charged 10 total, zero extra deductions!
+            assert db.session.get(User, uid).credits == 50 - approved_cost  # Recovery reuses the original approved charge; no second deduction.
 
             # Cleanup local rendered MP4 if written in TESTING mode
             outputs = json.loads(epj_done.outputs_json or "{}")
