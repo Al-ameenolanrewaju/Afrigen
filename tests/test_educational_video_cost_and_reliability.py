@@ -24,7 +24,8 @@ from models import (
     db,
 )
 from services.edu_editor import (
-    calculate_educational_credit_cost,
+    calculate_fal_scene_credit_cost,
+    estimate_educational_production_cost,
     approve_project_for_production,
     create_edu_project_from_script,
     generate_replacement_asset,
@@ -471,7 +472,8 @@ On-Screen Callout: Output Verification
             )
             approve_project_for_production(proj, uid)
             ok, info = submit_approved_project_for_production(
-                app, proj, uid, idempotency_key="scene5-recovery-test", sync=False
+                app, proj, uid, idempotency_key="scene5-recovery-test", sync=False,
+                approved_credit_cost=estimate_educational_production_cost(__import__("services.edu_editor", fromlist=["build_project_snapshot"]).build_project_snapshot(proj))["total_credits"],
             )
             assert ok is True
             uc_id = info["job_id"]
@@ -587,12 +589,11 @@ def test_editor_replacement_ai_video_uses_non_kling_fal_and_refunds_on_failure(m
         assert db.session.get(User, uid).credits == 20  # Deducted 10, refunded 10!
 
 
-def test_educational_video_production_cost_is_ten_credits_per_minute():
-    assert calculate_educational_credit_cost(1) == 10
-    assert calculate_educational_credit_cost(2) == 20
-    assert calculate_educational_credit_cost(3) == 30
-    assert calculate_educational_credit_cost(10) == 100
-    assert calculate_educational_credit_cost(30) == 300
+def test_educational_fal_scene_cost_scales_with_clip_duration():
+    assert calculate_fal_scene_credit_cost(5) == 15
+    assert calculate_fal_scene_credit_cost(10) == 25
+    assert calculate_fal_scene_credit_cost(15) == 35
+    assert calculate_fal_scene_credit_cost(20) == 45
 
 def test_no_fal_approved_recovery_wrapper_never_enables_fal(monkeypatch):
     import services.instructional_video as instructional_video
