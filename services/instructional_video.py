@@ -1442,7 +1442,7 @@ def produce_approved_edu_project(edu_job_id: int, *, allow_fal_generation: bool 
     """Render an approved snapshot; allow_fal_generation=False is reserved for no-cost recovery."""
     import imageio_ffmpeg
     from flask import current_app, has_app_context
-    from models import EduMediaGenerationJob, EduProductionJob, EduProject
+    from models import CreditLedger, EduMediaGenerationJob, EduProductionJob, EduProject
 
     prod_job = db.session.get(EduProductionJob, edu_job_id)
     if not prod_job:
@@ -1861,7 +1861,6 @@ def produce_approved_edu_project(edu_job_id: int, *, allow_fal_generation: bool 
                     # The unique ledger row is the durable source of truth. Read it
                     # after the refund helper so the job flag remains correct even
                     # if metadata was stale when failure handling began.
-                    from models import CreditLedger
                     refund_reason = f"Educational Studio refund [job:{uc_row.id}]"
                     refund_recorded = CreditLedger.query.filter_by(
                         user_id=uc_row.user_id, reason=refund_reason
