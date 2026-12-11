@@ -280,67 +280,217 @@ def settings():
 @admin_intelligence.route("/educational-studio")
 @admin_required
 def educational_studio():
-    """Read-only operational view of Educational Studio jobs and their saved outputs."""
+    """Read-only, platform-wide monitor for legacy and normalized Educational Studio jobs."""
     import json
-    from models import UserContent, User
+    from datetime import datetime
+    from models import (
+        UserContent, User, EduProject, EduProductionJob, EduMediaGenerationJob,
+    )
 
     status_filter = (request.args.get("status") or "").strip().lower()
-    query = UserContent.query.filter(
-        UserContent.source.in_(("script_studio", "educational_studio"))
-    )
-    if status_filter in {"ready", "failed", "processing", "pending", "queued"}:
-        query = query.filter(func.lower(UserContent.status) == status_filter)
-    jobs = query.order_by(UserContent.created_at.desc()).limit(250).all()
+    allowed_statuses = {
+        "ready", "completed", "failed", "processing", "pending", "queued",
+        "running", "submitted", "pending_recovery", "generating",
+    }
 
-    rows = []
-    for item in jobs:
+    def _json_object(value):
         try:
-            meta = json.loads(item.content_metadata or "{}")
-            if not isinstance(meta, dict):
-                meta = {}
+            parsed = json.loads(value or "{}")
+            return parsed if isinstance(parsed, dict) else {}
         except (TypeError, ValueError):
-            meta = {}
-        user = db.session.get(User, item.user_id)
-        outputs = meta.get("outputs") if isinstance(meta.get("outputs"), dict) else {}
-        durations = meta.get("actual_duration_seconds") if isinstance(meta.get("actual_duration_seconds"), dict) else {}
-        credit_cost = int(meta.get("credit_cost") or meta.get("credit_cost_charged") or 0)
-        charged = bool(meta.get("credit_charged"))
-        refunded = bool(meta.get("credit_refunded"))
-        rows.append({
-            "id": item.id,
-            "user_id": item.user_id,
+            return {}
+
+    def _base_row(*, record_id, user_id, user, title, prompt, status,
+                  created_at, updated_at, record_type, metadata=None,
+                  outputs=None, file_url=None, error="", target_minutes=None,
+                  language_mode="—", visual_mode="—", stage="", progress=None,
+                  credit_cost=0, credit_charged=False, credit_refunded=False,
+                  durations=None):
+        return {
+            "id": record_id,
+            "user_id": user_id,
             "username": getattr(user, "username", None) or "Unknown user",
             "email": getattr(user, "email", None) or "",
-            "title": item.title or "Educational Studio generation",
-            "prompt": item.body or item.summary or "",
-            "status": (item.status or "unknown").lower(),
-            "created_at": item.created_at,
-            "updated_at": item.updated_at,
-            "language_mode": meta.get("language_mode") or "—",
-            "visual_mode": meta.get("visual_mode") or "—",
-            "target_minutes": meta.get("target_duration_minutes"),
-            "stage": meta.get("stage") or meta.get("progress_message") or "",
-            "progress": meta.get("progress"),
-            "credit_cost": credit_cost,
-            "credit_charged": charged,
-            "credit_refunded": refunded,
-            "outputs": outputs,
-            "durations": durations,
-            "file_url": item.file_url,
-            "error": meta.get("error") or meta.get("error_message") or "",
-            "metadata": meta,
-        })
+            "title": title or "Educational Studio generation",
+            "prompt": prompt or "",
+            "status": (status or "unknown").lower(),
+            "created_at": created_at,
+            "updated_at": updated_at,
+            "record_type": record_type,
+            "language_mode": language_mode or "—",
+            "visual_mode": visual_mode or "—",
+            "target_minutes": target_minutes,
+            "stage": stage or "",
+            "progress": progress,
+            "credit_cost": int(credit_cost or 0),
+            "credit_charged": bool(credit_charged),
+            "credit_refunded": bool(credit_refunded),
+            "outputs": outputs if isinstance(outputs, dict) else {},
+            "durations": durations if isinstance(durations, dict) else {},
+            "file_url": file_url,
+            "error": error or "",
+            "metadata": metadata if isinstance(metadata, dict) else {},
+        }
 
-    all_jobs = UserContent.query.filter(
+    rows = []
+
+    # New normalized production jobs are the top-level production records.
+    production_jobs = EduProductionJob.query.order_by(EduProductionJob.created_at.desc()).all()
+    linked_content_ids = {
+        job.user_content_id for job in production_jobs if job.user_content_id is not None
+    }
+    for job in production_jobs:
+        project = db.session.get(EduProject, job.project_id)
+        user = db.session.get(User, job.user_id)
+        content = db.session.get(UserContent, job.user_content_id) if job.user_content_id else None
+        project_title = getattr(project, "title", None)
+        metadata = _json_object(getattr(content, "content_metadata", None))
+        outputs_data = _json_object(job.outputs_json)
+        outputs = {}
+        for key, value in outputs_data.items():
+            if isinstance(value, str) and value.strip():
+                outputs[str(key)] = value
+            elif isinstance(value, dict):
+                url = value.get("url") or value.get("video_url") or value.get("storage_url")
+                if url:
+                    outputs[str(key)] = url
+        if not outputs and content:
+            outputs = metadata.get("outputs") if isinstance(metadata.get("outputs"), dict) else {}
+        if not outputs and content and content.file_url:
+            outputs = {"en": content.file_url}
+        snapshot = _json_object(job.approved_snapshot_json)
+        prompt = (
+            getattr(project, "prompt", None)
+            or snapshot.get("prompt")
+            or getattr(content, "body", None)
+            or getattr(content, "summary", None)
+        )
+        rows.append(_base_row(
+            record_id=f"production-{job.id}",
+            user_id=job.user_id,
+            user=user,
+            title=project_title or getattr(content, "title", None) or f"Educational production #{job.id}",
+            prompt=prompt,
+            status=job.status,
+            created_at=job.created_at,
+            updated_at=job.updated_at,
+            record_type="Final video production",
+            metadata={"production_job_id": job.id, "project_id": job.project_id,
+                      "snapshot": snapshot, "outputs": outputs_data, **metadata},
+            outputs=outputs,
+            file_url=getattr(content, "file_url", None),
+            error=job.error_message or metadata.get("error") or "",
+            target_minutes=getattr(project, "target_duration_minutes", None),
+            language_mode=getattr(project, "language_mode", "—"),
+            visual_mode=getattr(project, "visual_mode", "—"),
+            stage=job.status,
+            progress=100 if job.status in {"ready", "completed"} else metadata.get("progress"),
+            credit_cost=job.credit_cost,
+            credit_charged=job.credit_charged,
+            credit_refunded=job.credit_refunded,
+            durations=metadata.get("actual_durations") or {},
+        ))
+
+    # Scene-level provider jobs are included as their own operational records.
+    media_jobs = EduMediaGenerationJob.query.order_by(EduMediaGenerationJob.created_at.desc()).all()
+    for job in media_jobs:
+        project = db.session.get(EduProject, job.project_id) if job.project_id else None
+        user = db.session.get(User, job.user_id)
+        output_url = job.storage_url or job.provider_video_url
+        outputs = {f"Scene {job.scene_number}": output_url} if output_url else {}
+        rows.append(_base_row(
+            record_id=f"media-{job.id}",
+            user_id=job.user_id,
+            user=user,
+            title=getattr(project, "title", None) or f"Educational scene {job.scene_number}",
+            prompt=job.prompt or getattr(project, "prompt", None),
+            status=job.status,
+            created_at=job.created_at,
+            updated_at=job.updated_at,
+            record_type=f"Scene media · {job.media_category or 'media'}",
+            metadata={
+                "media_job_id": job.id,
+                "project_id": job.project_id,
+                "scene_id": job.scene_id,
+                "scene_number": job.scene_number,
+                "generation_mode": job.generation_mode,
+                "provider": job.provider,
+                "model_id": job.model_id,
+                "provider_job_id": job.provider_job_id,
+                "attempt_count": job.attempt_count,
+                "duration_seconds": job.duration_seconds,
+                "estimated_cost_usd": job.estimated_cost_usd,
+            },
+            outputs=outputs,
+            error=job.error_message or "",
+            target_minutes=getattr(project, "target_duration_minutes", None),
+            language_mode=getattr(project, "language_mode", "—"),
+            visual_mode=getattr(project, "visual_mode", "—"),
+            stage=job.status,
+            progress=100 if job.status in {"completed", "ready"} else None,
+            credit_cost=job.credit_cost,
+            credit_charged=job.credit_charged,
+            credit_refunded=job.credit_refunded,
+            durations={f"Scene {job.scene_number}": job.duration_seconds} if job.duration_seconds else {},
+        ))
+
+    # Legacy records remain visible. Avoid showing a linked UserContent twice
+    # when it is already represented by its normalized production job.
+    legacy_query = UserContent.query.filter(
         UserContent.source.in_(("script_studio", "educational_studio"))
     )
-    total = all_jobs.count()
-    ready = all_jobs.filter(func.lower(UserContent.status).in_(("ready", "completed"))).count()
-    failed = all_jobs.filter(func.lower(UserContent.status) == "failed").count()
-    active = all_jobs.filter(func.lower(UserContent.status).in_(("pending", "queued", "processing", "generating"))).count()
-    charged_credits = sum(row["credit_cost"] for row in rows if row["credit_charged"] and not row["credit_refunded"])
+    for item in legacy_query.order_by(UserContent.created_at.desc()).all():
+        if item.id in linked_content_ids:
+            continue
+        meta = _json_object(item.content_metadata)
+        user = db.session.get(User, item.user_id)
+        rows.append(_base_row(
+            record_id=f"content-{item.id}",
+            user_id=item.user_id,
+            user=user,
+            title=item.title or "Educational Studio generation",
+            prompt=item.body or item.summary or "",
+            status=item.status,
+            created_at=item.created_at,
+            updated_at=item.updated_at,
+            record_type="Legacy saved generation",
+            metadata=meta,
+            outputs=meta.get("outputs") if isinstance(meta.get("outputs"), dict) else {},
+            file_url=item.file_url,
+            error=meta.get("error") or meta.get("error_message") or "",
+            target_minutes=meta.get("target_duration_minutes"),
+            language_mode=meta.get("language_mode") or "—",
+            visual_mode=meta.get("visual_mode") or "—",
+            stage=meta.get("stage") or meta.get("progress_message") or "",
+            progress=meta.get("progress"),
+            credit_cost=meta.get("credit_cost") or meta.get("credit_cost_charged") or 0,
+            credit_charged=meta.get("credit_charged", False),
+            credit_refunded=meta.get("credit_refunded", False),
+            durations=meta.get("actual_durations") or meta.get("actual_duration_seconds") or {},
+        ))
+
+    rows.sort(
+        key=lambda row: row["created_at"] or datetime.min,
+        reverse=True,
+    )
+    total = len(rows)
+    ready = sum(row["status"] in {"ready", "completed"} for row in rows)
+    failed = sum(row["status"] == "failed" for row in rows)
+    active = sum(row["status"] in {
+        "pending", "queued", "processing", "running", "submitted",
+        "pending_recovery", "generating",
+    } for row in rows)
+    charged_credits = sum(
+        row["credit_cost"] for row in rows
+        if row["credit_charged"] and not row["credit_refunded"]
+    )
+
+    if status_filter in allowed_statuses:
+        rows = [row for row in rows if row["status"] == status_filter]
+    jobs = rows[:500]
+
     return render_template(
         "admin_intelligence/educational_studio.html",
-        jobs=rows, total=total, ready=ready, failed=failed, active=active,
+        jobs=jobs, total=total, ready=ready, failed=failed, active=active,
         charged_credits=charged_credits, status_filter=status_filter,
     )
