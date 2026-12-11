@@ -478,7 +478,8 @@ On-Screen Callout: Output Verification
             assert ok is True
             uc_id = info["job_id"]
             edu_job_id = info["edu_job_id"]
-            assert db.session.get(User, uid).credits == 40  # Charged 10 once
+            approved_cost = info["credit_cost"]
+            assert db.session.get(User, uid).credits == 50 - approved_cost  # Charged approved estimate once
 
             # Pass 1: Scenes 1-4 succeed (1=image, 2=fal, 3=image, 4=fal), Scene 5 fails recoverably!
             assert run_pending_instructional_video_jobs() is False
@@ -488,7 +489,7 @@ On-Screen Callout: Output Verification
             assert uc.status == "pending_recovery"
             assert epj.status == "pending_recovery"
             assert epj.credit_refunded is False
-            assert db.session.get(User, uid).credits == 40  # No refund yet, no duplicate charge!
+            assert db.session.get(User, uid).credits == 50 - approved_cost  # No refund yet, no duplicate charge!
             meta = json.loads(uc.content_metadata)
             assert set(meta["scene_assets"].keys()) == {"1", "2", "3", "4"}
             assert fal_calls_by_scene == [2, 4, 5]
