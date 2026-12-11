@@ -2276,6 +2276,34 @@ def run_pending_instructional_video_jobs() -> bool:
         except Exception:
             db.session.rollback()
             logger.exception("Could not persist Script Studio queue failure state")
+
+        # Final reconciliation must run after the queue's own UserContent failure
+        # commit. That commit can flush a previously loaded identity-map instance;
+        # therefore re-read the linked content and refund ledger, then update the
+        # parent in a clean transaction as the final write in this failure path.
+        try:
+            if edu_job_id:
+                from models import CreditLedger, EduProductionJob
+                db.session.expire_all()
+                final_parent = db.session.get(EduProductionJob, int(edu_job_id))
+                if final_parent and final_parent.user_content_id:
+                    final_content = db.session.get(UserContent, final_parent.user_content_id)
+                    try:
+                        final_meta = json.loads(final_content.content_metadata or "{}") if final_content else {}
+                    except (TypeError, ValueError):
+                        final_meta = {}
+                    final_refund_key = f"Educational Studio refund [job:{final_parent.user_content_id}]"
+                    final_ledger = CreditLedger.query.filter_by(
+                        user_id=final_parent.user_id, reason=final_refund_key
+                    ).first()
+                    if final_ledger or final_meta.get("credit_refunded"):
+                        db.session.query(EduProductionJob).filter_by(
+                            id=final_parent.id
+                        ).update({"credit_refunded": True}, synchronize_session=False)
+                        db.session.commit()
+        except Exception:
+            db.session.rollback()
+            logger.exception("Final Educational Studio refund reconciliation failed")
         return False
     finally:
         db.session.remove()
