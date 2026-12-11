@@ -365,6 +365,7 @@ def test_approval_invalidation_and_idempotent_production_submission():
     # Confirm the exact current quote before production. The server rejects missing or stale approval.
     quote = client.get(f"/movie-studio/educational-editor/{project_id}/state").get_json()
     approved_cost = quote["production_cost_estimate"]["total_credits"]
+    fal_scene_cost = quote["production_cost_estimate"]["fal_credits"]
 
     # Produce twice with the same approval -> only 1 job and 1 deduction.
     r1 = client.post(f"/movie-studio/educational-editor/{project_id}/produce", json={"idempotency_key": "prod-key-final", "approved_credit_cost": approved_cost})
@@ -377,6 +378,6 @@ def test_approval_invalidation_and_idempotent_production_submission():
     assert r3.status_code == 200 and r3.get_json()["duplicate"] is True
 
     with app.app_context():
-        assert db.session.get(User, uid).credits == 30 - approved_cost  # Exact approved quote charged once.
+        assert db.session.get(User, uid).credits == 30 - fal_scene_cost  # FAL portion charged once; finishing fee deferred.
         assert EduProductionJob.query.filter_by(project_id=project_id).count() == 1
         assert UserContent.query.filter_by(source="script_studio", user_id=uid).count() == 1
