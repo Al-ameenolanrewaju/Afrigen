@@ -680,14 +680,33 @@ def _save_output_asset(local_mp4: str, filename: str) -> str:
                 upload_path = upload_copy
             object_path = "instructional-videos/" + filename
             endpoint = f"{supabase_url}/storage/v1/object/{bucket}/{object_path}"
-            with open(upload_path, "rb") as media_file:
-                response = requests.post(
-                    endpoint, data=media_file,
-                    headers={"apikey": service_key, "Authorization": f"Bearer {service_key}",
-                             "Content-Type": "video/mp4", "x-upsert": "true"},
-                    timeout=(30, 900),
-                )
-            response.raise_for_status()
+            transient_statuses = {408, 429, 500, 502, 503, 504}
+            for attempt in range(3):
+                try:
+                    with open(upload_path, "rb") as media_file:
+                        response = requests.post(
+                            endpoint, data=media_file,
+                            headers={"apikey": service_key, "Authorization": f"Bearer {service_key}",
+                                     "Content-Type": "video/mp4", "x-upsert": "true"},
+                            timeout=(30, 900),
+                        )
+                    if response.status_code in transient_statuses and attempt < 2:
+                        logger.warning(
+                            "Transient Supabase upload response %s for %s; retry %s/3",
+                            response.status_code, filename, attempt + 2,
+                        )
+                        time.sleep(2 ** attempt)
+                        continue
+                    response.raise_for_status()
+                    break
+                except requests.RequestException:
+                    if attempt >= 2:
+                        raise
+                    logger.warning(
+                        "Transient Supabase upload error for %s; retry %s/3",
+                        filename, attempt + 2, exc_info=True,
+                    )
+                    time.sleep(2 ** attempt)
             return f"{supabase_url}/storage/v1/object/public/{bucket}/{object_path}"
         except Exception as exc:
             response_body = getattr(locals().get("response"), "text", "")
