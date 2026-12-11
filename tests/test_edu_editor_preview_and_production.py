@@ -3,11 +3,11 @@ import json
 import os
 import subprocess
 
-import pytest
 import tempfile
 
 import imageio_ffmpeg
 from PIL import Image
+from sqlalchemy import event
 
 from app import app
 from models import CreditLedger, EduProductionJob, EduProject, User, UserContent, db
@@ -34,6 +34,20 @@ SCENE 2 — Load & Switch
 Visual Direction: Lamp lighting up when the circuit switch closes.
 On-Screen Callout: Closed Loop = Current Flows
 [Voiceover - English (EN)]: "Closing the switch completes the loop and lights the lamp."
+"""
+
+FAL_RENDER_SCRIPT = """Course: Practical Physics
+Lesson: Demonstrating Electrical Circuits
+
+SCENE 1 — Measuring Battery Voltage
+Visual Direction: A technician demonstrates measuring voltage across a battery with a handheld meter.
+On-Screen Callout: Measure battery voltage
+[Voiceover - English (EN)]: "The technician measures the voltage across the battery."
+
+SCENE 2 — Operating the Switch
+Visual Direction: A student operates a switch and watches the lamp illuminate in a real circuit.
+On-Screen Callout: Close the switch
+[Voiceover - English (EN)]: "The student closes the switch and the lamp turns on."
 """
 
 
@@ -177,16 +191,15 @@ def test_real_ffmpeg_render_from_approved_edited_snapshot_and_immutability(monke
                 pass
 
 
-@pytest.mark.skip(reason="Refund ledger/metadata reconciliation remains under investigation; pricing and cost-transparency tests proceed independently.")
 def test_failed_hybrid_production_refunds_credits_once(monkeypatch):
     with app.app_context():
-        director = User(username="fail_dir", email="faildir@afrigen.com", password="x", plan="director", credits=30)
+        director = User(username="fail_dir", email="faildir@afrigen.com", password="x", plan="director", credits=100)
         db.session.add(director)
         db.session.commit()
         uid = director.id
 
         project = create_edu_project_from_script(
-            user_id=uid, raw_script=RENDER_SCRIPT, language_mode="en", target_duration_minutes=1
+            user_id=uid, raw_script=FAL_RENDER_SCRIPT, language_mode="en", target_duration_minutes=1
         )
         approve_project_for_production(project, uid)
         ok, info = submit_approved_project_for_production(
@@ -195,8 +208,10 @@ def test_failed_hybrid_production_refunds_credits_once(monkeypatch):
         )
         assert ok is True
         quote = estimate_educational_production_cost(build_project_snapshot(project))
-        assert db.session.get(User, uid).credits == 30 - quote["fal_credits"]  # FAL scene costs charged; finishing fee deferred
+        assert quote["fal_credits"] > 0
+        assert db.session.get(User, uid).credits == 100 - quote["fal_credits"]  # FAL scene costs charged; finishing fee deferred
 
+        monkeypatch.setattr("services.educational_video_gen.is_educational_fal_enabled", lambda: False)
         monkeypatch.setattr(
             "services.instructional_video._generate_demonstration_scene_video",
             lambda *a, **k: (_ for _ in ()).throw(RuntimeError("Simulated FFmpeg failure")),
@@ -204,7 +219,7 @@ def test_failed_hybrid_production_refunds_credits_once(monkeypatch):
         assert run_pending_instructional_video_jobs() is False
 
         db.session.expire_all()
-        assert db.session.get(User, uid).credits == 30  # Refunded back to 30!
+        assert db.session.get(User, uid).credits == 100  # Refunded back to the original balance.
         job = db.session.get(EduProductionJob, info["edu_job_id"])
         content = db.session.get(UserContent, info["job_id"])
         metadata = json.loads(content.content_metadata or "{}")
@@ -222,4 +237,202 @@ def test_failed_hybrid_production_refunds_credits_once(monkeypatch):
             and job.credit_refunded is True
             and metadata.get("credit_refunded") is True
             and refund_ledger is not None
+            and refund_ledger.delta == quote["fal_credits"]
         ), f"Refund state diverged after queue cleanup: {observed}"
+        assert db.session.get(User, uid).credits == 100
+        assert metadata["credit_fal_cost"] == quote["fal_credits"]
+        assert metadata["credit_finishing_charged"] is False
+        assert CreditLedger.query.filter_by(
+            user_id=uid, reason=f"Educational Studio finishing fee [job:{job.id}]"
+        ).count() == 0
+
+        # Replaying failure reconciliation is idempotent and keeps all records aligned.
+        from services.instructional_video import _refund_script_studio_job
+        assert _refund_script_studio_job(content, metadata) is False
+        content.content_metadata = json.dumps(metadata)
+        db.session.commit()
+        db.session.expire_all()
+        assert db.session.get(User, uid).credits == 100
+        assert CreditLedger.query.filter_by(user_id=uid, reason=refund_reason).count() == 1
+        assert db.session.get(EduProductionJob, info["edu_job_id"]).credit_refunded is True
+
+
+def test_failed_production_without_a_fal_debit_does_not_refund(monkeypatch):
+    with app.app_context():
+        director = User(username="no_debit_dir", email="no-debit@afrigen.com", password="x", plan="director", credits=30)
+        db.session.add(director)
+        db.session.commit()
+        uid = director.id
+        project = create_edu_project_from_script(
+            user_id=uid, raw_script=RENDER_SCRIPT, language_mode="en",
+            visual_mode="demonstration", target_duration_minutes=1,
+        )
+        approve_project_for_production(project, uid)
+        quote = estimate_educational_production_cost(build_project_snapshot(project))
+        assert quote["fal_credits"] == 0
+        ok, info = submit_approved_project_for_production(
+            app, project, uid, idempotency_key="no-debit-failure", sync=False,
+            approved_credit_cost=quote["total_credits"],
+        )
+        assert ok is True
+        assert db.session.get(User, uid).credits == 30
+
+        monkeypatch.setattr("services.educational_video_gen.is_educational_fal_enabled", lambda: False)
+        monkeypatch.setattr(
+            "services.instructional_video._generate_demonstration_scene_video",
+            lambda *a, **k: (_ for _ in ()).throw(RuntimeError("Simulated render failure")),
+        )
+        assert run_pending_instructional_video_jobs() is False
+
+        db.session.expire_all()
+        job = db.session.get(EduProductionJob, info["edu_job_id"])
+        content = db.session.get(UserContent, info["job_id"])
+        metadata = json.loads(content.content_metadata or "{}")
+        assert db.session.get(User, uid).credits == 30
+        assert job.credit_refunded is False
+        assert metadata["credit_refunded"] is False
+        assert CreditLedger.query.filter_by(
+            user_id=uid, reason=f"Educational Studio refund [job:{content.id}]"
+        ).count() == 0
+        assert CreditLedger.query.filter_by(
+            user_id=uid, reason=f"Educational Studio finishing fee [job:{job.id}]"
+        ).count() == 0
+
+
+def test_successful_production_charges_finishing_fee_once(monkeypatch):
+    with app.app_context():
+        director = User(username="success_dir", email="success@afrigen.com", password="x", plan="director", credits=60)
+        db.session.add(director)
+        db.session.commit()
+        uid = director.id
+        project = create_edu_project_from_script(
+            user_id=uid, raw_script=FAL_RENDER_SCRIPT, language_mode="en",
+            target_duration_minutes=1,
+        )
+        approve_project_for_production(project, uid)
+        quote = estimate_educational_production_cost(build_project_snapshot(project))
+        assert quote["fal_credits"] > 0
+        ok, info = submit_approved_project_for_production(
+            app, project, uid, idempotency_key="success-finish-once", sync=False,
+            approved_credit_cost=quote["total_credits"],
+        )
+        assert ok is True
+        assert db.session.get(User, uid).credits == 60 - quote["fal_credits"]
+
+        monkeypatch.setattr("services.educational_video_gen.is_educational_fal_enabled", lambda: False)
+
+        def fake_demo(_scene, output_path, **_kwargs):
+            with open(output_path, "wb") as output:
+                output.write(b"demo")
+
+        def fake_tts(_text, voice="en-NG-AbeoNeural"):
+            fd, path = tempfile.mkstemp(prefix="afrigen-test-tts_", suffix=".mp3")
+            os.close(fd)
+            with open(path, "wb") as output:
+                output.write(b"audio")
+            tts_paths.append(path)
+            return path
+
+        def fake_render(*, output_segment_path, **_kwargs):
+            with open(output_segment_path, "wb") as output:
+                output.write(b"segment")
+
+        def fake_master(_segments, output_mp4, **_kwargs):
+            with open(output_mp4, "wb") as output:
+                output.write(b"validated master")
+
+        tts_paths = []
+        monkeypatch.setattr("services.instructional_video._generate_demonstration_scene_video", fake_demo)
+        monkeypatch.setattr("services.instructional_video._synthesize_tts_to_mp3", fake_tts)
+        monkeypatch.setattr("services.instructional_video.render_broadcast_scene_segment", fake_render)
+        monkeypatch.setattr("services.instructional_video.master_broadcast_mp4", fake_master)
+        monkeypatch.setattr("services.instructional_video.probe_media_duration", lambda *a, **k: 8.0)
+
+        assert run_pending_instructional_video_jobs() is True
+        first_job = db.session.get(EduProductionJob, info["edu_job_id"])
+        first_outputs = json.loads(first_job.outputs_json or "{}")
+        from services.instructional_video import produce_approved_edu_project
+        assert produce_approved_edu_project(info["edu_job_id"])["ok"] is True
+
+        db.session.expire_all()
+        job = db.session.get(EduProductionJob, info["edu_job_id"])
+        content = db.session.get(UserContent, info["job_id"])
+        metadata = json.loads(content.content_metadata or "{}")
+        finish_reason = f"Educational Studio finishing fee [job:{job.id}]"
+        finish = CreditLedger.query.filter_by(user_id=uid, reason=finish_reason).first()
+        assert job.status == "ready"
+        assert metadata["credit_finishing_charged"] is True
+        assert finish is not None and finish.delta == -5
+        assert CreditLedger.query.filter_by(user_id=uid, reason=finish_reason).count() == 1
+        assert db.session.get(User, uid).credits == 60 - quote["fal_credits"] - 5
+
+        for output_set in (first_outputs, json.loads(job.outputs_json or "{}")):
+            for output_url in output_set.values():
+                path = output_url.lstrip("/").replace("/", os.sep)
+                if os.path.isfile(path):
+                    os.remove(path)
+        for path in tts_paths:
+            if os.path.isfile(path):
+                os.remove(path)
+
+
+def test_refund_database_failure_keeps_wallet_and_ledger_atomic(monkeypatch):
+    with app.app_context():
+        director = User(username="atomic_dir", email="atomic@afrigen.com", password="x", plan="director", credits=100)
+        db.session.add(director)
+        db.session.commit()
+        uid = director.id
+        project = create_edu_project_from_script(
+            user_id=uid, raw_script=FAL_RENDER_SCRIPT, language_mode="en",
+            target_duration_minutes=1,
+        )
+        approve_project_for_production(project, uid)
+        quote = estimate_educational_production_cost(build_project_snapshot(project))
+        ok, info = submit_approved_project_for_production(
+            app, project, uid, idempotency_key="refund-transaction-failure", sync=False,
+            approved_credit_cost=quote["total_credits"],
+        )
+        assert ok is True and quote["fal_credits"] > 0
+
+        monkeypatch.setattr("services.educational_video_gen.is_educational_fal_enabled", lambda: False)
+        monkeypatch.setattr(
+            "services.instructional_video._generate_demonstration_scene_video",
+            lambda *a, **k: (_ for _ in ()).throw(RuntimeError("Simulated render failure")),
+        )
+        session = db.session()
+        refund_write_failed = {"value": False}
+
+        def fail_refund_flush(session_arg, _flush_context, _instances):
+            if not refund_write_failed["value"] and any(
+                isinstance(item, CreditLedger)
+                and item.reason.startswith("Educational Studio refund [job:")
+                for item in session_arg.new
+            ):
+                refund_write_failed["value"] = True
+                raise RuntimeError("Simulated database failure inserting refund ledger")
+
+        event.listen(session, "before_flush", fail_refund_flush)
+        try:
+            assert run_pending_instructional_video_jobs() is False
+        finally:
+            event.remove(session, "before_flush", fail_refund_flush)
+
+        db.session.expire_all()
+        job = db.session.get(EduProductionJob, info["edu_job_id"])
+        content = db.session.get(UserContent, info["job_id"])
+        metadata = json.loads(content.content_metadata or "{}")
+        debit = CreditLedger.query.filter_by(
+            user_id=uid,
+            reason=f"Educational Studio FAL scenes [refund-transaction-failure]",
+        ).first()
+        refund = CreditLedger.query.filter_by(
+            user_id=uid, reason=f"Educational Studio refund [job:{content.id}]"
+        ).first()
+        assert debit is not None and debit.delta == -quote["fal_credits"]
+        assert refund is None
+        assert refund_write_failed["value"] is True
+        assert db.session.get(User, uid).credits == 100 - quote["fal_credits"]
+        assert job.status == "failed"
+        assert content.status == "failed"
+        assert job.credit_refunded is False
+        assert metadata["credit_refunded"] is False
