@@ -5,6 +5,7 @@ Full AI filmmaking workspace restricted strictly to Director Tier (Tier 3) and A
 import json
 import logging
 import os
+import re
 import tempfile
 import shutil
 import subprocess
@@ -403,11 +404,56 @@ def script_studio():
         return render_template('main/movie_studio/locked.html', entitlements=get_user_entitlements(current_user))
 
     from models import EduProject
-    editor_projects = (
+
+    # Show one customer-facing project per numbered course week. Prefer a
+    # project with a successfully stored final video; keep failed retries in
+    # the database for audit/admin history, but do not surface them as lessons.
+    all_projects = (
         EduProject.query.filter_by(user_id=current_user.id)
         .order_by(EduProject.updated_at.desc())
-        .limit(20)
+        .limit(100)
         .all()
+    )
+    weekly_projects = {}
+    other_projects = []
+
+    for project in all_projects:
+        week_text = " ".join(
+            str(value or "") for value in (project.title, project.lesson, project.course)
+        )
+        match = re.search(r"\\bweek\\s*(\\d+)\\b", week_text, re.IGNORECASE)
+        week_key = f"week:{int(match.group(1))}" if match else f"project:{project.id}"
+
+        video_url = None
+        for production in project.production_jobs:
+            if production.status != "ready" or not production.outputs_json:
+                continue
+            try:
+                outputs = json.loads(production.outputs_json)
+            except (TypeError, ValueError):
+                outputs = {}
+            video_url = next(
+                (url for url in outputs.values() if isinstance(url, str) and url.startswith("https://")),
+                None,
+            )
+            if video_url:
+                break
+
+        card = {"project": project, "video_url": video_url}
+        if match:
+            previous = weekly_projects.get(week_key)
+            if previous is None or (bool(video_url), project.updated_at or project.created_at) > (
+                bool(previous["video_url"]),
+                previous["project"].updated_at or previous["project"].created_at,
+            ):
+                weekly_projects[week_key] = card
+        else:
+            other_projects.append(card)
+
+    editor_projects = list(weekly_projects.values()) + other_projects
+    editor_projects.sort(
+        key=lambda item: item["project"].updated_at or item["project"].created_at,
+        reverse=True,
     )
 
     raw_jobs = (
