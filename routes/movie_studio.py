@@ -421,7 +421,7 @@ def script_studio():
         week_text = " ".join(
             str(value or "") for value in (project.title, project.lesson, project.course)
         )
-        match = re.search(r"\\bweek\\s*(\\d+)\\b", week_text, re.IGNORECASE)
+        match = re.search(r"\bweek\s*(\d+)\b", week_text, re.IGNORECASE)
         week_key = f"week:{int(match.group(1))}" if match else f"project:{project.id}"
 
         video_url = None
