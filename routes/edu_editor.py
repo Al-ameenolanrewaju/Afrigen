@@ -51,6 +51,21 @@ edu_editor_bp = Blueprint("edu_editor", __name__, url_prefix="/movie-studio/educ
 logger = logging.getLogger(__name__)
 
 
+def _customer_safe_generation_error(value):
+    """Do not expose private provider billing/account diagnostics to customers."""
+    message = str(value or "").strip()
+    lowered = message.lower()
+    private_provider_details = (
+        "user is locked",
+        "exhausted balance",
+        "fal.ai/dashboard/billing",
+        "top up your balance",
+    )
+    if any(term in lowered for term in private_provider_details):
+        return "This video could not be completed. Please try again later."
+    return message or None
+
+
 def _require_project(project_id: int) -> EduProject:
     project = db.session.get(EduProject, project_id)
     if not project or project.user_id != current_user.id:
@@ -477,5 +492,5 @@ def job_status(project_id: int, job_id: int):
         "stage": meta.get("stage", ""),
         "outputs": outputs,
         "actual_duration_seconds": meta.get("actual_duration_seconds") or {},
-        "error": job.error_message or meta.get("error"),
+        "error": _customer_safe_generation_error(job.error_message or meta.get("error")),
     })

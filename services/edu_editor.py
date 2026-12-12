@@ -138,6 +138,21 @@ def _text_hash(value: str) -> str:
     return hashlib.sha256((value or "").strip().encode("utf-8")).hexdigest()[:32]
 
 
+def _customer_safe_generation_error(value):
+    """Keep provider account/billing diagnostics private from customers."""
+    message = str(value or "").strip()
+    lowered = message.lower()
+    private_provider_details = (
+        "user is locked",
+        "exhausted balance",
+        "fal.ai/dashboard/billing",
+        "top up your balance",
+    )
+    if any(term in lowered for term in private_provider_details):
+        return "This video could not be completed. Please try again later."
+    return message or None
+
+
 def _json_loads_dict(raw: Optional[str], default: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     if not raw:
         return dict(default or {})
@@ -612,7 +627,7 @@ def serialize_edu_project(project: EduProject) -> Dict[str, Any]:
             "credit_refunded": job.credit_refunded,
             "outputs": outputs,
             "actual_duration_seconds": uc_meta.get("actual_duration_seconds") or {},
-            "error": job.error_message or uc_meta.get("error"),
+            "error": _customer_safe_generation_error(job.error_message or uc_meta.get("error")),
             "created_at": job.created_at.isoformat() if job.created_at else None,
             "completed_at": job.completed_at.isoformat() if job.completed_at else None,
         })
