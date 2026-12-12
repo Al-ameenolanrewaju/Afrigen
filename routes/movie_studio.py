@@ -33,6 +33,21 @@ movie_studio_bp = Blueprint('movie_studio', __name__, url_prefix='/movie-studio'
 logger = logging.getLogger(__name__)
 
 
+def _customer_safe_generation_error(value):
+    """Hide private provider billing/account diagnostics from customer responses."""
+    message = str(value or "").strip()
+    lowered = message.lower()
+    private_provider_details = (
+        "user is locked",
+        "exhausted balance",
+        "fal.ai/dashboard/billing",
+        "top up your balance",
+    )
+    if any(term in lowered for term in private_provider_details):
+        return "This video could not be completed. Please try again later."
+    return message or None
+
+
 def _movie_media_response(url, asset_type, asset_id):
     from services.ai_products import customer_error
     from services.media_proxy import MediaProxyError, proxy_media
@@ -667,7 +682,7 @@ def script_studio_job_status(job_id):
         "stage": meta.get("stage", ""),
         "outputs": meta.get("outputs", {}),
         "spec": meta.get("spec", ""),
-        "error": meta.get("error"),
+        "error": _customer_safe_generation_error(meta.get("error")),
     })
 
 
