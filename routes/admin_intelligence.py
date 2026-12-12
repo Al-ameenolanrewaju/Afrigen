@@ -410,7 +410,7 @@ def educational_studio():
         effective_status = "ready" if successful else winner["status"]
         project = group["project"]
         rows.append(_base_row(
-            record_id=f"weekly-{group_key[0]}-{group_key[1]}",
+            record_id=f"production-{winner['production_job_id']}",
             user_id=group_key[0],
             user=group["user"],
             title=group["title"],
@@ -418,7 +418,7 @@ def educational_studio():
             status=effective_status,
             created_at=group["created_at"],
             updated_at=group["updated_at"],
-            record_type="Weekly lesson · consolidated production attempts",
+            record_type="Final video production · weekly lesson summary",
             metadata={
                 "weekly_summary": True,
                 "attempt_count": len(attempts),
@@ -439,8 +439,8 @@ def educational_studio():
             visual_mode=getattr(project, "visual_mode", "—"),
             stage=f"{len(successful)} successful output(s) · {len(attempts)} attempt(s)",
             progress=100 if successful else None,
-            credit_cost=sum(item["credit_cost"] for item in attempts),
-            credit_charged=any(item["credit_charged"] for item in attempts),
+            credit_cost=sum(item["credit_cost"] for item in attempts if item["credit_charged"] and not item["credit_refunded"]),
+            credit_charged=any(item["credit_charged"] and not item["credit_refunded"] for item in attempts),
             credit_refunded=all(item["credit_refunded"] for item in attempts),
             durations=winner["durations"] if successful else {},
             error=winner["error"] if not successful else "",
