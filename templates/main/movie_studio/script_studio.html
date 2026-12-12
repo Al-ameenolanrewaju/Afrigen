@@ -88,21 +88,29 @@
       </div>
     </div>
     <div class="row g-3 mt-1">
-      {% for proj in editor_projects %}
+      {% for item in editor_projects %}
+      {% set proj = item.project %}
       <div class="col-md-6">
         <article class="edu-job h-100 d-flex flex-column justify-content-between">
           <div>
             <div class="d-flex justify-content-between align-items-start gap-2">
               <div class="text-white fw-semibold">{{ proj.title }}</div>
-              <span class="badge {% if proj.status == 'ready' %}bg-success{% elif proj.status == 'approved' %}bg-info text-dark{% elif proj.status == 'failed' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ proj.status|replace('_', ' ')|upper }}</span>
+              <span class="badge {% if item.video_url or proj.status == 'ready' %}bg-success{% elif proj.status == 'approved' %}bg-info text-dark{% elif proj.status == 'failed' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ 'READY' if item.video_url else proj.status|replace('_', ' ')|upper }}</span>
             </div>
             <div class="edu-muted small mt-1">{{ proj.course or 'Educational Studio' }} · {{ proj.scenes|length }} scenes · {{ proj.language_mode|upper }} · v{{ proj.current_version_number }}</div>
           </div>
           <div class="d-flex justify-content-between align-items-center gap-2 mt-3">
             <span class="edu-muted small">Updated {{ proj.updated_at.strftime('%d %b %Y, %H:%M') if proj.updated_at else '' }}</span>
-            <a href="{{ url_for('edu_editor.editor', project_id=proj.id) }}" class="btn btn-sm btn-warning fw-semibold">
-              <i class="fa-solid fa-sliders me-1"></i>Open Editor
-            </a>
+            <div class="d-flex flex-wrap gap-2">
+              {% if item.video_url %}
+              <a href="{{ item.video_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-warning fw-semibold">
+                <i class="fa-solid fa-play me-1"></i>Watch Video
+              </a>
+              {% endif %}
+              <a href="{{ url_for('edu_editor.editor', project_id=proj.id) }}" class="btn btn-sm btn-warning fw-semibold">
+                <i class="fa-solid fa-sliders me-1"></i>Open Editor
+              </a>
+            </div>
           </div>
         </article>
       </div>
