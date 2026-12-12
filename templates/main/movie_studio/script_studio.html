@@ -95,7 +95,7 @@
           <div>
             <div class="d-flex justify-content-between align-items-start gap-2">
               <div class="text-white fw-semibold">{{ proj.title }}</div>
-              <span class="badge {% if proj.status == 'ready' %}bg-success{% elif proj.status == 'approved' %}bg-info text-dark{% elif proj.status == 'failed' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ proj.status|replace('_', ' ')|upper }}</span>
+              <span class="badge {% if item.video_url or proj.status == 'ready' %}bg-success{% elif proj.status == 'approved' %}bg-info text-dark{% elif proj.status == 'failed' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ 'READY' if item.video_url else proj.status|replace('_', ' ')|upper }}</span>
             </div>
             <div class="edu-muted small mt-1">{{ proj.course or 'Educational Studio' }} · {{ proj.scenes|length }} scenes · {{ proj.language_mode|upper }} · v{{ proj.current_version_number }}</div>
           </div>
