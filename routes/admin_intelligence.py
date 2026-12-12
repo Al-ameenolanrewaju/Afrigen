@@ -282,6 +282,7 @@ def settings():
 def educational_studio():
     """Read-only, platform-wide monitor for legacy and normalized Educational Studio jobs."""
     import json
+    import re
     from datetime import datetime
     from models import (
         UserContent, User, EduProject, EduProductionJob, EduMediaGenerationJob,
@@ -334,20 +335,27 @@ def educational_studio():
 
     rows = []
 
-    # New normalized production jobs are the top-level production records.
+    # Consolidate final production attempts into one admin-facing row per weekly lesson.
+    # Individual attempts remain visible in the summary's audit history.
     production_jobs = EduProductionJob.query.order_by(EduProductionJob.created_at.desc()).all()
     linked_content_ids = {
         job.user_content_id for job in production_jobs if job.user_content_id is not None
     }
+    weekly_groups = {}
+
     for job in production_jobs:
         project = db.session.get(EduProject, job.project_id)
         user = db.session.get(User, job.user_id)
         content = db.session.get(UserContent, job.user_content_id) if job.user_content_id else None
-        project_title = getattr(project, "title", None)
-        metadata = _json_object(getattr(content, "content_metadata", None))
-        outputs_data = _json_object(job.outputs_json)
+        title = getattr(project, "title", None) or getattr(content, "title", None) or f"Educational production #{job.id}"
+        match = re.search(r"\bweek\s*(\d+)\b", title, re.IGNORECASE)
+        group_id = f"week-{match.group(1)}" if match else f"project-{job.project_id or job.id}"
+        group_key = (job.user_id, group_id)
+
+        content_meta = _json_object(getattr(content, "content_metadata", None))
+        raw_outputs = _json_object(job.outputs_json)
         outputs = {}
-        for key, value in outputs_data.items():
+        for key, value in raw_outputs.items():
             if isinstance(value, str) and value.strip():
                 outputs[str(key)] = value
             elif isinstance(value, dict):
@@ -355,40 +363,87 @@ def educational_studio():
                 if url:
                     outputs[str(key)] = url
         if not outputs and content:
-            outputs = metadata.get("outputs") if isinstance(metadata.get("outputs"), dict) else {}
+            outputs = content_meta.get("outputs") if isinstance(content_meta.get("outputs"), dict) else {}
         if not outputs and content and content.file_url:
             outputs = {"en": content.file_url}
+
         snapshot = _json_object(job.approved_snapshot_json)
-        prompt = (
-            getattr(project, "prompt", None)
-            or snapshot.get("prompt")
-            or getattr(content, "body", None)
-            or getattr(content, "summary", None)
+        prompt = getattr(project, "prompt", None) or snapshot.get("prompt") or getattr(content, "body", None) or getattr(content, "summary", None)
+        attempt = {
+            "production_job_id": job.id,
+            "project_id": job.project_id,
+            "status": (job.status or "unknown").lower(),
+            "error": (job.error_message or content_meta.get("error") or "") if (job.status or "").lower() == "failed" else "",
+            "outputs": outputs,
+            "durations": content_meta.get("actual_durations") or {},
+            "credit_cost": int(job.credit_cost or 0),
+            "credit_charged": bool(job.credit_charged),
+            "credit_refunded": bool(job.credit_refunded),
+            "created_at": job.created_at,
+            "updated_at": job.updated_at,
+        }
+        group = weekly_groups.setdefault(group_key, {
+            "user": user, "title": title, "project": project, "prompt": prompt,
+            "attempts": [], "created_at": job.created_at, "updated_at": job.updated_at,
+        })
+        group["attempts"].append(attempt)
+        if job.created_at and (not group["created_at"] or job.created_at < group["created_at"]):
+            group["created_at"] = job.created_at
+        if job.updated_at and (not group["updated_at"] or job.updated_at > group["updated_at"]):
+            group["updated_at"] = job.updated_at
+        if not group["project"] and project:
+            group["project"] = project
+        if not group["prompt"] and prompt:
+            group["prompt"] = prompt
+
+    for group_key, group in weekly_groups.items():
+        attempts = group["attempts"]
+        successful = [item for item in attempts if item["status"] in {"ready", "completed"} and item["outputs"]]
+        winner = max(
+            successful or attempts,
+            key=lambda item: (
+                bool(item["outputs"]),
+                item["status"] in {"ready", "completed"},
+                item["updated_at"] or item["created_at"] or datetime.min,
+            ),
         )
+        effective_status = "ready" if successful else winner["status"]
+        project = group["project"]
         rows.append(_base_row(
-            record_id=f"production-{job.id}",
-            user_id=job.user_id,
-            user=user,
-            title=project_title or getattr(content, "title", None) or f"Educational production #{job.id}",
-            prompt=prompt,
-            status=job.status,
-            created_at=job.created_at,
-            updated_at=job.updated_at,
-            record_type="Final video production",
-            metadata={"production_job_id": job.id, "project_id": job.project_id,
-                      "snapshot": snapshot, "outputs": outputs_data, **metadata},
-            outputs=outputs,
-            file_url=getattr(content, "file_url", None),
-            error=(job.error_message or metadata.get("error") or "") if job.status == "failed" else "",
+            record_id=f"weekly-{group_key[0]}-{group_key[1]}",
+            user_id=group_key[0],
+            user=group["user"],
+            title=group["title"],
+            prompt=group["prompt"],
+            status=effective_status,
+            created_at=group["created_at"],
+            updated_at=group["updated_at"],
+            record_type="Weekly lesson · consolidated production attempts",
+            metadata={
+                "weekly_summary": True,
+                "attempt_count": len(attempts),
+                "attempt_history": [
+                    {
+                        "production_job_id": item["production_job_id"],
+                        "project_id": item["project_id"],
+                        "status": item["status"],
+                        "error": item["error"],
+                    }
+                    for item in sorted(attempts, key=lambda item: item["production_job_id"])
+                ],
+                "selected_production_id": winner["production_job_id"] if successful else None,
+            },
+            outputs=winner["outputs"] if successful else {},
             target_minutes=getattr(project, "target_duration_minutes", None),
             language_mode=getattr(project, "language_mode", "—"),
             visual_mode=getattr(project, "visual_mode", "—"),
-            stage=job.status,
-            progress=100 if job.status in {"ready", "completed"} else metadata.get("progress"),
-            credit_cost=job.credit_cost,
-            credit_charged=job.credit_charged,
-            credit_refunded=job.credit_refunded,
-            durations=metadata.get("actual_durations") or {},
+            stage=f"{len(successful)} successful output(s) · {len(attempts)} attempt(s)",
+            progress=100 if successful else None,
+            credit_cost=sum(item["credit_cost"] for item in attempts),
+            credit_charged=any(item["credit_charged"] for item in attempts),
+            credit_refunded=all(item["credit_refunded"] for item in attempts),
+            durations=winner["durations"] if successful else {},
+            error=winner["error"] if not successful else "",
         ))
 
     # Scene-level provider jobs are included as their own operational records.
