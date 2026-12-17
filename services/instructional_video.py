@@ -1247,6 +1247,36 @@ def run_pending_instructional_video_jobs() -> bool:
         db.session.remove()
 
 
+
+def _trigger_educational_video_worker(job_id: int) -> None:
+    """Wake the default-branch GitHub Actions worker; never render inside Render."""
+    import threading
+
+    token = (os.environ.get("GITHUB_DISPATCH_TOKEN") or "").strip()
+    if not token:
+        logger.info("GITHUB_DISPATCH_TOKEN not set; job %s awaits the scheduled GitHub Actions worker.", job_id)
+        return
+
+    repo = (os.environ.get("GITHUB_REPOSITORY") or "Al-ameenolanrewaju/Afrigen").strip()
+
+    def _fire():
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+        }
+        try:
+            response = requests.post(f"https://api.github.com/repos/{repo}/dispatches",
+                json={"event_type": "run_educational_video_queue", "client_payload": {"job_id": job_id}},
+                headers=headers, timeout=10)
+            if response.status_code == 204:
+                logger.info("Triggered default-branch GitHub Actions worker for job %s", job_id)
+            else:
+                logger.warning("GitHub Actions dispatch failed for job %s: HTTP %s", job_id, response.status_code)
+        except Exception:
+            logger.warning("GitHub Actions dispatch request failed for job %s", job_id, exc_info=True)
+
+    threading.Thread(target=_fire, daemon=True).start()
+
 def start_instructional_production_job(
     app_obj, user_id: int, raw_script: str,
     language_mode: str = "both", visual_mode: str = "storyboard",
@@ -1293,4 +1323,6 @@ def start_instructional_production_job(
         except Exception as exc:
             logger.exception("Synchronous Script Studio render failed for job %s", record_id)
             return False, {"job_id": record_id, "error": str(exc)}
+    if not (app_obj and app_obj.config.get("TESTING")):
+        _trigger_educational_video_worker(record_id)
     return True, {"job_id": record_id, "status": "queued", "scenes": len(parsed["scenes"])}
