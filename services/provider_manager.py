@@ -3,12 +3,15 @@ import time
 import warnings
 import re
 import json
+import logging
 from datetime import datetime, timezone, timedelta
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any
 
 from flask import current_app, has_app_context
 from models import db, ProviderHealth, ProviderLog
+logger = logging.getLogger(__name__)
+
 from services.ai_products import (
     TEXT_PROVIDER_FALLBACKS,
     TEXT_TASK_ROUTING,
