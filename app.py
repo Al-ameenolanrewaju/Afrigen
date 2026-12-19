@@ -709,6 +709,7 @@ def healthz():
             "monitoring_incidents",
             "monitoring_incident_events",
             "monitoring_daily_reports",
+            "admin_telegram_outbox",
         }
         available_tables = set(db.inspect(db.engine).get_table_names())
         if not required_tables.issubset(available_tables):
