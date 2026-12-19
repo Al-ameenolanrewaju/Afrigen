@@ -3323,25 +3323,7 @@ def fal_webhook():
             )
         generation.refund_applied = True
         db.session.commit()
-        try:
-            from services.admin_telegram_notifications import notify_admin_event
-            notify_admin_event(
-                "AI GENERATION FAILURE",
-                "FAL video generation failed",
-                {
-                    "Generation ID": generation.id,
-                    "User ID": generation.user_id,
-                    "Provider request ID": request_id,
-                    "Refund applied": bool(generation.refund_applied),
-                    "Provider status": "ERROR",
-                },
-            )
-        except Exception as alert_exc:
-            current_app.logger.warning(
-                "Could not queue Telegram generation failure alert: %s",
-                type(alert_exc).__name__,
-            )
-        print(f"GENERATION webhook_request_id={request_id} status=failed")
+        # The transactional outbox reports the failed Generation and its refund.
         return '', 200
 
     video_url = None
