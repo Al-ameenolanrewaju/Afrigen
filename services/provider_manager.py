@@ -427,20 +427,27 @@ class ProviderManager:
             health.last_error_at = datetime.now(timezone.utc)
         health.avg_latency_ms = int((health.avg_latency_ms + (latency * 1000)) / 2) if health.avg_latency_ms else int(
             latency * 1000)
-        try:
-            from services.alerts import alert_once, clear_alert
-            alert_type = f"provider:{provider_name}"
-            if health.status == "offline":
-                alert_once(
-                    alert_type,
-                    f"AI provider offline: {provider_name}",
-                    health.last_error or "Provider transitioned to offline.",
-                )
-            elif previous_status == "offline":
-                clear_alert(alert_type)
-        except Exception as exc:
-            print(f"Provider alert error: {exc}")
         db.session.commit()
+
+        # Notify only on state transitions, not every request/failure repetition.
+        if previous_status != health.status:
+            try:
+                from services.admin_telegram_notifications import notify_admin_event
+                notify_admin_event(
+                    "AI PROVIDER HEALTH",
+                    "Provider {}: {} → {}".format(provider_name, previous_status, health.status),
+                    {
+                        "Provider": provider_name,
+                        "Previous status": previous_status,
+                        "Current status": health.status,
+                        "Success count": health.success_count,
+                        "Failure count": health.failure_count,
+                        "Average latency ms": health.avg_latency_ms,
+                        "Latest error": (health.last_error or "")[:500],
+                    },
+                )
+            except Exception as exc:
+                logger.warning("Could not queue provider health alert: %s", type(exc).__name__)
 
     def _log_request(self, task_type, provider_name, latency, fallback_triggered, success, error_msg=None):
         if not has_app_context():
