@@ -3270,6 +3270,22 @@ def payment_webhook():
         print(f"Paystack webhook processing error: {exc}")
         outcome = 'processing_error'
         queue_log(outcome, True)
+        try:
+            from services.admin_telegram_notifications import notify_admin_event
+            notify_admin_event(
+                "PAYMENT WEBHOOK ERROR",
+                "Paystack webhook processing failed",
+                {
+                    "Event": data.get("event"),
+                    "Outcome": outcome,
+                    "Error type": type(exc).__name__,
+                },
+            )
+        except Exception as alert_exc:
+            current_app.logger.warning(
+                "Could not queue Telegram payment alert: %s",
+                type(alert_exc).__name__,
+            )
         return '', 500
 
     queue_log(outcome, True)
@@ -3321,6 +3337,24 @@ def fal_webhook():
             )
         generation.refund_applied = True
         db.session.commit()
+        try:
+            from services.admin_telegram_notifications import notify_admin_event
+            notify_admin_event(
+                "AI GENERATION FAILURE",
+                "FAL video generation failed",
+                {
+                    "Generation ID": generation.id,
+                    "User ID": generation.user_id,
+                    "Provider request ID": request_id,
+                    "Refund applied": bool(generation.refund_applied),
+                    "Provider status": "ERROR",
+                },
+            )
+        except Exception as alert_exc:
+            current_app.logger.warning(
+                "Could not queue Telegram generation failure alert: %s",
+                type(alert_exc).__name__,
+            )
         print(f"GENERATION webhook_request_id={request_id} status=failed")
         return '', 200
 
