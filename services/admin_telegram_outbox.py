@@ -8,7 +8,7 @@ from sqlalchemy import inspect as sa_inspect, or_
 from sqlalchemy.orm import Session
 from sqlalchemy import event as sqlalchemy_event
 
-from models import db, CreditLedger, DramaUsageLedger, EduAIUsageLog, EduMediaGenerationJob, Generation, Payment, PaystackWebhookLog, ProviderLog
+from models import db, CreditLedger, DramaUsageLedger, EduAIUsageLog, EduMediaGenerationJob, Generation, Payment, PaystackWebhookLog, ProviderLog, SocialPublishingJob
 
 logger = logging.getLogger(__name__)
 _MAX_ATTEMPTS = 8
