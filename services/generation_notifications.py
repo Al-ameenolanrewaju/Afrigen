@@ -20,7 +20,7 @@ def create_media_ready_notification(user_id, media_type, link, title=None, messa
 
 
 def notify_generation_ready(generation):
-    """Queue one in-app notification when a generation has produced media."""
+    """Queue one in-app notification and a real-time admin Telegram alert."""
     if generation.status != "completed":
         return None
 
@@ -47,6 +47,10 @@ def notify_generation_ready(generation):
         return existing
 
     media_type = "video" if generation.video_url else "photo"
-    return create_media_ready_notification(
+    notification = create_media_ready_notification(
         generation.user_id, media_type, link, title=title, message=message
     )
+
+    # Admin Telegram delivery is captured transactionally by the SQLAlchemy
+    # outbox listener when the Generation status commits.
+    return notification

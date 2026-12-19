@@ -274,6 +274,21 @@ if enable_scheduler:
         max_instances=1,
     )
 
+    def process_admin_telegram_outbox_job():
+        with app.app_context():
+            from services.admin_telegram_outbox import process_pending_notifications
+            process_pending_notifications()
+
+    scheduler.add_job(
+        id="admin_telegram_outbox",
+        func=process_admin_telegram_outbox_job,
+        trigger="interval",
+        seconds=5,
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+
     scheduler.add_job(
         id="monitoring_daily_report",
         func=generate_daily_intelligence_report_job,
@@ -291,6 +306,10 @@ if enable_scheduler:
 
 
 db.init_app(app)
+
+# Register transactional capture after Flask-SQLAlchemy has initialized its session factory.
+from services.admin_telegram_outbox import register_financial_event_capture
+register_financial_event_capture()
 
 
 def ensure_legacy_schema_columns():
@@ -668,6 +687,15 @@ def server_error(e):
         db.session.rollback()
     except Exception:
         app.logger.exception("Failed to rollback SQLAlchemy session after HTTP 500")
+    try:
+        from services.admin_telegram_notifications import notify_admin_event
+        notify_admin_event("APPLICATION ERROR", "HTTP 500 response", {
+            "Path": request.path[:300],
+            "Method": request.method,
+            "Error type": type(e).__name__,
+        })
+    except Exception as alert_exc:
+        app.logger.warning("Could not queue HTTP 500 Telegram alert: %s", type(alert_exc).__name__)
     if _wants_json_error():
         return jsonify({"ok": False, "error": "An internal error occurred. Please try again later."}), 500
     return render_template("errors/500.html"), 500
@@ -690,6 +718,7 @@ def healthz():
             "monitoring_incidents",
             "monitoring_incident_events",
             "monitoring_daily_reports",
+            "admin_telegram_outbox",
         }
         available_tables = set(db.inspect(db.engine).get_table_names())
         if not required_tables.issubset(available_tables):

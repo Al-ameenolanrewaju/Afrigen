@@ -73,13 +73,31 @@ class MonitoringDailyReport(db.Model):
     generated_at = db.Column(db.DateTime, nullable=False, default=_utcnow)
 
 
+class AdminTelegramOutbox(db.Model):
+    """Durable Telegram delivery queue; event creation is committed with its source transaction."""
+
+    __tablename__ = "admin_telegram_outbox"
+
+    id = db.Column(db.Integer, primary_key=True)
+    category = db.Column(db.String(60), nullable=False)
+    title = db.Column(db.String(240), nullable=False)
+    details = db.Column(db.JSON, nullable=False, default=dict)
+    status = db.Column(db.String(20), nullable=False, default="pending", index=True)
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    next_attempt_at = db.Column(db.DateTime, nullable=False, default=_utcnow, index=True)
+    locked_at = db.Column(db.DateTime)
+    delivered_at = db.Column(db.DateTime)
+    last_error = db.Column(db.String(120))
+    created_at = db.Column(db.DateTime, nullable=False, default=_utcnow, index=True)
+
+
 def ensure_monitoring_tables(engine=None):
     """Ensure all monitoring tables exist in the database without requiring a separate migration."""
     try:
         if engine is None:
             engine = db.engine
         inspector = db.inspect(engine)
-        for model in (MonitoringSnapshot, MonitoringIncident, MonitoringIncidentEvent, MonitoringDailyReport):
+        for model in (MonitoringSnapshot, MonitoringIncident, MonitoringIncidentEvent, MonitoringDailyReport, AdminTelegramOutbox):
             if not inspector.has_table(model.__tablename__):
                 model.__table__.create(bind=engine, checkfirst=True)
     except Exception as exc:
