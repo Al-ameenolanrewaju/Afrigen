@@ -687,6 +687,15 @@ def server_error(e):
         db.session.rollback()
     except Exception:
         app.logger.exception("Failed to rollback SQLAlchemy session after HTTP 500")
+    try:
+        from services.admin_telegram_notifications import notify_admin_event
+        notify_admin_event("APPLICATION ERROR", "HTTP 500 response", {
+            "Path": request.path[:300],
+            "Method": request.method,
+            "Error type": type(e).__name__,
+        })
+    except Exception as alert_exc:
+        app.logger.warning("Could not queue HTTP 500 Telegram alert: %s", type(alert_exc).__name__)
     if _wants_json_error():
         return jsonify({"ok": False, "error": "An internal error occurred. Please try again later."}), 500
     return render_template("errors/500.html"), 500
