@@ -8,7 +8,7 @@ from sqlalchemy import inspect as sa_inspect, or_
 from sqlalchemy.orm import Session
 from sqlalchemy import event as sqlalchemy_event
 
-from models import db, CreditLedger, DramaUsageLedger, EduAIUsageLog, EduMediaGenerationJob, Generation, Payment, PaystackWebhookLog, ProviderLog, User
+from models import db, CreditLedger, DramaUsageLedger, EduAIUsageLog, EduMediaGenerationJob, Generation, Payment, PaystackWebhookLog, ProviderLog
 
 logger = logging.getLogger(__name__)
 _MAX_ATTEMPTS = 8
@@ -36,13 +36,7 @@ def _capture_committed_business_events(session, _flush_context, _instances):
     from monitoring_models import MonitoringIncidentEvent
 
     for row in list(session.new):
-        if isinstance(row, User) and int(row.credits or 0) > 0:
-            session.add(_queue_row("CREDIT LEDGER", "Initial signup credits granted", {
-                "User ID": row.id,
-                "Credit change": int(row.credits or 0),
-                "Reason": "New account initial credit grant",
-            }))
-        elif isinstance(row, Payment):
+        if isinstance(row, Payment):
             session.add(_queue_row("MONEY RECEIVED", "Verified payment recorded", {
                 "Payment ID": row.id,
                 "User ID": row.user_id,
