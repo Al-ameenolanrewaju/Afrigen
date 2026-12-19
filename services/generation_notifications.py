@@ -51,23 +51,6 @@ def notify_generation_ready(generation):
         generation.user_id, media_type, link, title=title, message=message
     )
 
-    try:
-        from services.admin_telegram_notifications import notify_admin_event
-        notify_admin_event(
-            "AI GENERATION",
-            f"{media_type.title()} generation completed",
-            {
-                "Generation ID": generation.id,
-                "User ID": generation.user_id,
-                "Media type": media_type,
-                "Credit cost": getattr(generation, "credit_cost", None),
-                "Status": "Completed",
-            },
-        )
-    except Exception as exc:
-        # Telegram is an optional reporting channel; never interrupt generation.
-        import logging
-        logging.getLogger(__name__).warning(
-            "Could not queue Telegram generation alert: %s", type(exc).__name__
-        )
+    # Admin Telegram delivery is captured transactionally by the SQLAlchemy
+    # outbox listener when the Generation status commits.
     return notification
