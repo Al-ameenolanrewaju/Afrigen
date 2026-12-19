@@ -8,6 +8,13 @@ from models import AlertState, db
 
 
 def notify_admin_alert(subject, message):
+    # Telegram dispatch is independent of email configuration and is best-effort.
+    try:
+        from services.admin_telegram_notifications import notify_admin_event
+        notify_admin_event("PLATFORM ALERT", subject, {"Details": message})
+    except Exception as exc:
+        print(f"Telegram admin alert error: {type(exc).__name__}")
+
     recipients = [value.strip() for value in os.environ.get("ADMIN_EMAILS", "").split(",") if value.strip()]
     if not recipients:
         return False
