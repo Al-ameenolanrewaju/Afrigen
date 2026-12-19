@@ -2637,6 +2637,20 @@ def payment_callback():
         return redirect(url_for('main.dashboard'))
 
     try:
+        from services.admin_telegram_notifications import notify_admin_event
+        notify_admin_event("PAYMENT", "Subscription payment verified", {
+            "User ID": current_user.id,
+            "Username": current_user.username,
+            "Amount": f"NGN {amount / 100:,.2f}",
+            "Plan": new_plan,
+            "Credits granted": grant,
+            "Payment reference": reference,
+            "Status": "Successful",
+        })
+    except Exception as exc:
+        logger.warning("Could not queue Telegram payment alert: %s", type(exc).__name__)
+
+    try:
         from services.email import send_pro_upgrade_email
         send_pro_upgrade_email(current_user.email, current_user.username)
     except Exception as e:
