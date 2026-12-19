@@ -179,6 +179,17 @@ def register():
         session.pop('ref_code', None)
 
         logger.info("New user registered: user_id=%s from %s via %s", new_user.id, country, signup_source)
+        try:
+            from services.admin_telegram_notifications import notify_admin_event
+            notify_admin_event("NEW USER", "A new account has registered", {
+                "User ID": new_user.id,
+                "Username": new_user.username,
+                "Country": country,
+                "Signup source": signup_source,
+                "Plan": new_user.plan or "free",
+            })
+        except Exception as exc:
+            logger.warning("Could not queue Telegram signup alert: %s", type(exc).__name__)
 
         try:
             send_welcome_email(email, username)
