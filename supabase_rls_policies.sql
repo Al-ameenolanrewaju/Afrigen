@@ -101,7 +101,8 @@ DECLARE
         'v2_workflow_runs',
         'v2_workflow_steps',
         'v2_workflow_step_attempts',
-        'v2_job_outbox'
+        'v2_job_outbox',
+        'admin_telegram_outbox'
     ];
     has_service_role BOOLEAN;
     has_anon_role BOOLEAN;
