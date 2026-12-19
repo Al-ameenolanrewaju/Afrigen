@@ -120,6 +120,16 @@ def _capture_committed_business_events(session, _flush_context, _instances):
                 "Signature verified": bool(row.signature_verified),
                 "Outcome": row.outcome,
             }))
+        elif isinstance(row, SocialPublishingJob) and row.status in {"completed", "failed", "retrying"}:
+            session.add(_queue_row("SOCIAL PUBLISHING", "Social post " + row.status, {
+                "Publishing job ID": row.id,
+                "Post ID": row.post_id,
+                "User ID": row.user_id,
+                "Platform": row.platform,
+                "Status": row.status,
+                "Attempt": row.attempt_count,
+                "Error": (row.error_details or "")[:700],
+            }))
         elif isinstance(row, MonitoringIncidentEvent):
             if row.event_type in {"detected", "reopened", "severity_changed", "resolved", "status_changed"}:
                 session.add(_queue_row("INFRASTRUCTURE", "Monitoring incident: " + row.event_type.replace("_", " "), {
@@ -141,6 +151,17 @@ def _capture_committed_business_events(session, _flush_context, _instances):
                     "Credit cost": row.credit_cost,
                     "Refund applied": bool(row.refund_applied),
                     "Status": row.status,
+                }))
+        elif isinstance(row, SocialPublishingJob):
+            if sa_inspect(row).attrs.status.history.has_changes() and row.status in {"completed", "failed", "retrying"}:
+                session.add(_queue_row("SOCIAL PUBLISHING", "Social post " + row.status, {
+                    "Publishing job ID": row.id,
+                    "Post ID": row.post_id,
+                    "User ID": row.user_id,
+                    "Platform": row.platform,
+                    "Status": row.status,
+                    "Attempt": row.attempt_count,
+                    "Error": (row.error_details or "")[:700],
                 }))
         elif isinstance(row, EduMediaGenerationJob):
             state_changed = sa_inspect(row).attrs.status.history.has_changes()
