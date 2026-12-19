@@ -274,6 +274,21 @@ if enable_scheduler:
         max_instances=1,
     )
 
+    def process_admin_telegram_outbox_job():
+        with app.app_context():
+            from services.admin_telegram_outbox import process_pending_notifications
+            process_pending_notifications()
+
+    scheduler.add_job(
+        id="admin_telegram_outbox",
+        func=process_admin_telegram_outbox_job,
+        trigger="interval",
+        seconds=5,
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+
     scheduler.add_job(
         id="monitoring_daily_report",
         func=generate_daily_intelligence_report_job,
@@ -291,6 +306,10 @@ if enable_scheduler:
 
 
 db.init_app(app)
+
+# Register transactional capture after Flask-SQLAlchemy has initialized its session factory.
+from services.admin_telegram_outbox import register_financial_event_capture
+register_financial_event_capture()
 
 
 def ensure_legacy_schema_columns():
