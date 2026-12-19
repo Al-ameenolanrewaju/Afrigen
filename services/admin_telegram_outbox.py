@@ -8,7 +8,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy import event as sqlalchemy_event
 
-from models import db, CreditLedger, DramaUsageLedger, EduAIUsageLog, Generation, Payment, ProviderLog
+from models import db, CreditLedger, DramaUsageLedger, EduAIUsageLog, EduMediaGenerationJob, Generation, Payment, ProviderLog, User
 
 logger = logging.getLogger(__name__)
 _MAX_ATTEMPTS = 8
@@ -36,7 +36,13 @@ def _capture_committed_business_events(session, _flush_context, _instances):
     from monitoring_models import MonitoringIncidentEvent
 
     for row in list(session.new):
-        if isinstance(row, Payment):
+        if isinstance(row, User) and int(row.credits or 0) > 0:
+            session.add(_queue_row("CREDIT LEDGER", "Initial signup credits granted", {
+                "User ID": row.id,
+                "Credit change": int(row.credits or 0),
+                "Reason": "New account initial credit grant",
+            }))
+        elif isinstance(row, Payment):
             session.add(_queue_row("MONEY RECEIVED", "Verified payment recorded", {
                 "Payment ID": row.id,
                 "User ID": row.user_id,
@@ -65,6 +71,16 @@ def _capture_committed_business_events(session, _flush_context, _instances):
                 "Media type": row.generation_type,
                 "Estimated cost USD": round(float(row.fal_cost_usd), 6),
                 "Generation status": row.status,
+            }))
+        elif isinstance(row, EduMediaGenerationJob) and float(row.estimated_cost_usd or 0) > 0:
+            session.add(_queue_row("AI PROVIDER COST", "Educational Studio media cost estimate recorded", {
+                "Job ID": row.id,
+                "User ID": row.user_id,
+                "Provider": row.provider,
+                "Model": row.model_id,
+                "Media": row.media_category,
+                "Estimated cost USD": round(float(row.estimated_cost_usd), 6),
+                "Status": row.status,
             }))
         elif isinstance(row, EduAIUsageLog) and float(row.estimated_cost_usd or 0) > 0:
             session.add(_queue_row("AI PROVIDER COST", "Educational Studio AI usage estimate recorded", {
