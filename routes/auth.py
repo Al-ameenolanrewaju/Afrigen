@@ -318,6 +318,21 @@ def google_callback():
             session.pop('signup_country', None)
             session.pop('ref_code', None)
 
+            try:
+                from services.admin_telegram_notifications import notify_admin_event
+                notify_admin_event("NEW USER", "A new account registered with Google", {
+                    "User ID": user.id,
+                    "Username": user.username,
+                    "Country": country,
+                    "Signup source": signup_source,
+                    "Plan": user.plan or "free",
+                })
+            except Exception as alert_exc:
+                logger.warning(
+                    "Could not queue Telegram Google signup alert: %s",
+                    type(alert_exc).__name__,
+                )
+
             # Send welcome email
             try:
                 from services.email import send_welcome_email
