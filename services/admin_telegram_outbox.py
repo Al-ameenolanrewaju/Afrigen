@@ -8,7 +8,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy import event as sqlalchemy_event
 
-from models import db, CreditLedger, Generation, Payment, ProviderLog
+from models import db, CreditLedger, DramaUsageLedger, EduAIUsageLog, Generation, Payment, ProviderLog
 
 logger = logging.getLogger(__name__)
 _MAX_ATTEMPTS = 8
@@ -59,12 +59,30 @@ def _capture_committed_business_events(session, _flush_context, _instances):
                 "Provider status": row.status,
             }))
         elif isinstance(row, Generation) and float(row.fal_cost_usd or 0) > 0:
-            session.add(_queue_row("AI PROVIDER COST", "FAL generation cost recorded", {
+            session.add(_queue_row("AI PROVIDER COST", "FAL generation cost estimate recorded", {
                 "Generation ID": row.id,
                 "User ID": row.user_id,
                 "Media type": row.generation_type,
-                "Recorded cost USD": round(float(row.fal_cost_usd), 6),
+                "Estimated cost USD": round(float(row.fal_cost_usd), 6),
                 "Generation status": row.status,
+            }))
+        elif isinstance(row, EduAIUsageLog) and float(row.estimated_cost_usd or 0) > 0:
+            session.add(_queue_row("AI PROVIDER COST", "Educational Studio AI usage estimate recorded", {
+                "User ID": row.user_id,
+                "Provider": row.provider,
+                "Model": row.model_id,
+                "Task": row.task_type,
+                "Estimated cost USD": round(float(row.estimated_cost_usd), 6),
+                "Status": row.status,
+            }))
+        elif isinstance(row, DramaUsageLedger) and float(row.provider_cost_usd or 0) > 0:
+            session.add(_queue_row("AI PROVIDER COST", "Drama Studio provider cost recorded", {
+                "User ID": row.user_id,
+                "Episode ID": row.episode_id,
+                "Usage type": row.usage_type,
+                "Provider cost USD": round(float(row.provider_cost_usd), 6),
+                "Credits charged": row.credits_charged,
+                "Status": row.status,
             }))
         elif isinstance(row, MonitoringIncidentEvent):
             if row.event_type in {"detected", "reopened", "severity_changed", "resolved", "status_changed"}:
