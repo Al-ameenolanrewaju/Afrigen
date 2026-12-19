@@ -4,11 +4,11 @@ import os
 from datetime import datetime, timedelta, timezone
 
 import requests
-from sqlalchemy import or_
+from sqlalchemy import inspect as sa_inspect, or_
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy import event as sqlalchemy_event
 
-from models import db, CreditLedger, DramaUsageLedger, EduAIUsageLog, EduMediaGenerationJob, Generation, Payment, ProviderLog, User
+from models import db, CreditLedger, DramaUsageLedger, EduAIUsageLog, EduMediaGenerationJob, Generation, Payment, PaystackWebhookLog, ProviderLog, User
 
 logger = logging.getLogger(__name__)
 _MAX_ATTEMPTS = 8
@@ -100,6 +100,11 @@ def _capture_committed_business_events(session, _flush_context, _instances):
                 "Credits charged": row.credits_charged,
                 "Status": row.status,
             }))
+        elif isinstance(row, PaystackWebhookLog) and row.outcome != "payment_applied":
+            session.add(_queue_row("PAYMENT WEBHOOK", "Paystack webhook outcome: " + str(row.outcome), {
+                "Signature verified": bool(row.signature_verified),
+                "Outcome": row.outcome,
+            }))
         elif isinstance(row, MonitoringIncidentEvent):
             if row.event_type in {"detected", "reopened", "severity_changed", "resolved", "status_changed"}:
                 session.add(_queue_row("INFRASTRUCTURE", "Monitoring incident: " + row.event_type.replace("_", " "), {
@@ -107,6 +112,41 @@ def _capture_committed_business_events(session, _flush_context, _instances):
                     "Event": row.event_type,
                     "Note": row.note,
                     "Details": str(row.details or {})[:900],
+                }))
+
+    # Jobs commonly receive their cost estimate or terminal status in a later commit.
+    for row in list(session.dirty):
+        if isinstance(row, Generation):
+            history = sa_inspect(row).attrs.status.history
+            if history.has_changes() and row.status in {"completed", "failed"}:
+                session.add(_queue_row("AI GENERATION", "Generation " + row.status, {
+                    "Generation ID": row.id,
+                    "User ID": row.user_id,
+                    "Media type": row.generation_type,
+                    "Credit cost": row.credit_cost,
+                    "Refund applied": bool(row.refund_applied),
+                    "Status": row.status,
+                }))
+        elif isinstance(row, EduMediaGenerationJob):
+            state_changed = sa_inspect(row).attrs.status.history.has_changes()
+            cost_changed = sa_inspect(row).attrs.estimated_cost_usd.history.has_changes()
+            if state_changed and row.status in {"completed", "failed"}:
+                session.add(_queue_row("EDUCATIONAL STUDIO", "Media generation " + row.status, {
+                    "Job ID": row.id,
+                    "User ID": row.user_id,
+                    "Provider": row.provider,
+                    "Media": row.media_category,
+                    "Estimated cost USD": round(float(row.estimated_cost_usd or 0), 6),
+                    "Credit cost": row.credit_cost,
+                    "Credit refunded": bool(row.credit_refunded),
+                }))
+            elif cost_changed and float(row.estimated_cost_usd or 0) > 0:
+                session.add(_queue_row("AI PROVIDER COST", "Educational Studio media cost estimate updated", {
+                    "Job ID": row.id,
+                    "User ID": row.user_id,
+                    "Provider": row.provider,
+                    "Model": row.model_id,
+                    "Estimated cost USD": round(float(row.estimated_cost_usd), 6),
                 }))
 
 
