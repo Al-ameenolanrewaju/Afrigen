@@ -435,20 +435,34 @@ class ProviderManager:
         # Notify only on state transitions, not every request/failure repetition.
         if previous_status != health.status:
             try:
-                from services.admin_telegram_notifications import notify_admin_event
-                notify_admin_event(
-                    "AI PROVIDER HEALTH",
-                    "Provider {}: {} → {}".format(provider_name, previous_status, health.status),
-                    {
-                        "Provider": provider_name,
-                        "Previous status": previous_status,
-                        "Current status": health.status,
-                        "Success count": health.success_count,
-                        "Failure count": health.failure_count,
-                        "Average latency ms": health.avg_latency_ms,
-                        "Latest error": (health.last_error or "")[:500],
-                    },
-                )
+                details = {
+                    "Provider": provider_name,
+                    "Previous status": previous_status,
+                    "Current status": health.status,
+                    "Success count": health.success_count,
+                    "Failure count": health.failure_count,
+                    "Average latency ms": health.avg_latency_ms,
+                    "Latest error": (health.last_error or "")[:500],
+                }
+                if health.status == "offline":
+                    # Preserve the existing one-shot email alert while the alert
+                    # service also queues its Telegram notification.
+                    from services.alerts import alert_once
+                    alert_once(
+                        f"provider:{provider_name}",
+                        f"AI provider offline: {provider_name}",
+                        health.last_error or "Provider transitioned to offline.",
+                    )
+                else:
+                    if previous_status == "offline":
+                        from services.alerts import clear_alert
+                        clear_alert(f"provider:{provider_name}")
+                    from services.admin_telegram_notifications import notify_admin_event
+                    notify_admin_event(
+                        "AI PROVIDER HEALTH",
+                        "Provider {}: {} → {}".format(provider_name, previous_status, health.status),
+                        details,
+                    )
             except Exception as exc:
                 logger.warning("Could not queue provider health alert: %s", type(exc).__name__)
 
