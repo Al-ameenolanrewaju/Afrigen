@@ -77,6 +77,7 @@ def _capture_committed_business_events(session, _flush_context, _instances):
                 session.add(_queue_row("AI GENERATION", "Generation " + row.status, {
                     "Generation ID": row.id,
                     "User ID": row.user_id,
+                    "Provider request ID": row.fal_request_id,
                     "Media type": row.generation_type,
                     "Credit cost": row.credit_cost,
                     "Refund applied": bool(row.refund_applied),
