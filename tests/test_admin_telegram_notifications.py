@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from app import app
-from models import CreditLedger, Payment, User, db
+from models import CreditLedger, Payment, SocialPost, SocialPublishingJob, User, db
 from monitoring_models import AdminTelegramOutbox
 from services import admin_telegram_notifications as alerts
 from services.admin_telegram_outbox import process_pending_notifications
@@ -114,3 +114,47 @@ def test_format_message_escapes_untrusted_values():
     assert "Payment &lt;failed&gt;" in message
     assert "&lt;script&gt;" in message
     assert "<script>" not in message
+
+
+
+def test_social_publishing_outcomes_are_queued():
+    with app.app_context():
+        user = User(
+            username="outbox_social_owner",
+            email="outbox-social-owner@example.test",
+            password="pw",
+            credits=25,
+        )
+        db.session.add(user)
+        db.session.flush()
+        post = SocialPost(
+            user_id=user.id,
+            platform="facebook",
+            title="Test campaign",
+            caption="Test caption",
+            status="scheduled",
+        )
+        db.session.add(post)
+        db.session.flush()
+        job = SocialPublishingJob(
+            user_id=user.id,
+            post_id=post.id,
+            platform="facebook",
+            status="pending",
+            scheduled_time=datetime.utcnow(),
+            idempotency_key="outbox-social-test-001",
+        )
+        db.session.add(job)
+        db.session.commit()
+
+        job.status = "failed"
+        job.attempt_count = 3
+        job.error_details = "Provider rejected the post"
+        db.session.commit()
+
+        rows = AdminTelegramOutbox.query.filter_by(category="SOCIAL PUBLISHING").all()
+        assert len(rows) == 1
+        assert rows[0].details["Post ID"] == post.id
+        assert rows[0].details["Platform"] == "facebook"
+        assert rows[0].details["Status"] == "failed"
+        assert rows[0].details["Attempt"] == 3
