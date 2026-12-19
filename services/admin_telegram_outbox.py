@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 from sqlalchemy import inspect as sa_inspect, or_
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 from sqlalchemy import event as sqlalchemy_event
 
 from models import db, CreditLedger, DramaUsageLedger, EduAIUsageLog, EduMediaGenerationJob, Generation, Payment, PaystackWebhookLog, ProviderLog, User
@@ -64,24 +64,44 @@ def _capture_committed_business_events(session, _flush_context, _instances):
                 "Estimated cost USD": round(float(row.estimated_cost), 6),
                 "Provider status": row.status,
             }))
-        elif isinstance(row, Generation) and float(row.fal_cost_usd or 0) > 0:
-            session.add(_queue_row("AI PROVIDER COST", "FAL generation cost estimate recorded", {
-                "Generation ID": row.id,
-                "User ID": row.user_id,
-                "Media type": row.generation_type,
-                "Estimated cost USD": round(float(row.fal_cost_usd), 6),
-                "Generation status": row.status,
-            }))
-        elif isinstance(row, EduMediaGenerationJob) and float(row.estimated_cost_usd or 0) > 0:
-            session.add(_queue_row("AI PROVIDER COST", "Educational Studio media cost estimate recorded", {
-                "Job ID": row.id,
-                "User ID": row.user_id,
-                "Provider": row.provider,
-                "Model": row.model_id,
-                "Media": row.media_category,
-                "Estimated cost USD": round(float(row.estimated_cost_usd), 6),
-                "Status": row.status,
-            }))
+        elif isinstance(row, Generation):
+            if float(row.fal_cost_usd or 0) > 0:
+                session.add(_queue_row("AI PROVIDER COST", "FAL generation cost estimate recorded", {
+                    "Generation ID": row.id,
+                    "User ID": row.user_id,
+                    "Media type": row.generation_type,
+                    "Estimated cost USD": round(float(row.fal_cost_usd), 6),
+                    "Generation status": row.status,
+                }))
+            if row.status in {"completed", "failed"}:
+                session.add(_queue_row("AI GENERATION", "Generation " + row.status, {
+                    "Generation ID": row.id,
+                    "User ID": row.user_id,
+                    "Media type": row.generation_type,
+                    "Credit cost": row.credit_cost,
+                    "Refund applied": bool(row.refund_applied),
+                    "Status": row.status,
+                }))
+        elif isinstance(row, EduMediaGenerationJob):
+            if float(row.estimated_cost_usd or 0) > 0:
+                session.add(_queue_row("AI PROVIDER COST", "Educational Studio media cost estimate recorded", {
+                    "Job ID": row.id,
+                    "User ID": row.user_id,
+                    "Provider": row.provider,
+                    "Model": row.model_id,
+                    "Media": row.media_category,
+                    "Estimated cost USD": round(float(row.estimated_cost_usd), 6),
+                    "Status": row.status,
+                }))
+            if row.status in {"completed", "failed"}:
+                session.add(_queue_row("EDUCATIONAL STUDIO", "Media generation " + row.status, {
+                    "Job ID": row.id,
+                    "User ID": row.user_id,
+                    "Provider": row.provider,
+                    "Media": row.media_category,
+                    "Credit cost": row.credit_cost,
+                    "Credit refunded": bool(row.credit_refunded),
+                }))
         elif isinstance(row, EduAIUsageLog) and float(row.estimated_cost_usd or 0) > 0:
             session.add(_queue_row("AI PROVIDER COST", "Educational Studio AI usage estimate recorded", {
                 "User ID": row.user_id,
