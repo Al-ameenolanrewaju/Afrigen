@@ -68,6 +68,15 @@ def test_performance_analysis_treats_null_engagement_rate_as_default():
         ))
         db.session.commit()
 
+        # SQLAlchemy applies the column's Python-side default (0.0) when
+        # inserting None. Force a genuine legacy SQL NULL so this regression
+        # test exercises the nullable-value fallback in the analytics reader.
+        db.session.query(SocialAnalytics).filter_by(post_id=post.id).update(
+            {SocialAnalytics.engagement_rate: None}, synchronize_session=False
+        )
+        db.session.commit()
+        db.session.expire_all()
+
         analysis = analyze_marketing_performance(user.id)
         assert analysis["has_data"] is True
         assert analysis["average_engagement_rate"] == 2.5
