@@ -155,15 +155,24 @@ def analyze_marketing_performance(user_id: int) -> Dict[str, Any]:
 
     for p in published_posts:
         analytics = p.analytics
-        rate = analytics.engagement_rate if analytics else 2.5
+        # Older or partially populated analytics rows may contain NULL metrics.
+        # Never allow a NULL engagement_rate to break the daily planner's
+        # performance-guidance calculation.
+        rate = (
+            analytics.engagement_rate
+            if analytics and analytics.engagement_rate is not None
+            else 2.5
+        )
+        rate = float(rate or 0.0)
         total_eng_rate += rate
         measured_count += 1
 
-        impr = analytics.impressions if analytics else 0
-        reac = analytics.reactions if analytics else 0
-        comm = analytics.comments if analytics else 0
-        shar = analytics.shares if analytics else 0
-        clck = analytics.clicks if analytics else 0
+        # Normalize nullable counters as well; SQL NULL is not a numeric zero.
+        impr = int((analytics.impressions if analytics else 0) or 0)
+        reac = int((analytics.reactions if analytics else 0) or 0)
+        comm = int((analytics.comments if analytics else 0) or 0)
+        shar = int((analytics.shares if analytics else 0) or 0)
+        clck = int((analytics.clicks if analytics else 0) or 0)
 
         total_impressions += impr
         total_reactions += reac
