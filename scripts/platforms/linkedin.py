@@ -29,7 +29,11 @@ def _log_response(label: str, resp) -> None:
     """Log the raw HTTP response so non-JSON / empty bodies are debuggable."""
     raw = resp.text or ""
     print(f"[linkedin] {label}: status={resp.status_code}")
-    print(f"[linkedin] {label}: headers={dict(resp.headers)}")
+    safe_headers = dict(resp.headers)
+    for sensitive_header in ("Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie"):
+        if sensitive_header in safe_headers:
+            safe_headers[sensitive_header] = "[REDACTED]"
+    print(f"[linkedin] {label}: headers={safe_headers}")
     # Truncate to keep logs readable; LinkedIn errors are short, success is empty.
     print(f"[linkedin] {label}: raw body={raw[:1000]!r}")
 
@@ -287,8 +291,18 @@ def post_article(text: str, access_token: str = None, person_id: str = None,
             print(f"[linkedin] posted successfully (id={post_id})")
             return {"ok": True, "post_id": post_id, "post_url": post_url, "error": None}
 
-        # Fallback: some apps use the older UGC Posts API
-        if resp.status_code in (401, 403, 404):
+        # Never retry an expired or unauthorized credential against the legacy
+        # endpoint: it cannot repair OAuth and only creates a second failed call.
+        if resp.status_code == 401:
+            return {
+                "ok": False,
+                "error": "LinkedIn access token expired or was revoked (HTTP 401). Reconnect LinkedIn or replace LINKEDIN_ACCESS_TOKEN before retrying.",
+                "post_id": None,
+                "post_url": None,
+            }
+
+        # Keep the legacy endpoint fallback only for endpoint/version mismatch.
+        if resp.status_code == 404:
             return _post_ugc(text, access_token, person_id, headers, media_asset, media_type)
 
         error_body = resp.text
