@@ -2845,7 +2845,10 @@ def feedback():
 
 @main.route('/docs')
 def docs():
-    return render_template('main/docs.html')
+    from services.pricing import get_subscription_pricing
+    prices = get_subscription_pricing()
+    subscription_prices = {key: value // 100 for key, value in prices.items()}
+    return render_template('main/docs.html', subscription_prices=subscription_prices)
 
 
 @main.route('/blog')
