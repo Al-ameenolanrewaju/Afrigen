@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [ main, 'rebuild/**', 'ui/**' ]
+    branches: [ main, 'rebuild/**', 'ui/**', 'feat/**' ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, 'feat/**' ]
 
 jobs:
   test:
