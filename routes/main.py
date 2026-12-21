@@ -2255,6 +2255,54 @@ def admin_pricing():
     from services.video import estimate_fal_image_to_video_cost, estimate_fal_video_cost
     if request.method == 'POST':
         import math
+        if request.form.get('pricing_type') == 'international_subscriptions':
+            from services.pricing import DEFAULT_USD_SUBSCRIPTION_PRICING
+            submitted_usd = {}
+            for key in DEFAULT_USD_SUBSCRIPTION_PRICING:
+                raw_value = (request.form.get(key) or '').strip()
+                try:
+                    dollars = float(raw_value)
+                except (TypeError, ValueError):
+                    dollars = None
+                if dollars is None or not math.isfinite(dollars) or round(dollars * 100) != dollars * 100 or dollars < 0:
+                    flash(f'{key.replace("_usd_cents", "").replace("_", " ").title()} must be a non-negative USD amount with at most two decimal places.', 'danger')
+                    return redirect(url_for('main.admin_pricing'))
+                cents = int(round(dollars * 100))
+                if cents and cents < 200:
+                    flash('Paystack USD checkout has a $2.00 minimum transaction amount.', 'danger')
+                    return redirect(url_for('main.admin_pricing'))
+                submitted_usd[key] = cents
+
+            enabled = request.form.get('paystack_usd_enabled') == 'on'
+            if enabled and not all(submitted_usd.values()):
+                flash('Configure all six USD prices before enabling USD checkout.', 'danger')
+                return redirect(url_for('main.admin_pricing'))
+            for tier in ('creator', 'studio', 'director'):
+                monthly = submitted_usd[f'{tier}_monthly_usd_cents']
+                annual = submitted_usd[f'{tier}_annual_usd_cents']
+                if monthly and annual and (annual <= monthly or annual >= monthly * 12):
+                    flash(f'{tier.title()} annual USD price must be higher than one month and lower than twelve monthly payments.', 'danger')
+                    return redirect(url_for('main.admin_pricing'))
+            configured = [value for value in submitted_usd.values() if value]
+            if len(configured) != len(set(configured)):
+                flash('Configured USD subscription prices must be unique to avoid ambiguous payment verification.', 'danger')
+                return redirect(url_for('main.admin_pricing'))
+
+            for key, value in submitted_usd.items():
+                row = PricingConfig.query.filter_by(key=key).first()
+                if row is None:
+                    db.session.add(PricingConfig(key=key, value=value))
+                else:
+                    row.value = value
+            enabled_row = PricingConfig.query.filter_by(key='paystack_usd_enabled').first()
+            if enabled_row is None:
+                db.session.add(PricingConfig(key='paystack_usd_enabled', value=1 if enabled else 0))
+            else:
+                enabled_row.value = 1 if enabled else 0
+            db.session.commit()
+            flash('USD subscription pricing saved. USD checkout is ' + ('enabled.' if enabled else 'disabled.'), 'success')
+            return redirect(url_for('main.admin_pricing'))
+
         if request.form.get('pricing_type') == 'subscriptions':
             from services.pricing import DEFAULT_SUBSCRIPTION_PRICING
             submitted_subscriptions = {}
@@ -2326,16 +2374,25 @@ def admin_pricing():
         'kling_video': estimate_fal_video_cost('fal-ai/kling-video/v1/standard/text-to-video', '5') / pricing['kling_video_cost'],
         'image_to_video': estimate_fal_image_to_video_cost('5') / pricing['image_to_video_cost'],
     }
-    from services.pricing import get_subscription_pricing
+    from services.pricing import (
+        get_subscription_pricing, get_usd_subscription_pricing,
+        is_paystack_usd_enabled,
+    )
     subscription_pricing = {
         key: value // 100
         for key, value in get_subscription_pricing().items()
+    }
+    usd_subscription_pricing = {
+        key: f'{value / 100:.2f}'
+        for key, value in get_usd_subscription_pricing().items()
     }
     return render_template(
         'main/admin_pricing.html',
         pricing=pricing,
         fal_cost_per_credit=fal_cost_per_credit,
         subscription_pricing=subscription_pricing,
+        usd_subscription_pricing=usd_subscription_pricing,
+        paystack_usd_enabled=is_paystack_usd_enabled(),
     )
 
 
@@ -2452,126 +2509,132 @@ import requests as http_requests
 
 @main.route('/upgrade')
 def upgrade():
-    # Public so logged-out visitors can see current prices. Checkout remains
-    # login-gated and uses the same values shown on this page.
-    from services.pricing import get_subscription_pricing
+    from services.pricing import get_subscription_pricing, get_usd_subscription_pricing, is_paystack_usd_enabled
     prices = get_subscription_pricing()
+    usd_prices = get_usd_subscription_pricing()
+    usd_enabled = is_paystack_usd_enabled() and all(usd_prices.values())
+    currency = (request.args.get('currency') or 'NGN').upper()
+    if currency not in {'NGN', 'USD'} or (currency == 'USD' and not usd_enabled):
+        currency = 'NGN'
     subscription_prices = {key: value // 100 for key, value in prices.items()}
+    display_prices = {}
+    for tier in ('creator', 'studio', 'director'):
+        for cycle in ('monthly', 'annual'):
+            if currency == 'USD':
+                cents = usd_prices[f'{tier}_{cycle}_usd_cents']
+                display_prices[f'{tier}_{cycle}'] = f'{cents / 100:,.2f}'
+            else:
+                naira = subscription_prices[f'{tier}_{cycle}_kobo']
+                display_prices[f'{tier}_{cycle}'] = f'{naira:,.0f}'
+        if currency == 'USD':
+            savings = usd_prices[f'{tier}_monthly_usd_cents'] * 12 - usd_prices[f'{tier}_annual_usd_cents']
+            display_prices[f'{tier}_savings'] = f'{savings / 100:,.2f}'
+        else:
+            savings = prices[f'{tier}_monthly_kobo'] * 12 - prices[f'{tier}_annual_kobo']
+            display_prices[f'{tier}_savings'] = f'{savings / 100:,.0f}'
     return render_template(
         'main/upgrade.html',
         paystack_public_key=os.environ.get('PAYSTACK_PUBLIC_KEY'),
         subscription_prices=subscription_prices,
+        display_prices=display_prices,
+        usd_subscription_prices=usd_prices,
+        usd_enabled=usd_enabled,
+        currency=currency,
+        currency_symbol=("$" if currency == 'USD' else '₦'),
+    )
+
+
+def _initialize_paystack_payment(amount, metadata_extra=None, currency='NGN'):
+    from services.pricing import is_paystack_usd_enabled
+    currency = (currency or 'NGN').upper()
+    if currency not in {'NGN', 'USD'} or (currency == 'USD' and not is_paystack_usd_enabled()):
+        flash('This payment currency is not currently available.', 'warning')
+        return redirect(url_for('main.upgrade'))
+    headers = {
+        'Authorization': f"Bearer {os.environ.get('PAYSTACK_SECRET_KEY')}",
+        'Content-Type': 'application/json'
+    }
+    metadata = {'user_id': current_user.id, 'username': current_user.username, 'currency': currency}
+    if metadata_extra:
+        metadata.update(metadata_extra)
+    data = {
+        'email': current_user.email,
+        'amount': amount,
+        'currency': currency,
+        'callback_url': url_for('main.payment_callback', _external=True),
+        'metadata': metadata,
+    }
+    try:
+        response = http_requests.post('https://api.paystack.co/transaction/initialize', headers=headers, json=data, timeout=10)
+        result = response.json()
+    except (http_requests.RequestException, ValueError):
+        logger.exception('Paystack checkout initialization failed')
+        flash('We could not start checkout. Please try again.', 'danger')
+        return redirect(url_for('main.upgrade', currency=currency))
+    if result.get('status') and result.get('data', {}).get('authorization_url'):
+        return redirect(result['data']['authorization_url'])
+    flash('Payment initialization failed. Please try again.', 'danger')
+    return redirect(url_for('main.upgrade', currency=currency))
+
+
+def _start_subscription_checkout(tier, annual=False):
+    from services.pricing import get_subscription_pricing, get_usd_subscription_pricing, is_paystack_usd_enabled
+    currency = (request.form.get('currency') or 'NGN').upper()
+    if currency not in {'NGN', 'USD'}:
+        abort(400)
+    if currency == 'USD':
+        usd_prices = get_usd_subscription_pricing()
+        if not is_paystack_usd_enabled() or not all(usd_prices.values()):
+            flash('USD checkout is not currently available.', 'warning')
+            return redirect(url_for('main.upgrade'))
+        amount = usd_prices[f"{tier}_{'annual' if annual else 'monthly'}_usd_cents"]
+    else:
+        prices = get_subscription_pricing()
+        amount = prices[f"{tier}_{'annual' if annual else 'monthly'}_kobo"]
+    if not isinstance(amount, int) or amount <= 0:
+        flash('This subscription price is not configured.', 'warning')
+        return redirect(url_for('main.upgrade', currency=currency))
+    return _initialize_paystack_payment(
+        amount,
+        {'plan': tier, 'billing_cycle': 'annual' if annual else 'monthly'},
+        currency=currency,
     )
 
 
 @main.route('/payment/initialize', methods=['POST'])
 @login_required
 def initialize_payment():
-    from services.pricing import get_subscription_pricing
-    amount = get_subscription_pricing()['creator_monthly_kobo']
-    headers = {
-        "Authorization": f"Bearer {os.environ.get('PAYSTACK_SECRET_KEY')}",
-        "Content-Type": "application/json"
-    }
-    data = {
-        "email": current_user.email,
-        "amount": amount,
-        "callback_url": url_for('main.payment_callback', _external=True),
-        "metadata": {"user_id": current_user.id, "username": current_user.username}
-    }
-    response = http_requests.post(
-        "https://api.paystack.co/transaction/initialize",
-        headers=headers, json=data, timeout=10
-    )
-    result = response.json()
-    if result['status']:
-        return redirect(result['data']['authorization_url'])
-    else:
-        flash('Payment initialization failed!', 'danger')
-        return redirect(url_for('main.upgrade'))
+    return _start_subscription_checkout('creator')
 
 
 @main.route('/payment/initialize/annual', methods=['POST'])
 @login_required
 def initialize_payment_annual():
-    from services.pricing import get_subscription_pricing
-    amount = get_subscription_pricing()['creator_annual_kobo']
-    headers = {
-        "Authorization": f"Bearer {os.environ.get('PAYSTACK_SECRET_KEY')}",
-        "Content-Type": "application/json"
-    }
-    data = {
-        "email": current_user.email,
-        "amount": amount,
-        "callback_url": url_for('main.payment_callback', _external=True),
-        "metadata": {"user_id": current_user.id, "plan": "annual"}
-    }
-    response = http_requests.post(
-        "https://api.paystack.co/transaction/initialize",
-        headers=headers, json=data, timeout=10
-    )
-    result = response.json()
-    if result['status']:
-        return redirect(result['data']['authorization_url'])
-    else:
-        flash('Payment initialization failed!', 'danger')
-        return redirect(url_for('main.upgrade'))
-
-
-def _initialize_paystack_payment(amount, metadata_extra=None):
-    """Helper to initialize a Paystack payment and redirect to checkout."""
-    headers = {
-        "Authorization": f"Bearer {os.environ.get('PAYSTACK_SECRET_KEY')}",
-        "Content-Type": "application/json"
-    }
-    metadata = {"user_id": current_user.id, "username": current_user.username}
-    if metadata_extra:
-        metadata.update(metadata_extra)
-    data = {
-        "email": current_user.email,
-        "amount": amount,
-        "callback_url": url_for('main.payment_callback', _external=True),
-        "metadata": metadata
-    }
-    response = http_requests.post(
-        "https://api.paystack.co/transaction/initialize",
-        headers=headers, json=data, timeout=10
-    )
-    result = response.json()
-    if result['status']:
-        return redirect(result['data']['authorization_url'])
-    else:
-        flash('Payment initialization failed!', 'danger')
-        return redirect(url_for('main.upgrade'))
+    return _start_subscription_checkout('creator', annual=True)
 
 
 @main.route('/payment/initialize/studio', methods=['POST'])
 @login_required
 def initialize_payment_studio():
-    from services.pricing import get_subscription_pricing
-    return _initialize_paystack_payment(get_subscription_pricing()['studio_monthly_kobo'], {"plan": "studio"})
+    return _start_subscription_checkout('studio')
 
 
 @main.route('/payment/initialize/studio/annual', methods=['POST'])
 @login_required
 def initialize_payment_studio_annual():
-    from services.pricing import get_subscription_pricing
-    return _initialize_paystack_payment(get_subscription_pricing()['studio_annual_kobo'], {"plan": "studio_annual"})
+    return _start_subscription_checkout('studio', annual=True)
 
 
 @main.route('/payment/initialize/director', methods=['POST'])
 @login_required
 def initialize_payment_director():
-    from services.pricing import get_subscription_pricing
-    return _initialize_paystack_payment(get_subscription_pricing()['director_monthly_kobo'], {"plan": "director"})
+    return _start_subscription_checkout('director')
 
 
 @main.route('/payment/initialize/director/annual', methods=['POST'])
 @login_required
 def initialize_payment_director_annual():
-    from services.pricing import get_subscription_pricing
-    return _initialize_paystack_payment(get_subscription_pricing()['director_annual_kobo'], {"plan": "director_annual"})
-
+    return _start_subscription_checkout('director', annual=True)
 
 @main.route('/payment/callback')
 @login_required
@@ -2589,17 +2652,20 @@ def payment_callback():
     result = response.json()
     data = result.get('data', {}) if result.get('status') else {}
     amount = data.get('amount')
+    currency = (data.get('currency') or '').upper()
+    metadata = data.get('metadata') or {}
+    metadata_currency = (metadata.get('currency') or 'NGN').upper()
 
-    # Verify payment status, payer email, metadata user_id, AND that the amount
-    # is one we actually charge (so the tier can't be downgraded by paying less).
+    # Verify status, owner, currency and exact configured amount before granting credits.
     from services.pricing import get_subscription_payment_details
-    payment_details = get_subscription_payment_details(amount)
+    payment_details = get_subscription_payment_details(amount, currency)
     verified = (
         result.get('status')
         and data.get('status') == 'success'
-        and data.get('currency') == 'NGN'
+        and currency in {'NGN', 'USD'}
+        and metadata_currency == currency
         and data.get('customer', {}).get('email', '').strip().lower() == current_user.email.strip().lower()
-        and str((data.get('metadata') or {}).get('user_id')) == str(current_user.id)
+        and str(metadata.get('user_id')) == str(current_user.id)
         and payment_details is not None
     )
 
@@ -2625,6 +2691,7 @@ def payment_callback():
         user_id=current_user.id,
         reference=reference,
         amount=amount,
+        currency=currency,
         plan='annual' if is_annual else 'monthly'
     ))
 
@@ -2845,7 +2912,10 @@ def feedback():
 
 @main.route('/docs')
 def docs():
-    return render_template('main/docs.html')
+    from services.pricing import get_subscription_pricing
+    prices = get_subscription_pricing()
+    subscription_prices = {key: value // 100 for key, value in prices.items()}
+    return render_template('main/docs.html', subscription_prices=subscription_prices)
 
 
 @main.route('/blog')
@@ -3212,19 +3282,23 @@ def payment_webhook():
             reference = charge.get('reference')
             user_id = (charge.get('metadata') or {}).get('user_id')
             amount = charge.get('amount')
+            currency = (charge.get('currency') or '').upper()
+            metadata_currency = ((charge.get('metadata') or {}).get('currency') or 'NGN').upper()
             customer_email = (charge.get('customer') or {}).get('email') or ''
             user = User.query.get(user_id) if user_id else None
+            payment_details = get_subscription_payment_details(amount, currency)
 
             if (
                 user
                 and reference
                 and charge.get('status') == 'success'
-                and charge.get('currency') == 'NGN'
+                and currency in {'NGN', 'USD'}
+                and metadata_currency == currency
                 and customer_email.strip().lower() == user.email.strip().lower()
-                and get_subscription_payment_details(amount) is not None
+                and payment_details is not None
                 and not Payment.query.filter_by(reference=reference).first()
             ):
-                new_plan, grant, is_annual = get_subscription_payment_details(amount)
+                new_plan, grant, is_annual = payment_details
                 user.plan = new_plan
                 user.credits = (user.credits or 0) + grant
                 from models import CreditLedger
@@ -3237,6 +3311,7 @@ def payment_webhook():
                     user_id=user.id,
                     reference=reference,
                     amount=amount,
+                    currency=currency,
                     plan='annual' if is_annual else 'monthly'
                 ))
                 try:

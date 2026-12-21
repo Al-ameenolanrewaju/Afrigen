@@ -27,6 +27,30 @@
         <div class="col-12"><button class="btn-admin" type="submit">Save subscription prices</button></div>
     </form>
     <hr class="border-secondary">
+    <h5 class="admin-chart-title mb-2">International subscription prices (USD)</h5>
+    <p class="text-secondary small">Set independent USD prices in dollars. These are not automatically converted from NGN. Configure all six prices before enabling USD checkout.</p>
+    <form method="post" class="row g-3 mb-4">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="pricing_type" value="international_subscriptions">
+        {% for key, value in usd_subscription_pricing.items() %}
+        <div class="col-md-6">
+            <label class="text-white">{{ key.replace('_usd_cents', '').replace('_', ' ')|title }}</label>
+            <div class="input-group">
+                <span class="input-group-text">$</span>
+                <input class="form-control" type="number" step="0.01" min="0" name="{{ key }}" value="{{ value }}" required>
+            </div>
+        </div>
+        {% endfor %}
+        <div class="col-12">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="paystackUsdEnabled" name="paystack_usd_enabled" {% if paystack_usd_enabled %}checked{% endif %}>
+                <label class="form-check-label text-white" for="paystackUsdEnabled">Enable USD checkout</label>
+            </div>
+            <p class="text-warning small mt-2 mb-0">Only enable after Paystack confirms international payments and USD collection are active on Afrigen's merchant account and the required USD settlement account is verified. Paystack's published minimum USD transaction is $2.00.</p>
+        </div>
+        <div class="col-12"><button class="btn-admin" type="submit">Save international pricing</button></div>
+    </form>
+    <hr class="border-secondary">
     <h6 class="text-white">Estimated Fal cost per credit</h6>
     <div class="d-flex justify-content-between"><span>Cheap video</span><strong>${{ "{:,.4f}".format(fal_cost_per_credit.cheap_video) }}</strong></div>
     <div class="d-flex justify-content-between"><span>Kling text-to-video</span><strong>${{ "{:,.4f}".format(fal_cost_per_credit.kling_video) }}</strong></div>

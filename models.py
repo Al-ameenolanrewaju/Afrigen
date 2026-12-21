@@ -302,6 +302,7 @@ class Payment(db.Model):
     # grant credits once (prevents reference-replay credit refills).
     reference = db.Column(db.String(200), unique=True, nullable=False)
     amount = db.Column(db.Integer, nullable=True)
+    currency = db.Column(db.String(3), nullable=False, default="NGN", server_default="NGN")
     plan = db.Column(db.String(20), default="monthly")
 
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
