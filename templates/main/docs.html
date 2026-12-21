@@ -283,20 +283,20 @@
                 <h2 class="docs-section-title"><i class="fa-solid fa-image text-success"></i> Photorealistic Image Studio (Afrigen Diffusion)</h2>
                 <hr class="docs-divider">
                 <p class="docs-text">
-                    Afrigen provides daily high-fidelity image creation for free users powered by our proprietary high-speed neural diffusion cluster with automated multi-node failover.
+                    Afrigen provides AI image creation through the image-generation services currently available in the platform. Available models, limits and generation times may vary by plan and provider.
                 </p>
 
                 <div class="docs-feature-box">
                     <h5 style="color: #F8FAFC; font-size: 15px; font-weight: 700; margin-bottom: 8px;">
-                        <i class="fa-solid fa-shield-halved text-warning me-2"></i> Multi-Node Cluster Redundancy &amp; High Availability
+                        <i class="fa-solid fa-shield-halved text-warning me-2"></i> Image generation and exports
                     </h5>
                     <p class="docs-text mb-2">
-                        Afrigen's intelligent load balancing automatically routes generation traffic across healthy server clusters in milliseconds, ensuring maximum uptime and instant generation speeds.
+                        Generation requests are processed by the configured providers. Processing times can vary with model, demand, file size and provider availability.
                     </p>
                     <ul style="color: #CBD5E1; font-size: 13px; line-height: 1.6; margin-bottom: 0;">
-                        <li><strong>Inference Speed:</strong> Ultra-fast neural processing delivering finished portraits and visuals in under 4 seconds.</li>
+                        <li><strong>Inference Speed:</strong> Generation time varies by model and provider; no fixed completion time is guaranteed.</li>
                         <li><strong>Watermarking:</strong> Free Spark user outputs include the discrete <code>Afrigen AI</code> watermark badge. Upgrading to Creator, Studio, or Director unlocks clean, watermark-free high-resolution exports.</li>
-                        <li><strong>Permanent Storage:</strong> Every creation is safely stored in your Afrigen Cloud Storage with instant global CDN access.</li>
+                        <li><strong>Permanent Storage:</strong> Generated assets are made available through the platform's configured storage and delivery services. Availability depends on the asset and service status.</li>
                     </ul>
                 </div>
             </section>
@@ -400,7 +400,7 @@
                 <h2 class="docs-section-title"><i class="fa-solid fa-credit-card text-success"></i> Plans, Credits &amp; Billing</h2>
                 <hr class="docs-divider">
                 <p class="docs-text">
-                    Afrigen operates on a transparent credit model with local Nigerian Naira (₦) payments via Paystack.
+                    Afrigen currently displays subscription prices in Nigerian Naira (₦) and processes subscription checkouts through Paystack. International currency and payment options are not currently advertised as supported.
                 </p>
 
                 <div class="table-responsive">
@@ -422,19 +422,19 @@
                             </tr>
                             <tr>
                                 <td style="color: #34D399; font-weight: 700;">Creator</td>
-                                <td>₦5,000 / mo</td>
+                                <td>₦{{ '{:,.0f}'.format(subscription_prices.creator_monthly_kobo) }} / mo</td>
                                 <td>100 Credits</td>
                                 <td>Cinematic AI video, unlimited image gen, commercial license</td>
                             </tr>
                             <tr>
                                 <td style="color: #22D3EE; font-weight: 700;">Studio</td>
-                                <td>₦15,000 / mo</td>
+                                <td>₦{{ '{:,.0f}'.format(subscription_prices.studio_monthly_kobo) }} / mo</td>
                                 <td>300 Credits</td>
                                 <td>Image-to-Video, Marketing automation, Brand kit integration</td>
                             </tr>
                             <tr>
                                 <td style="color: #F5A623; font-weight: 700;">Director</td>
-                                <td>₦30,000 / mo</td>
+                                <td>₦{{ '{:,.0f}'.format(subscription_prices.director_monthly_kobo) }} / mo</td>
                                 <td>1,000 Credits</td>
                                 <td>Full Movie Studio, up to 30 episodes/mo, priority GPU queue</td>
                             </tr>
