@@ -410,9 +410,29 @@ def _host_capacity_check(now):
     if memory_used_percent is not None:
         pressure.append(memory_used_percent)
     highest_pressure = max(pressure)
-    status = "critical" if highest_pressure >= critical_threshold else (
-        "warning" if highest_pressure >= warning_threshold else "healthy"
+    recovery_threshold = min(
+        warning_threshold,
+        _positive_float(
+            "MONITORING_RESOURCE_RECOVERY_PERCENT",
+            max(0.0, warning_threshold - 3.0),
+        ),
     )
+    existing_incident = MonitoringIncident.query.filter_by(
+        fingerprint="host_capacity"
+    ).one_or_none()
+    incident_active = bool(
+        existing_incident and existing_incident.status in ACTIVE_INCIDENT_STATUSES
+    )
+    if highest_pressure >= critical_threshold:
+        status = "critical"
+    elif incident_active and highest_pressure >= recovery_threshold:
+        # Keep a warning active until resources fall below a distinct recovery
+        # threshold. This prevents noisy resolve/reopen cycles at the warning line.
+        status = "warning"
+    elif highest_pressure >= warning_threshold:
+        status = "warning"
+    else:
+        status = "healthy"
 
     disk_history = (
         MonitoringSnapshot.query.filter(
@@ -440,6 +460,10 @@ def _host_capacity_check(now):
         "disk_used_percent": round(disk_used_percent, 2),
         "disk_free_bytes": disk.free,
         "disk_total_bytes": disk.total,
+        "resource_warning_threshold_percent": warning_threshold,
+        "resource_critical_threshold_percent": critical_threshold,
+        "resource_recovery_threshold_percent": recovery_threshold,
+        "incident_recovery_hysteresis_active": incident_active,
         "memory_available": memory is not None,
         "memory_used_percent": round(memory_used_percent, 2) if memory_used_percent is not None else None,
         "memory_available_bytes": memory_available,

@@ -372,3 +372,95 @@ def test_daily_report_is_idempotent_and_separates_recorded_facts_from_estimates(
         assert report.facts["payment_activity"]["recorded_revenue_ngn"] == 320
         assert report.facts["provider_cost"]["classification"] == "estimate"
         assert "do not store this" not in str(report.facts)
+
+
+
+def test_host_capacity_incident_uses_recovery_hysteresis(monkeypatch):
+    from services import monitoring
+
+    now = _utcnow()
+    monkeypatch.setenv("MONITORING_RESOURCE_WARNING_PERCENT", "85")
+    monkeypatch.setenv("MONITORING_RESOURCE_CRITICAL_PERCENT", "95")
+    monkeypatch.setenv("MONITORING_RESOURCE_RECOVERY_PERCENT", "82")
+    monkeypatch.setattr(monitoring, "_read_linux_memory", lambda: (1000, 500))
+
+    disk_used_percent = {"value": 86.0}
+
+    class DiskUsage:
+        total = 1000
+        used = 860
+        free = 140
+
+    def disk_usage(_path):
+        used = disk_used_percent["value"]
+        return type(
+            "Disk",
+            (),
+            {
+                "total": 1000,
+                "used": int(used * 10),
+                "free": 1000 - int(used * 10),
+            },
+        )()
+
+    monkeypatch.setattr(monitoring.shutil, "disk_usage", disk_usage)
+
+    with app.app_context():
+        first = monitoring._host_capacity_check(now)
+        assert first["status"] == "warning"
+        assert first["metrics"]["resource_recovery_threshold_percent"] == 82
+
+        monitoring._record_incident(
+            {
+                **first,
+                "recommendation": "Inspect host capacity.",
+            },
+            now,
+        )
+        db.session.commit()
+        incident = MonitoringIncident.query.filter_by(
+            fingerprint="host_capacity"
+        ).one()
+        assert incident.status == "open"
+
+        # A small improvement above the recovery threshold must not resolve it.
+        disk_used_percent["value"] = 84.0
+        second = monitoring._host_capacity_check(now + timedelta(minutes=5))
+        assert second["status"] == "warning"
+        assert second["metrics"]["incident_recovery_hysteresis_active"] is True
+        monitoring._record_incident(
+            {**second, "recommendation": "Inspect host capacity."},
+            now + timedelta(minutes=5),
+        )
+        db.session.commit()
+        assert incident.status == "open"
+
+        # Recovery below 82% resolves the incident.
+        disk_used_percent["value"] = 81.0
+        third = monitoring._host_capacity_check(now + timedelta(minutes=10))
+        assert third["status"] == "healthy"
+        monitoring._record_incident(
+            {**third, "recommendation": "Inspect host capacity."},
+            now + timedelta(minutes=10),
+        )
+        db.session.commit()
+        assert incident.status == "resolved"
+
+        # A later genuine breach can reopen the same incident.
+        disk_used_percent["value"] = 86.0
+        fourth = monitoring._host_capacity_check(now + timedelta(minutes=15))
+        assert fourth["status"] == "warning"
+        monitoring._record_incident(
+            {**fourth, "recommendation": "Inspect host capacity."},
+            now + timedelta(minutes=15),
+        )
+        db.session.commit()
+        assert incident.status == "open"
+        events = MonitoringIncidentEvent.query.filter_by(
+            incident_id=incident.id
+        ).order_by(MonitoringIncidentEvent.created_at.asc()).all()
+        assert [event.event_type for event in events] == [
+            "detected",
+            "resolved",
+            "reopened",
+        ]
