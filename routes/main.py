@@ -3118,19 +3118,23 @@ def payment_webhook():
             reference = charge.get('reference')
             user_id = (charge.get('metadata') or {}).get('user_id')
             amount = charge.get('amount')
+            currency = (charge.get('currency') or '').upper()
+            metadata_currency = ((charge.get('metadata') or {}).get('currency') or 'NGN').upper()
             customer_email = (charge.get('customer') or {}).get('email') or ''
             user = User.query.get(user_id) if user_id else None
+            payment_details = get_subscription_payment_details(amount, currency)
 
             if (
                 user
                 and reference
                 and charge.get('status') == 'success'
-                and charge.get('currency') == 'NGN'
+                and currency in {'NGN', 'USD'}
+                and metadata_currency == currency
                 and customer_email.strip().lower() == user.email.strip().lower()
-                and get_subscription_payment_details(amount) is not None
+                and payment_details is not None
                 and not Payment.query.filter_by(reference=reference).first()
             ):
-                new_plan, grant, is_annual = get_subscription_payment_details(amount)
+                new_plan, grant, is_annual = payment_details
                 user.plan = new_plan
                 user.credits = (user.credits or 0) + grant
                 from models import CreditLedger
@@ -3143,6 +3147,7 @@ def payment_webhook():
                     user_id=user.id,
                     reference=reference,
                     amount=amount,
+                    currency=currency,
                     plan='annual' if is_annual else 'monthly'
                 ))
                 try:
