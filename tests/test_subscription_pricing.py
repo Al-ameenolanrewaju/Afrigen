@@ -6,6 +6,8 @@ from services.pricing import (
     DEFAULT_SUBSCRIPTION_PRICING,
     get_subscription_payment_details,
     get_subscription_pricing,
+    get_usd_subscription_pricing,
+    is_paystack_usd_enabled,
 )
 
 
@@ -56,3 +58,41 @@ def test_custom_subscription_price_is_used_for_payment_mapping():
         db.session.commit()
         assert get_subscription_payment_details(1_750_000) == ("studio", 300, False)
         assert get_subscription_payment_details(1_500_000) is None
+
+
+def test_usd_subscription_checkout_is_disabled_until_explicitly_enabled():
+    with app.app_context():
+        assert is_paystack_usd_enabled() is False
+        assert all(value == 0 for value in get_usd_subscription_pricing().values())
+        assert get_subscription_payment_details(999, "USD") is None
+
+
+def test_usd_subscription_prices_resolve_only_when_enabled():
+    with app.app_context():
+        usd_prices = {
+            "creator_monthly_usd_cents": 999,
+            "creator_annual_usd_cents": 9990,
+            "studio_monthly_usd_cents": 1999,
+            "studio_annual_usd_cents": 19990,
+            "director_monthly_usd_cents": 4999,
+            "director_annual_usd_cents": 49990,
+        }
+        for key, value in usd_prices.items():
+            db.session.add(PricingConfig(key=key, value=value))
+        db.session.add(PricingConfig(key="paystack_usd_enabled", value=1))
+        db.session.commit()
+
+        assert is_paystack_usd_enabled() is True
+        assert get_subscription_payment_details(999, "USD") == ("creator", 100, False)
+        assert get_subscription_payment_details(9990, "USD") == ("creator", 1200, True)
+        assert get_subscription_payment_details(1999, "USD") == ("studio", 300, False)
+        assert get_subscription_payment_details(49990, "USD") == ("director", 12000, True)
+        assert get_subscription_payment_details(999, "EUR") is None
+
+
+def test_usd_prices_cannot_be_used_when_usd_checkout_is_disabled():
+    with app.app_context():
+        db.session.add(PricingConfig(key="creator_monthly_usd_cents", value=999))
+        db.session.commit()
+        assert get_subscription_payment_details(999, "USD") is None
+        assert get_subscription_payment_details(1_000_000, "NGN") == ("creator", 100, False)
