@@ -2255,6 +2255,54 @@ def admin_pricing():
     from services.video import estimate_fal_image_to_video_cost, estimate_fal_video_cost
     if request.method == 'POST':
         import math
+        if request.form.get('pricing_type') == 'international_subscriptions':
+            from services.pricing import DEFAULT_USD_SUBSCRIPTION_PRICING
+            submitted_usd = {}
+            for key in DEFAULT_USD_SUBSCRIPTION_PRICING:
+                raw_value = (request.form.get(key) or '').strip()
+                try:
+                    dollars = float(raw_value)
+                except (TypeError, ValueError):
+                    dollars = None
+                if dollars is None or not math.isfinite(dollars) or round(dollars * 100) != dollars * 100 or dollars < 0:
+                    flash(f'{key.replace("_usd_cents", "").replace("_", " ").title()} must be a non-negative USD amount with at most two decimal places.', 'danger')
+                    return redirect(url_for('main.admin_pricing'))
+                cents = int(round(dollars * 100))
+                if cents and cents < 200:
+                    flash('Paystack USD checkout has a $2.00 minimum transaction amount.', 'danger')
+                    return redirect(url_for('main.admin_pricing'))
+                submitted_usd[key] = cents
+
+            enabled = request.form.get('paystack_usd_enabled') == 'on'
+            if enabled and not all(submitted_usd.values()):
+                flash('Configure all six USD prices before enabling USD checkout.', 'danger')
+                return redirect(url_for('main.admin_pricing'))
+            for tier in ('creator', 'studio', 'director'):
+                monthly = submitted_usd[f'{tier}_monthly_usd_cents']
+                annual = submitted_usd[f'{tier}_annual_usd_cents']
+                if monthly and annual and (annual <= monthly or annual >= monthly * 12):
+                    flash(f'{tier.title()} annual USD price must be higher than one month and lower than twelve monthly payments.', 'danger')
+                    return redirect(url_for('main.admin_pricing'))
+            configured = [value for value in submitted_usd.values() if value]
+            if len(configured) != len(set(configured)):
+                flash('Configured USD subscription prices must be unique to avoid ambiguous payment verification.', 'danger')
+                return redirect(url_for('main.admin_pricing'))
+
+            for key, value in submitted_usd.items():
+                row = PricingConfig.query.filter_by(key=key).first()
+                if row is None:
+                    db.session.add(PricingConfig(key=key, value=value))
+                else:
+                    row.value = value
+            enabled_row = PricingConfig.query.filter_by(key='paystack_usd_enabled').first()
+            if enabled_row is None:
+                db.session.add(PricingConfig(key='paystack_usd_enabled', value=1 if enabled else 0))
+            else:
+                enabled_row.value = 1 if enabled else 0
+            db.session.commit()
+            flash('USD subscription pricing saved. USD checkout is ' + ('enabled.' if enabled else 'disabled.'), 'success')
+            return redirect(url_for('main.admin_pricing'))
+
         if request.form.get('pricing_type') == 'subscriptions':
             from services.pricing import DEFAULT_SUBSCRIPTION_PRICING
             submitted_subscriptions = {}
@@ -2326,16 +2374,25 @@ def admin_pricing():
         'kling_video': estimate_fal_video_cost('fal-ai/kling-video/v1/standard/text-to-video', '5') / pricing['kling_video_cost'],
         'image_to_video': estimate_fal_image_to_video_cost('5') / pricing['image_to_video_cost'],
     }
-    from services.pricing import get_subscription_pricing
+    from services.pricing import (
+        get_subscription_pricing, get_usd_subscription_pricing,
+        is_paystack_usd_enabled,
+    )
     subscription_pricing = {
         key: value // 100
         for key, value in get_subscription_pricing().items()
+    }
+    usd_subscription_pricing = {
+        key: f'{value / 100:.2f}'
+        for key, value in get_usd_subscription_pricing().items()
     }
     return render_template(
         'main/admin_pricing.html',
         pricing=pricing,
         fal_cost_per_credit=fal_cost_per_credit,
         subscription_pricing=subscription_pricing,
+        usd_subscription_pricing=usd_subscription_pricing,
+        paystack_usd_enabled=is_paystack_usd_enabled(),
     )
 
 
