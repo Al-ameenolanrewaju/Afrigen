@@ -1891,6 +1891,24 @@ class EduAIUsageLog(db.Model):
     def __repr__(self):
         return f"<EduAIUsageLog {self.id} {self.task_type} {self.model_id}>"
 
+class FacelessYoutubeRenderJob(db.Model):
+    """Durable request for a Faceless YouTube Short rendered by GitHub Actions."""
+    __tablename__ = "faceless_youtube_render_jobs"
 
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    topic = db.Column(db.String(500), nullable=False)
+    tone = db.Column(db.String(40), nullable=False, default="documentary")
+    script = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(30), nullable=False, default="pending", index=True)
+    progress = db.Column(db.Integer, nullable=False, default=0)
+    attempt_count = db.Column(db.Integer, nullable=False, default=0)
+    next_retry_at = db.Column(db.DateTime, nullable=True, index=True)
+    started_at = db.Column(db.DateTime, nullable=True)
+    completed_at = db.Column(db.DateTime, nullable=True)
+    output_video_url = db.Column(db.String(1000), nullable=True)
+    title = db.Column(db.String(200), nullable=True)
+    error_message = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), index=True)
 
-
+    user = db.relationship("User", backref=db.backref("faceless_youtube_render_jobs", lazy=True))
