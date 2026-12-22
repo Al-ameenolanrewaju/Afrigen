@@ -1924,6 +1924,8 @@ class FacelessYoutubeRenderJob(db.Model):
     started_at = db.Column(db.DateTime, nullable=True)
     completed_at = db.Column(db.DateTime, nullable=True)
     output_video_url = db.Column(db.String(1000), nullable=True)
+    youtube_video_id = db.Column(db.String(80), nullable=True)
+    youtube_video_url = db.Column(db.String(500), nullable=True)
     title = db.Column(db.String(200), nullable=True)
     error_message = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), index=True)
