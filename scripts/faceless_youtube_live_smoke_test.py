@@ -85,7 +85,20 @@ def main():
         with open(video_path, "rb") as stream:
             if b"ftyp" not in stream.read(32):
                 raise RuntimeError("Rendered output does not have an MP4 file signature.")
-        checks.append("FFmpeg: playable MP4 container produced")
+
+        import subprocess
+        probe = subprocess.run(
+            [__import__("imageio_ffmpeg").get_ffmpeg_exe(), "-i", video_path],
+            capture_output=True, text=True, timeout=30,
+        )
+        media_info = probe.stderr
+        if "Video:" not in media_info or "Audio:" not in media_info:
+            raise RuntimeError("Rendered MP4 is missing its video or narration audio stream.")
+        if "480x854" not in media_info:
+            raise RuntimeError("Rendered MP4 is not the expected 480x854 vertical format.")
+        if "15 fps" not in media_info and "15 tbr" not in media_info:
+            raise RuntimeError("Rendered MP4 does not report the expected 15 FPS frame rate.")
+        checks.append("FFmpeg: MP4 verified with 480x854 vertical video, 15 FPS and audio stream")
 
         with open(video_path, "rb") as stream:
             uploaded_video_url = upload_media_bytes_to_supabase(
