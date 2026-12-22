@@ -210,4 +210,4 @@ def test_worker_retries_transient_failure_then_marks_exhausted_job_failed(
         job = db.session.get(FacelessYoutubeRenderJob, job_id)
         assert job.status == "failed"
         assert job.next_retry_at is None
-        assert "JSON" in job.error_message or "production plan" in job.error_message
+        assert "Expecting value" in job.error_message or "production plan" in job.error_message
