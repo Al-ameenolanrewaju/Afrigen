@@ -59,7 +59,7 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install -r requirements-dev.txt
       - name: Apply all migrations to disposable PostgreSQL
-        run: python -m flask --app app db upgrade
+        run: python -m flask --app app db upgrade heads
       - name: Verify Faceless YouTube table and RLS policy
         run: |
           python - <<'PY'
