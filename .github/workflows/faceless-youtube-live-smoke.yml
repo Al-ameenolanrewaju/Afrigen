@@ -1,0 +1,42 @@
+name: Faceless YouTube Live Provider Smoke Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_live_provider_test:
+        description: "Run 3 Cloudflare image generations, TTS, FFmpeg and a temporary Supabase upload"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  live-provider-smoke-test:
+    if: inputs.confirm_live_provider_test == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out selected feature branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install smoke-test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "edge-tts>=7.3.1" "Pillow>=10.0.0" requests imageio-ffmpeg
+
+      - name: Run live provider smoke test
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_STORAGE_BUCKET: ${{ secrets.SUPABASE_STORAGE_BUCKET }}
+        run: python scripts/faceless_youtube_live_smoke_test.py
