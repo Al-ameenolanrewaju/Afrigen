@@ -1,7 +1,7 @@
 import pytest
 
 from app import app
-from models import User, FacelessYoutubeRenderJob, db
+from models import User, FacelessYoutubeRenderJob, FoundingUsersOffer, db
 
 
 @pytest.fixture
@@ -64,6 +64,123 @@ def test_faceless_studio_rejects_user_without_entitlement():
         with app.app_context():
             User.query.filter_by(email="faceless-studio-unentitled@example.test").delete()
             db.session.commit()
+
+
+def test_founding_offer_allocates_exactly_100_slots_and_stops_when_exhausted():
+    from routes.auth import _allocate_founding_youtube_access
+
+    with app.app_context():
+        db.create_all()
+        offer = FoundingUsersOffer.query.filter_by(id=1).first()
+        if offer is None:
+            offer = FoundingUsersOffer(id=1, active=True, remaining_slots=100)
+            db.session.add(offer)
+        else:
+            offer.active = True
+            offer.remaining_slots = 100
+        users = [
+            User(
+                username=f"founding_slot_{index}",
+                email=f"founding-slot-{index}@example.test",
+                password="test-password",
+                plan="free",
+                credits=5,
+                youtube_studio_access=False,
+            )
+            for index in range(101)
+        ]
+        db.session.add_all(users)
+        db.session.flush()
+
+        for user in users:
+            _allocate_founding_youtube_access(user)
+
+        assert sum(user.youtube_studio_access for user in users) == 100
+        assert offer.remaining_slots == 0
+        db.session.rollback()
+
+
+def test_founding_offer_pause_preserves_remaining_slots():
+    from routes.auth import _allocate_founding_youtube_access
+
+    with app.app_context():
+        db.create_all()
+        offer = FoundingUsersOffer.query.filter_by(id=1).first()
+        if offer is None:
+            offer = FoundingUsersOffer(id=1, active=False, remaining_slots=37)
+            db.session.add(offer)
+        else:
+            offer.active = False
+            offer.remaining_slots = 37
+        paused_user = User(
+            username="founding_paused_user",
+            email="founding-paused@example.test",
+            password="test-password",
+            plan="free",
+            credits=5,
+            youtube_studio_access=False,
+        )
+        db.session.add(paused_user)
+        db.session.flush()
+        _allocate_founding_youtube_access(paused_user)
+        assert paused_user.youtube_studio_access is False
+        assert offer.remaining_slots == 37
+
+        offer.active = True
+        resumed_user = User(
+            username="founding_resumed_user",
+            email="founding-resumed@example.test",
+            password="test-password",
+            plan="free",
+            credits=5,
+            youtube_studio_access=False,
+        )
+        db.session.add(resumed_user)
+        db.session.flush()
+        _allocate_founding_youtube_access(resumed_user)
+        assert resumed_user.youtube_studio_access is True
+        assert offer.remaining_slots == 36
+        db.session.rollback()
+
+
+def test_admin_activation_grants_existing_accounts_without_changing_credits_or_plan():
+    app.config["WTF_CSRF_ENABLED"] = False
+    with app.app_context():
+        db.create_all()
+        user = User(
+            username="founding_existing_user",
+            email="founding-existing@example.test",
+            password="test-password",
+            plan="free",
+            credits=23,
+            youtube_studio_access=False,
+        )
+        admin = User(
+            username="founding_admin",
+            email="oadedamola07@gmail.com",
+            password="test-password",
+            plan="free",
+            credits=11,
+        )
+        db.session.add_all([user, admin])
+        db.session.commit()
+        user_id, admin_id = user.id, admin.id
+
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session["_user_id"] = str(admin_id)
+        session["_fresh"] = True
+    response = client.post("/admin/founding-users-offer", data={"action": "activate"})
+    assert response.status_code == 302
+    with app.app_context():
+        user = db.session.get(User, user_id)
+        offer = FoundingUsersOffer.query.filter_by(id=1).one()
+        assert user.youtube_studio_access is True
+        assert user.credits == 23
+        assert user.plan == "free"
+        assert offer.active is True
+        assert offer.remaining_slots == 100
+        db.session.rollback()
 
 
 def test_render_short_only_queues_job_for_github_worker(logged_in_client):
