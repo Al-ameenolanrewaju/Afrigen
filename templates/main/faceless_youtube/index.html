@@ -77,6 +77,7 @@
         {% if job.status == 'completed' and job.output_video_url %}
           <video controls playsinline preload="metadata" style="width:100%;max-height:420px;background:#080d14;border-radius:12px;margin-top:12px" src="{{ job.output_video_url }}"></video>
           {% if job.youtube_video_url %}<p class="fy-note"><a href="{{ job.youtube_video_url }}" target="_blank" rel="noopener">View published YouTube video</a></p>
+          {% elif job.youtube_publish_status == "publishing" %}<p class="fy-note">Upload outcome needs verification. Check your YouTube Studio before attempting another upload; Afrigen has blocked retries to prevent duplicates.</p>
           {% elif youtube_account %}
             <form method="post" action="{{ url_for('faceless_youtube.publish_to_youtube', job_id=job.id) }}" class="mt-3">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
