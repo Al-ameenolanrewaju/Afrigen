@@ -1,6 +1,9 @@
 import os
 import json
 import tempfile
+import ipaddress
+import socket
+from urllib.parse import urlparse
 import requests
 from flask import request, session
 from typing import Dict, Any
@@ -13,6 +16,31 @@ from models import db
 from datetime import datetime, timezone, timedelta
 
 class YoutubeAdapter(BaseProviderAdapter):
+    @staticmethod
+    def _is_public_https_media_url(value: str) -> bool:
+        """Reject non-HTTPS, credentialed, localhost, and private-network media URLs."""
+        try:
+            parsed = urlparse(value or "")
+            if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+                return False
+            host = parsed.hostname.rstrip(".").lower()
+            if host in {"localhost", "metadata.google.internal"}:
+                return False
+            try:
+                address = ipaddress.ip_address(host)
+                return not (address.is_private or address.is_loopback or address.is_link_local or address.is_reserved or address.is_multicast)
+            except ValueError:
+                resolved = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+                addresses = {item[4][0] for item in resolved}
+                return bool(addresses) and all(
+                    not (ipaddress.ip_address(address).is_private or ipaddress.ip_address(address).is_loopback
+                         or ipaddress.ip_address(address).is_link_local or ipaddress.ip_address(address).is_reserved
+                         or ipaddress.ip_address(address).is_multicast)
+                    for address in addresses
+                )
+        except (OSError, ValueError):
+            return False
+
     def _get_redirect_uri(self):
         configured_uri = os.environ.get("YOUTUBE_REDIRECT_URI")
         if configured_uri:
@@ -158,11 +186,15 @@ class YoutubeAdapter(BaseProviderAdapter):
         video_url = getattr(content, "file_url", None) or getattr(content, "video_url", None)
         if not video_url:
             return {"ok": False, "error": "YouTube requires a video file URL."}
+        if not self._is_public_https_media_url(video_url):
+            return {"ok": False, "error": "Video URL must be a public HTTPS address."}
 
         try:
             # Spool the source to disk so memory use stays bounded even for large
             # videos. YouTube resumable uploads are sent in 8 MiB chunks.
-            with requests.get(video_url, stream=True, timeout=(15, 120)) as video:
+            # Do not follow redirects: a public URL must not redirect the server
+            # to localhost, cloud metadata, or another private network target.
+            with requests.get(video_url, stream=True, allow_redirects=False, timeout=(15, 120)) as video:
                 video.raise_for_status()
                 content_type = video.headers.get("Content-Type", "video/mp4")
                 with tempfile.TemporaryFile() as media_file:
