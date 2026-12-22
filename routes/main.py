@@ -2247,6 +2247,39 @@ def admin_credits():
     return render_template('main/admin_credits.html', lookup_user=lookup_user, ledger_entries=ledger_entries)
 
 
+@main.route('/admin/founding-users-offer', methods=['POST'])
+@admin_required
+def admin_founding_users_offer():
+    from models import FoundingUsersOffer
+    from datetime import datetime, timezone
+
+    offer = FoundingUsersOffer.query.filter_by(id=1).with_for_update().first()
+    action = request.form.get('action')
+    if action == 'activate':
+        if offer is None:
+            offer = FoundingUsersOffer(id=1, active=True, remaining_slots=100,
+                                       activated_at=datetime.now(timezone.utc))
+            db.session.add(offer)
+            User.query.update({User.youtube_studio_access: True}, synchronize_session=False)
+        elif offer.activated_at is None:
+            offer.active = True
+            offer.remaining_slots = 100
+            offer.activated_at = datetime.now(timezone.utc)
+            User.query.update({User.youtube_studio_access: True}, synchronize_session=False)
+        else:
+            offer.active = True
+        db.session.commit()
+        flash('Founding Users offer activated. Existing accounts have YouTube Studio access; the next 100 registrations are eligible.', 'success')
+    elif action == 'pause':
+        if offer:
+            offer.active = False
+            db.session.commit()
+        flash('New founding-user allocations are paused. Existing access is unchanged.', 'warning')
+    else:
+        flash('Invalid offer action.', 'danger')
+    return redirect(url_for('main.admin_pricing'))
+
+
 @main.route('/admin/pricing', methods=['GET', 'POST'])
 @admin_required
 def admin_pricing():
