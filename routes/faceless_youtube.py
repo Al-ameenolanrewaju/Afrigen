@@ -125,7 +125,7 @@ def generate_script():
         flash("Script generation is temporarily unavailable. Please try again.", "danger")
         return redirect(url_for("faceless_youtube.index"))
 
-    from models import FacelessYoutubeRenderJob
+    from models import FacelessYoutubeRenderJob, ConnectedAccount
     jobs = (FacelessYoutubeRenderJob.query.filter_by(user_id=current_user.id)
             .order_by(FacelessYoutubeRenderJob.created_at.desc()).limit(20).all())
     return render_template(
