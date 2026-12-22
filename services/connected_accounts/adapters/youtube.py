@@ -33,6 +33,7 @@ class YoutubeAdapter(BaseProviderAdapter):
 
         state = os.urandom(32).hex()
         session["youtube_oauth_state"] = state
+        session["youtube_return_to"] = "/faceless-youtube/"
         params = {
             "client_id": client_id,
             "redirect_uri": redirect_uri,
