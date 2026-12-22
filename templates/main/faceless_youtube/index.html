@@ -68,6 +68,21 @@
       <button class="btn btn-outline-light btn-sm" type="button" onclick="navigator.clipboard.writeText(document.getElementById('fy-script').innerText)"> <i class="fa-regular fa-copy me-1"></i>Copy script</button>
     </div>
     <pre class="fy-script" id="fy-script">{{ script }}</pre>
+    <form method="post" action="{{ url_for('faceless_youtube.render_short') }}" class="mt-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="topic" value="{{ submitted_topic|e }}">
+      <input type="hidden" name="tone" value="{{ selected_tone|e }}">
+      <input type="hidden" name="script" value="{{ script|e }}">
+      <button class="fy-submit" type="submit"><i class="fa-solid fa-film me-2"></i>Render this as a YouTube Short</button>
+      <p class="fy-note">Creates a 9:16 video using Cloudflare-generated stills, neural voiceover and low-memory FFmpeg motion. No FAL credits are used. Review the result before publishing.</p>
+    </form>
+    {% if rendered_video_url %}
+    <div class="mt-4">
+      <h3 class="h6 mb-3">{{ rendered_title or 'Rendered YouTube Short' }}</h3>
+      <video controls playsinline preload="metadata" style="width:100%;max-height:620px;background:#080d14;border-radius:12px" src="{{ rendered_video_url }}"></video>
+      <p class="fy-note"><a href="{{ rendered_video_url }}" target="_blank" rel="noopener">Open rendered MP4</a></p>
+    </div>
+    {% endif %}
     <p class="fy-note">Review factual claims and confirm that every visual asset is licensed for your intended use before publishing.</p>
   </section>
   {% endif %}
