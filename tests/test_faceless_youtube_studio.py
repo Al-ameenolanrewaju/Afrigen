@@ -110,3 +110,102 @@ def test_faceless_studio_template_has_mobile_single_column_and_github_queue():
     assert "width:100%" in template
     assert "playsinline" in template
     assert "GitHub Actions" in template
+
+
+
+def _create_worker_job():
+    with app.app_context():
+        user = User.query.filter_by(email="faceless-studio-test@example.test").one()
+        job = FacelessYoutubeRenderJob(
+            user_id=user.id,
+            topic="Worker integration test",
+            tone="documentary",
+            script="A short script for worker integration testing.",
+            status="pending",
+            progress=0,
+            attempt_count=0,
+        )
+        db.session.add(job)
+        db.session.commit()
+        return job.id
+
+
+def test_worker_claims_only_one_due_job(logged_in_client):
+    from run_faceless_youtube_job import claim_one_job
+    first_id = _create_worker_job()
+    second_id = _create_worker_job()
+    with app.app_context():
+        claimed_id = claim_one_job()
+        assert claimed_id == first_id
+        first = db.session.get(FacelessYoutubeRenderJob, first_id)
+        second = db.session.get(FacelessYoutubeRenderJob, second_id)
+        assert first.status == "processing"
+        assert first.attempt_count == 1
+        assert first.progress == 5
+        assert second.status == "pending"
+
+
+def test_worker_successfully_persists_render_result(logged_in_client, monkeypatch, tmp_path):
+    import run_faceless_youtube_job as worker
+    job_id = _create_worker_job()
+    audio = tmp_path / "voice.mp3"
+    image_a = tmp_path / "scene-a.jpg"
+    image_b = tmp_path / "scene-b.jpg"
+    image_c = tmp_path / "scene-c.jpg"
+    video = tmp_path / "final.mp4"
+    for path in (audio, image_a, image_b, image_c, video):
+        path.write_bytes(b"test-media-content" * 100)
+
+    monkeypatch.setattr(
+        worker.provider_manager,
+        "generate_text",
+        lambda *args, **kwargs: (
+            '{"title":"Integration Test Short","description":"Test",'
+            '"narration":"Test narration for the rendered short.",'
+            '"scenes":["scene one","scene two","scene three"]}'
+        ),
+    )
+    monkeypatch.setattr(worker, "generate_short_voiceover", lambda text: str(audio))
+    monkeypatch.setattr(
+        worker, "generate_short_scenes",
+        lambda prompts: [str(image_a), str(image_b), str(image_c)],
+    )
+    monkeypatch.setattr(worker, "render_short_video", lambda scenes, voice: str(video))
+    monkeypatch.setattr(
+        worker, "upload_media_bytes_to_supabase",
+        lambda stream, **kwargs: "https://storage.example.test/integration.mp4",
+    )
+
+    assert worker.render_job(job_id) is True
+    with app.app_context():
+        job = db.session.get(FacelessYoutubeRenderJob, job_id)
+        assert job.status == "completed"
+        assert job.progress == 100
+        assert job.title == "Integration Test Short"
+        assert job.output_video_url == "https://storage.example.test/integration.mp4"
+        assert job.error_message is None
+    assert not audio.exists()
+    assert not video.exists()
+
+
+def test_worker_retries_transient_failure_then_marks_exhausted_job_failed(
+    logged_in_client, monkeypatch
+):
+    import run_faceless_youtube_job as worker
+    job_id = _create_worker_job()
+    with app.app_context():
+        job = db.session.get(FacelessYoutubeRenderJob, job_id)
+        job.attempt_count = worker.MAX_ATTEMPTS
+        db.session.commit()
+    monkeypatch.setattr(
+        worker.provider_manager,
+        "generate_text",
+        lambda *args, **kwargs: "not valid JSON",
+    )
+
+    assert worker.render_job(job_id) is False
+    with app.app_context():
+        job = db.session.get(FacelessYoutubeRenderJob, job_id)
+        assert job.status == "failed"
+        assert job.next_retry_at is None
+        assert "JSON" in job.error_message or "production plan" in job.error_message
