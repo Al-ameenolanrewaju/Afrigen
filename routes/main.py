@@ -602,6 +602,9 @@ def provider_callback(provider):
         logger.exception("Error handling callback for %s", provider)
         flash(f"Error handling callback for {provider.capitalize()}.", "danger")
         
+    return_to = session.pop('youtube_return_to', None) if provider == 'youtube' else None
+    if return_to == '/faceless-youtube/':
+        return redirect(return_to)
     return redirect(url_for('main.connected_accounts'))
 
 @main.route('/connected-accounts/<provider>/connect/token', methods=['POST'])
