@@ -29,3 +29,26 @@
 - Scripts must be original and factual claims marked for verification.
 - Only licensed, user-owned or generated visuals may be used.
 - Publishing remains manual until a user explicitly enables it.
+
+## Manual live-provider smoke test
+
+A standalone GitHub Actions workflow is available at
+`.github/workflows/faceless-youtube-live-smoke.yml`. It is manual-only and
+requires the boolean confirmation input before making provider calls.
+
+Before running it, configure these repository Actions secrets:
+- `CLOUDFLARE_ACCOUNT_ID`
+- `CLOUDFLARE_API_TOKEN`
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `SUPABASE_STORAGE_BUCKET` (optional; defaults to `generated-media`)
+
+Run **Actions → Faceless YouTube Live Provider Smoke Test → Run workflow**,
+select branch `feat/faceless-youtube-studio`, and set the confirmation input
+to true. The test generates three Cloudflare images, creates one Edge TTS
+voiceover, assembles an MP4, uploads it to Supabase Storage, and checks that
+the public URL returns an MP4. It then attempts to delete the temporary
+Supabase objects. It never calls FAL or YouTube and does not deploy the app.
+
+This test performs real provider requests and temporary Storage writes. Run it
+only when the listed secrets are configured and the provider usage is approved.
