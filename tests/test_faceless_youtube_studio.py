@@ -507,3 +507,52 @@ def test_youtube_media_url_rejects_private_and_non_https_destinations():
     assert YoutubeAdapter._is_public_https_media_url("https://127.0.0.1/video.mp4") is False
     assert YoutubeAdapter._is_public_https_media_url("https://169.254.169.254/latest/meta-data") is False
     assert YoutubeAdapter._is_public_https_media_url("https://localhost/video.mp4") is False
+
+
+def test_founding_offer_allocates_slots_atomically_under_postgres_concurrency():
+    from concurrent.futures import ThreadPoolExecutor
+    from routes.auth import _allocate_founding_youtube_access
+
+    with app.app_context():
+        if db.engine.dialect.name != "postgresql":
+            pytest.skip("Concurrent row-update guarantee is exercised in PostgreSQL CI.")
+        db.create_all()
+        offer = FoundingUsersOffer.query.filter_by(id=1).one_or_none()
+        if offer is None:
+            offer = FoundingUsersOffer(id=1, active=True, remaining_slots=7)
+            db.session.add(offer)
+        else:
+            offer.active = True
+            offer.remaining_slots = 7
+        users = [
+            User(
+                username=f"founding_concurrent_{index}",
+                email=f"founding-concurrent-{index}@example.test",
+                password="test-password",
+                plan="free",
+                credits=5,
+                youtube_studio_access=False,
+            )
+            for index in range(14)
+        ]
+        db.session.add_all(users)
+        db.session.commit()
+        user_ids = [user.id for user in users]
+
+    def allocate(user_id):
+        with app.app_context():
+            user = db.session.get(User, user_id)
+            _allocate_founding_youtube_access(user)
+            db.session.commit()
+            return bool(user.youtube_studio_access)
+
+    try:
+        with ThreadPoolExecutor(max_workers=14) as pool:
+            results = list(pool.map(allocate, user_ids))
+        assert sum(results) == 7
+        with app.app_context():
+            assert db.session.get(FoundingUsersOffer, 1).remaining_slots == 0
+    finally:
+        with app.app_context():
+            User.query.filter(User.id.in_(user_ids)).delete(synchronize_session=False)
+            db.session.commit()
