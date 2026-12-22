@@ -176,7 +176,8 @@ def test_worker_successfully_persists_render_result(logged_in_client, monkeypatc
         lambda stream, **kwargs: "https://storage.example.test/integration.mp4",
     )
 
-    assert worker.render_job(job_id) is True
+    with app.app_context():
+        assert worker.render_job(job_id) is True
     with app.app_context():
         job = db.session.get(FacelessYoutubeRenderJob, job_id)
         assert job.status == "completed"
@@ -203,7 +204,8 @@ def test_worker_retries_transient_failure_then_marks_exhausted_job_failed(
         lambda *args, **kwargs: "not valid JSON",
     )
 
-    assert worker.render_job(job_id) is False
+    with app.app_context():
+        assert worker.render_job(job_id) is False
     with app.app_context():
         job = db.session.get(FacelessYoutubeRenderJob, job_id)
         assert job.status == "failed"
