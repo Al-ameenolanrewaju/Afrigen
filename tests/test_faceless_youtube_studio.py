@@ -129,3 +129,14 @@ def test_script_generation_is_rate_limited_per_authenticated_user(
     assert all(response.status_code == 200 for response in responses[:10])
     assert responses[-1].status_code == 429
     assert calls["count"] == 10
+
+
+
+def test_faceless_studio_template_has_mobile_single_column_and_responsive_video():
+    from pathlib import Path
+
+    template = Path("templates/main/faceless_youtube/index.html").read_text(encoding="utf-8")
+    assert "@media(max-width:760px)" in template
+    assert ".fy-layout{grid-template-columns:1fr}" in template
+    assert "width:100%" in template
+    assert "playsinline" in template
