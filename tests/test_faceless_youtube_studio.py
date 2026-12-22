@@ -389,3 +389,78 @@ def test_faceless_youtube_publish_requires_entitlement():
         with app.app_context():
             User.query.filter_by(email="faceless-publish-unentitled@example.test").delete()
             db.session.commit()
+
+
+
+def test_youtube_oauth_return_destination_is_opt_in(monkeypatch):
+    from flask import Flask, session
+    from services.connected_accounts.adapters.youtube import YoutubeAdapter
+
+    app_context = Flask(__name__)
+    app_context.secret_key = "test-secret"
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client-id")
+    adapter = YoutubeAdapter()
+
+    with app_context.test_request_context("/connected-accounts/youtube"):
+        session["youtube_return_to"] = "/faceless-youtube/"
+        result = adapter.connect(1)
+        assert result["ok"] is True
+        assert "youtube_return_to" not in session
+
+    with app_context.test_request_context("/faceless-youtube/youtube/connect"):
+        result = adapter.connect(1, return_to="/faceless-youtube/")
+        assert result["ok"] is True
+        assert session["youtube_return_to"] == "/faceless-youtube/"
+
+
+def test_youtube_publish_uses_bounded_resumable_chunks(monkeypatch):
+    from types import SimpleNamespace
+    from flask import Flask
+    from services.connected_accounts.adapters.youtube import YoutubeAdapter
+    from models import ConnectedAccount
+
+    class FakeVideoResponse:
+        headers = {"Content-Type": "video/mp4"}
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def raise_for_status(self): pass
+        def iter_content(self, chunk_size):
+            yield b"a" * (1024 * 1024)
+            yield b"b" * (1024 * 1024)
+
+    class FakeUploadInit:
+        status_code = 200
+        headers = {"Location": "https://upload.example.test/session"}
+        text = ""
+
+    class FakeUploadComplete:
+        status_code = 201
+        text = ""
+        def json(self): return {"id": "youtube-video-123"}
+
+    class FakeAccount:
+        encrypted_access_token = "encrypted-access"
+        encrypted_refresh_token = None
+        token_expiry = None
+
+    monkeypatch.setattr(ConnectedAccount.query, "filter_by", lambda **kwargs: SimpleNamespace(first=lambda: FakeAccount()))
+    monkeypatch.setattr("services.connected_accounts.adapters.youtube.decrypt_token", lambda token: "access-token")
+    monkeypatch.setattr("services.connected_accounts.adapters.youtube.requests.get", lambda *args, **kwargs: FakeVideoResponse())
+    monkeypatch.setattr("services.connected_accounts.adapters.youtube.requests.post", lambda *args, **kwargs: FakeUploadInit())
+    put_calls = []
+    def fake_put(url, **kwargs):
+        put_calls.append(kwargs)
+        return FakeUploadComplete()
+    monkeypatch.setattr("services.connected_accounts.adapters.youtube.requests.put", fake_put)
+
+    flask_app = Flask(__name__)
+    flask_app.secret_key = "test-secret"
+    with flask_app.test_request_context("/"):
+        result = YoutubeAdapter().publish(
+            7,
+            SimpleNamespace(file_url="https://media.example.test/video.mp4", title="Test", description="Test"),
+            {"privacy_status": "private"},
+        )
+    assert result == {"ok": True, "post_id": "youtube-video-123", "url": "https://youtu.be/youtube-video-123"}
+    assert len(put_calls) == 1
+    assert put_calls[0]["headers"]["Content-Range"] == f"bytes 0-{2 * 1024 * 1024 - 1}/{2 * 1024 * 1024}"
