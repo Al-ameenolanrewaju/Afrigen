@@ -15,6 +15,7 @@ def logged_in_client():
             password="test-password",
             plan="creator",
             credits=100,
+            youtube_studio_access=True,
         )
         db.session.add(user)
         db.session.commit()
@@ -34,6 +35,34 @@ def logged_in_client():
 def test_faceless_studio_page_requires_login():
     response = app.test_client().get("/faceless-youtube/")
     assert response.status_code in (302, 401)
+
+
+def test_faceless_studio_rejects_user_without_entitlement():
+    with app.app_context():
+        db.create_all()
+        user = User(
+            username="faceless_studio_unentitled",
+            email="faceless-studio-unentitled@example.test",
+            password="test-password",
+            plan="creator",
+            credits=100,
+            youtube_studio_access=False,
+        )
+        db.session.add(user)
+        db.session.commit()
+        user_id = user.id
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session["_user_id"] = str(user_id)
+        session["_fresh"] = True
+    try:
+        assert client.get("/faceless-youtube/").status_code == 403
+        assert client.post("/faceless-youtube/script", data={"topic": "Test"}).status_code == 403
+        assert client.post("/faceless-youtube/render", data={"script": "Test"}).status_code == 403
+    finally:
+        with app.app_context():
+            User.query.filter_by(email="faceless-studio-unentitled@example.test").delete()
+            db.session.commit()
 
 
 def test_render_short_only_queues_job_for_github_worker(logged_in_client):
