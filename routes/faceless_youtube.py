@@ -6,8 +6,9 @@ integrations; this first release creates an editable production-ready script.
 """
 import logging
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, flash, redirect, render_template, request, url_for, abort
 from flask_login import current_user, login_required
+from functools import wraps
 
 from services.provider_manager import provider_manager
 from utils.validation import validate_clean_text
@@ -19,6 +20,17 @@ faceless_youtube_bp = Blueprint(
     url_prefix="/faceless-youtube",
 )
 logger = logging.getLogger(__name__)
+
+
+def youtube_studio_access_required(view):
+    """Restrict every Studio page and action to entitled accounts and admins."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        from routes.main import is_admin_user
+        if not getattr(current_user, "youtube_studio_access", False) and not is_admin_user(current_user):
+            abort(403)
+        return view(*args, **kwargs)
+    return wrapped
 
 
 def _authenticated_user_rate_limit_key():
@@ -41,6 +53,7 @@ TONES = {
 
 @faceless_youtube_bp.route("/", methods=["GET"])
 @login_required
+@youtube_studio_access_required
 def index():
     from models import FacelessYoutubeRenderJob
     jobs = (
@@ -64,6 +77,7 @@ def index():
 
 @faceless_youtube_bp.route("/script", methods=["POST"])
 @login_required
+@youtube_studio_access_required
 @limiter.limit("10 per hour", key_func=_authenticated_user_rate_limit_key)
 def generate_script():
     valid, topic = validate_clean_text(
@@ -126,6 +140,7 @@ def generate_script():
 
 @faceless_youtube_bp.route("/render", methods=["POST"])
 @login_required
+@youtube_studio_access_required
 @limiter.limit("3 per hour", key_func=_authenticated_user_rate_limit_key)
 def render_short():
     """Persist a render request; GitHub Actions performs all media generation."""
@@ -172,6 +187,7 @@ def render_short():
 
 @faceless_youtube_bp.route("/jobs/<int:job_id>", methods=["GET"])
 @login_required
+@youtube_studio_access_required
 def render_job_status(job_id):
     from flask import jsonify, abort
     from models import FacelessYoutubeRenderJob
