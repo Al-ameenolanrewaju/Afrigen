@@ -215,7 +215,7 @@ def connect_youtube():
     from flask import jsonify
     from services.connected_accounts.provider_registry import get_adapter
     try:
-        result = get_adapter("youtube").connect(current_user.id)
+        result = get_adapter("youtube").connect(current_user.id, return_to="/faceless-youtube/")
         if result.get("ok") and result.get("type") == "redirect":
             return jsonify({"ok": True, "url": result.get("url")})
         return jsonify({"ok": False, "error": result.get("error", "Could not start YouTube connection.")}), 400
