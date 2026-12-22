@@ -36,6 +36,23 @@ def upgrade():
     op.create_index("ix_faceless_youtube_render_jobs_next_retry_at", "faceless_youtube_render_jobs", ["next_retry_at"])
     op.create_index("ix_faceless_youtube_render_jobs_created_at", "faceless_youtube_render_jobs", ["created_at"])
 
+    # This table is created after the repository-wide RLS migration, so protect it here.
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        op.execute(sa.text(
+            'ALTER TABLE public.faceless_youtube_render_jobs ENABLE ROW LEVEL SECURITY'
+        ))
+        op.execute(sa.text("""
+            DO $$
+            BEGIN
+                IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+                    EXECUTE 'CREATE POLICY faceless_youtube_render_jobs_service_role_all '
+                            'ON public.faceless_youtube_render_jobs FOR ALL TO service_role '
+                            'USING (true) WITH CHECK (true)';
+                END IF;
+            END $$;
+        """))
+
 
 def downgrade():
     op.drop_table("faceless_youtube_render_jobs")
