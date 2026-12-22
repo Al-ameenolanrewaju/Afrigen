@@ -55,7 +55,8 @@ TONES = {
 @login_required
 @youtube_studio_access_required
 def index():
-    from models import FacelessYoutubeRenderJob
+    from models import FacelessYoutubeRenderJob, ConnectedAccount
+    youtube_account = ConnectedAccount.query.filter_by(user_id=current_user.id, provider="youtube", status="connected").first()
     jobs = (
         FacelessYoutubeRenderJob.query
         .filter_by(user_id=current_user.id)
@@ -72,6 +73,7 @@ def index():
         selected_format="long",
         selected_tone="documentary",
         render_jobs=jobs,
+        youtube_account=youtube_account,
     )
 
 
@@ -204,3 +206,67 @@ def render_job_status(job_id):
         "video_url": job.output_video_url,
         "error": job.error_message if job.status == "failed" else None,
     })
+
+
+@faceless_youtube_bp.route("/youtube/connect", methods=["POST"])
+@login_required
+@youtube_studio_access_required
+def connect_youtube():
+    from flask import jsonify
+    from services.connected_accounts.provider_registry import get_adapter
+    try:
+        result = get_adapter("youtube").connect(current_user.id)
+        if result.get("ok") and result.get("type") == "redirect":
+            return jsonify({"ok": True, "url": result.get("url")})
+        return jsonify({"ok": False, "error": result.get("error", "Could not start YouTube connection.")}), 400
+    except Exception:
+        logger.exception("Faceless YouTube channel connection failed")
+        return jsonify({"ok": False, "error": "Could not start YouTube connection."}), 500
+
+
+@faceless_youtube_bp.route("/youtube/publish/<int:job_id>", methods=["POST"])
+@login_required
+@youtube_studio_access_required
+@limiter.limit("5 per hour", key_func=_authenticated_user_rate_limit_key)
+def publish_to_youtube(job_id):
+    from types import SimpleNamespace
+    from models import ConnectedAccount, FacelessYoutubeRenderJob, db
+    from services.connected_accounts.provider_registry import get_adapter
+
+    job = FacelessYoutubeRenderJob.query.filter_by(id=job_id, user_id=current_user.id).with_for_update().first()
+    if not job:
+        abort(404)
+    if job.status != "completed" or not job.output_video_url:
+        flash("This video is not ready to publish yet.", "warning")
+        return redirect(url_for("faceless_youtube.index"))
+    if job.youtube_video_url:
+        flash("This video has already been published: " + job.youtube_video_url, "info")
+        return redirect(url_for("faceless_youtube.index"))
+    account = ConnectedAccount.query.filter_by(user_id=current_user.id, provider="youtube", status="connected").first()
+    if not account:
+        flash("Connect your YouTube channel before publishing.", "warning")
+        return redirect(url_for("faceless_youtube.index"))
+
+    title = (request.form.get("title") or job.title or job.topic or "Afrigen video").strip()[:100]
+    description = (request.form.get("description") or "Created with Afrigen.").strip()[:5000]
+    privacy_status = request.form.get("privacy_status", "private")
+    if privacy_status not in {"private", "unlisted", "public"}:
+        privacy_status = "private"
+    try:
+        result = get_adapter("youtube").publish(
+            current_user.id,
+            SimpleNamespace(file_url=job.output_video_url, title=title, description=description),
+            {"privacy_status": privacy_status},
+        )
+        if not result.get("ok"):
+            flash("YouTube publishing failed: " + str(result.get("error", "Unknown error"))[:300], "danger")
+        else:
+            job.youtube_video_id = result.get("post_id")
+            job.youtube_video_url = result.get("url")
+            db.session.commit()
+            flash("Published to YouTube: " + str(job.youtube_video_url), "success")
+    except Exception:
+        db.session.rollback()
+        logger.exception("Faceless YouTube publish failed for job %s", job_id)
+        flash("YouTube publishing failed. Check your channel connection and try again.", "danger")
+    return redirect(url_for("faceless_youtube.index"))
