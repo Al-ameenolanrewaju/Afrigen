@@ -1,25 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Faceless YouTube Studio | Afrigen<script>
-document.addEventListener("DOMContentLoaded", function () {
-  const button = document.getElementById("fy-connect-youtube");
-  if (!button) return;
-  button.addEventListener("click", async function () {
-    button.disabled = true; button.textContent = "Connecting…";
-    try {
-      const response = await fetch("{{ url_for('faceless_youtube.connect_youtube') }}", {
-        method: "POST", headers: {"X-Requested-With": "XMLHttpRequest", "X-CSRFToken": "{{ csrf_token() }}"}
-      });
-      const data = await response.json();
-      if (!response.ok || !data.ok || !data.url) throw new Error(data.error || "Could not connect YouTube.");
-      window.location.assign(data.url);
-    } catch (error) {
-      alert(error.message || "Could not connect YouTube.");
-      button.disabled = false; button.textContent = "Connect YouTube channel";
-    }
-  });
-});
-</script>
-{% endblock %}
+{% block title %}Faceless YouTube Studio | Afrigen{% endblock %}
 {% block content %}
 <style>
 .fy-wrap{max-width:1180px;margin:0 auto;padding:28px 22px 56px;color:var(--af-ivory,#f5f1e8)}
@@ -86,7 +66,7 @@ document.addEventListener("DOMContentLoaded", function () {
       <div class="fy-feature"><i class="fa-solid fa-microphone-lines"></i><div><strong>Voice and sound</strong><span>Neural voiceover is included in Short rendering; captions are next.</span></div></div>
       <div class="fy-feature"><i class="fa-solid fa-clapperboard"></i><div><strong>Video assembly</strong><span>Low-memory FFmpeg assembly for Shorts.</span></div></div>
       <div class="fy-feature"><i class="fa-brands fa-youtube"></i><div><strong>Channel publishing</strong><span>Review, schedule and publish with channel approval.</span></div></div>
-      <p class="fy-note">Shorts are rendered by GitHub Actions, not Render. Jobs are saved to your account and checked here. YouTube publishing is not enabled yet.</p>
+      <p class="fy-note">Shorts are rendered by GitHub Actions, not Render. Jobs are saved to your account and checked here. Connect your channel to publish completed Shorts directly from this page.</p>
     </aside>
   </div>
   {% if render_jobs %}
@@ -142,4 +122,32 @@ document.addEventListener("DOMContentLoaded", function () {
   </section>
   {% endif %}
 </div>
+  <script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const button = document.getElementById("fy-connect-youtube");
+    if (!button) return;
+    button.addEventListener("click", async function () {
+      button.disabled = true;
+      button.textContent = "Connecting…";
+      try {
+        const response = await fetch("{{ url_for('faceless_youtube.connect_youtube') }}", {
+          method: "POST",
+          headers: {
+            "X-Requested-With": "XMLHttpRequest",
+            "X-CSRFToken": "{{ csrf_token() }}"
+          }
+        });
+        const data = await response.json();
+        if (!response.ok || !data.ok || !data.url) {
+          throw new Error(data.error || "Could not connect YouTube.");
+        }
+        window.location.assign(data.url);
+      } catch (error) {
+        alert(error.message || "Could not connect YouTube.");
+        button.disabled = false;
+        button.textContent = "Connect YouTube channel";
+      }
+    });
+  });
+  </script>
 {% endblock %}
