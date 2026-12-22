@@ -79,7 +79,8 @@ def test_render_short_uses_existing_low_cost_pipeline(monkeypatch, logged_in_cli
     html = response.get_data(as_text=True)
     assert "A Short Test" in html
     assert "https://media.example.test/short.mp4" in html
-    assert "video/mp4" in html
+    assert "<video" in html
+    assert "controls" in html
 
 
 def test_render_short_rejects_invalid_production_plan(monkeypatch, logged_in_client):
