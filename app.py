@@ -36,6 +36,7 @@ from routes.telegram import telegram_bp
 from routes.movie_studio import movie_studio_bp
 from routes.edu_editor import edu_editor_bp
 from routes.drama_studio import drama_studio_bp
+from routes.faceless_youtube import faceless_youtube_bp
 from routes.admin_intelligence import admin_intelligence
 from routes.marketing_v2 import marketing_v2_bp
 from services.credits import refund_video
@@ -627,6 +628,7 @@ app.register_blueprint(telegram_bp)
 app.register_blueprint(movie_studio_bp)
 app.register_blueprint(edu_editor_bp)
 app.register_blueprint(drama_studio_bp)
+app.register_blueprint(faceless_youtube_bp)
 app.register_blueprint(admin_intelligence)
 app.register_blueprint(marketing_v2_bp, url_prefix='/api/v2/marketing')
 
