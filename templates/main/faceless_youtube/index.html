@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Faceless YouTube Studio | Afrigen{% endblock %}
+{% block content %}
+<style>
+.fy-wrap{max-width:1180px;margin:0 auto;padding:28px 22px 56px;color:var(--af-ivory,#f5f1e8)}
+.fy-hero{position:relative;overflow:hidden;border:1px solid rgba(214,173,101,.22);border-radius:22px;padding:30px;background:linear-gradient(120deg,#111b2a,#1c293a 58%,#34291e)}
+.fy-kicker{font-size:.72rem;letter-spacing:.18em;text-transform:uppercase;color:#d6ad65;font-weight:800}
+.fy-hero h1{font-size:clamp(1.8rem,4vw,3rem);font-weight:800;letter-spacing:-.04em;margin:10px 0}
+.fy-hero p{max-width:660px;color:#c4ccd6;margin:0}
+.fy-layout{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(260px,.9fr);gap:20px;margin-top:22px}
+.fy-panel{background:var(--af-card,#172334);border:1px solid var(--af-border,#344255);border-radius:18px;padding:22px}
+.fy-panel h2{font-size:1.05rem;font-weight:750;margin-bottom:18px}
+.fy-label{display:block;font-size:.82rem;font-weight:700;margin:15px 0 7px}
+.fy-control{width:100%;background:#0e1724;color:#f5f1e8;border:1px solid #3b4a5e;border-radius:10px;padding:12px}
+.fy-control:focus{outline:2px solid #d6ad65;outline-offset:1px}
+.fy-submit{background:#d6ad65;color:#171b22;border:0;border-radius:10px;padding:12px 18px;font-weight:800;width:100%;margin-top:18px}
+.fy-feature{display:flex;gap:12px;padding:13px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+.fy-feature:last-child{border:0}
+.fy-feature i{color:#d6ad65;margin-top:3px}
+.fy-feature strong{display:block;font-size:.88rem}
+.fy-feature span{display:block;color:#aeb9c7;font-size:.78rem;margin-top:3px}
+.fy-script{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;font-size:.9rem;background:#0d1622;border:1px solid #344255;border-radius:12px;padding:18px;max-height:720px;overflow:auto}
+.fy-note{color:#aeb9c7;font-size:.78rem;margin-top:12px}
+@media(max-width:760px){.fy-layout{grid-template-columns:1fr}.fy-wrap{padding:18px 12px 40px}.fy-hero{padding:23px}.fy-panel{padding:17px}}
+</style>
+<div class="fy-wrap">
+  <section class="fy-hero">
+    <div class="fy-kicker"><i class="fa-brands fa-youtube me-2"></i>Creator production suite</div>
+    <h1>Faceless YouTube Studio</h1>
+    <p>Turn a topic into a structured, scene-by-scene video script. Plan the story, narration and visuals before moving into production.</p>
+  </section>
+
+  <div class="fy-layout">
+    <section class="fy-panel">
+      <h2><i class="fa-solid fa-wand-magic-sparkles me-2" style="color:#d6ad65"></i>Start a video</h2>
+      <form method="post" action="{{ url_for('faceless_youtube.generate_script') }}">
+        <label class="fy-label" for="fy-topic">What should your video be about?</label>
+        <textarea class="fy-control" id="fy-topic" name="topic" rows="4" maxlength="500" required placeholder="e.g. How the ancient city of Timbuktu became a global centre of learning">{{ submitted_topic or '' }}</textarea>
+        <label class="fy-label" for="fy-format">Video format</label>
+        <select class="fy-control" id="fy-format" name="video_format">
+          {% for key,label in formats.items() %}<option value="{{ key }}" {% if selected_format == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <label class="fy-label" for="fy-tone">Creative direction</label>
+        <select class="fy-control" id="fy-tone" name="tone">
+          {% for key,label in tones.items() %}<option value="{{ key }}" {% if selected_tone == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <button class="fy-submit" type="submit"><i class="fa-solid fa-pen-nib me-2"></i>Generate video script</button>
+        <p class="fy-note">This first stage creates a script and visual plan. No video-generation credits are used here.</p>
+      </form>
+    </section>
+
+    <aside class="fy-panel">
+      <h2>Production pipeline</h2>
+      <div class="fy-feature"><i class="fa-solid fa-file-lines"></i><div><strong>Script and story structure</strong><span>Original narration, hooks and scene breakdowns.</span></div></div>
+      <div class="fy-feature"><i class="fa-solid fa-photo-film"></i><div><strong>Visual sourcing</strong><span>Prioritise licensed reusable footage and original graphics.</span></div></div>
+      <div class="fy-feature"><i class="fa-solid fa-microphone-lines"></i><div><strong>Voice and sound</strong><span>Voiceover, captions and audio finishing.</span></div></div>
+      <div class="fy-feature"><i class="fa-solid fa-clapperboard"></i><div><strong>Video assembly</strong><span>Scene timing, transitions and final export.</span></div></div>
+      <div class="fy-feature"><i class="fa-brands fa-youtube"></i><div><strong>Channel publishing</strong><span>Review, schedule and publish with channel approval.</span></div></div>
+      <p class="fy-note">Video rendering, YouTube account connection and scheduled publishing are planned next stages; they are not enabled on this page yet.</p>
+    </aside>
+  </div>
+
+  {% if script %}
+  <section class="fy-panel mt-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <h2 class="mb-0">Your production script</h2>
+      <button class="btn btn-outline-light btn-sm" type="button" onclick="navigator.clipboard.writeText(document.getElementById('fy-script').innerText)"> <i class="fa-regular fa-copy me-1"></i>Copy script</button>
+    </div>
+    <pre class="fy-script" id="fy-script">{{ script }}</pre>
+    <p class="fy-note">Review factual claims and confirm that every visual asset is licensed for your intended use before publishing.</p>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
