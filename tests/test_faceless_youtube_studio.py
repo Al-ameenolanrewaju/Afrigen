@@ -94,3 +94,30 @@ def test_render_short_rejects_invalid_production_plan(monkeypatch, logged_in_cli
     )
     assert response.status_code == 200
     assert "could not be rendered" in response.get_data(as_text=True).lower()
+
+
+def test_script_generation_is_rate_limited_per_authenticated_user(
+    monkeypatch, logged_in_client
+):
+    calls = {"count": 0}
+
+    def fake_generate_text(*args, **kwargs):
+        calls["count"] += 1
+        return "A reviewed script."
+
+    monkeypatch.setattr(
+        "routes.faceless_youtube.provider_manager.generate_text",
+        fake_generate_text,
+    )
+
+    responses = [
+        logged_in_client.post(
+            "/faceless-youtube/script",
+            data={"topic": "A test topic", "video_format": "short", "tone": "documentary"},
+        )
+        for _ in range(11)
+    ]
+
+    assert all(response.status_code == 200 for response in responses[:10])
+    assert responses[-1].status_code == 429
+    assert calls["count"] == 10
