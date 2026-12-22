@@ -29,6 +29,17 @@ def upgrade():
             sa.Column("activated_at", sa.DateTime(timezone=True), nullable=True),
             sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         )
+        # Keep the row lockable before the first admin activation so concurrent
+        # registrations cannot race against creation of the singleton row.
+        op.bulk_insert(
+            sa.table(
+                "founding_users_offer",
+                sa.column("id", sa.Integer()),
+                sa.column("active", sa.Boolean()),
+                sa.column("remaining_slots", sa.Integer()),
+            ),
+            [{"id": 1, "active": False, "remaining_slots": 100}],
+        )
 
 
 def downgrade():
