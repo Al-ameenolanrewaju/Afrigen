@@ -7,6 +7,7 @@ from email_validator import EmailNotValidError, validate_email
 import dns.resolver
 from datetime import datetime, timezone
 from models import db, User, Referral, CreditLedger, FoundingUsersOffer
+from sqlalchemy import update
 from services.email import generate_reset_token, verify_reset_token, send_reset_password_email
 from services.email import send_welcome_email
 from services.newsletter import upsert_subscriber_from_user
@@ -23,10 +24,21 @@ logger = logging.getLogger(__name__)
 
 def _allocate_founding_youtube_access(user):
     """Atomically allocate one of the next 100 post-activation access slots."""
-    offer = FoundingUsersOffer.query.filter_by(id=1).with_for_update().first()
-    if offer and offer.active and offer.remaining_slots > 0:
+    # Atomic conditional UPDATE prevents two concurrent registrations from
+    # consuming the same final slot (including on databases where FOR UPDATE
+    # is ignored or ineffective for this query shape).
+    allocated = db.session.execute(
+        update(FoundingUsersOffer)
+        .where(
+            FoundingUsersOffer.id == 1,
+            FoundingUsersOffer.active.is_(True),
+            FoundingUsersOffer.remaining_slots > 0,
+        )
+        .values(remaining_slots=FoundingUsersOffer.remaining_slots - 1)
+        .returning(FoundingUsersOffer.id)
+    ).scalar_one_or_none()
+    if allocated is not None:
         user.youtube_studio_access = True
-        offer.remaining_slots -= 1
 
 
 def _email_domain_accepts_mail(email):
