@@ -34,6 +34,7 @@
     <section class="fy-panel">
       <h2><i class="fa-solid fa-wand-magic-sparkles me-2" style="color:#d6ad65"></i>Start a video</h2>
       <form method="post" action="{{ url_for('faceless_youtube.generate_script') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label class="fy-label" for="fy-topic">What should your video be about?</label>
         <textarea class="fy-control" id="fy-topic" name="topic" rows="4" maxlength="500" required placeholder="e.g. How the ancient city of Timbuktu became a global centre of learning">{{ submitted_topic or '' }}</textarea>
         <label class="fy-label" for="fy-format">Video format</label>
