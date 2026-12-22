@@ -418,6 +418,9 @@ def test_youtube_publish_uses_bounded_resumable_chunks(monkeypatch):
     from services.connected_accounts.adapters.youtube import YoutubeAdapter
     from models import ConnectedAccount
 
+    # This test isolates resumable-upload chunking; URL safety is covered separately.
+    monkeypatch.setattr(YoutubeAdapter, "_is_public_https_media_url", staticmethod(lambda value: True))
+
     class FakeVideoResponse:
         headers = {"Content-Type": "video/mp4"}
         def __enter__(self): return self
