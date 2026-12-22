@@ -415,7 +415,6 @@ def test_youtube_oauth_return_destination_is_opt_in(monkeypatch):
 
 def test_youtube_publish_uses_bounded_resumable_chunks(monkeypatch):
     from types import SimpleNamespace
-    from flask import Flask
     from services.connected_accounts.adapters.youtube import YoutubeAdapter
     from models import ConnectedAccount
 
@@ -443,28 +442,29 @@ def test_youtube_publish_uses_bounded_resumable_chunks(monkeypatch):
         encrypted_refresh_token = None
         token_expiry = None
 
-    monkeypatch.setattr(
-        ConnectedAccount,
-        "query",
-        SimpleNamespace(filter_by=lambda **kwargs: SimpleNamespace(first=lambda: FakeAccount())),
-    )
-    monkeypatch.setattr("services.connected_accounts.adapters.youtube.decrypt_token", lambda token: "access-token")
-    monkeypatch.setattr("services.connected_accounts.adapters.youtube.requests.get", lambda *args, **kwargs: FakeVideoResponse())
-    monkeypatch.setattr("services.connected_accounts.adapters.youtube.requests.post", lambda *args, **kwargs: FakeUploadInit())
-    put_calls = []
-    def fake_put(url, **kwargs):
-        put_calls.append(kwargs)
-        return FakeUploadComplete()
-    monkeypatch.setattr("services.connected_accounts.adapters.youtube.requests.put", fake_put)
-
-    flask_app = Flask(__name__)
-    flask_app.secret_key = "test-secret"
-    with flask_app.test_request_context("/"):
-        result = YoutubeAdapter().publish(
-            7,
-            SimpleNamespace(file_url="https://media.example.test/video.mp4", title="Test", description="Test"),
-            {"privacy_status": "private"},
+    # Flask-SQLAlchemy's Model.query descriptor requires the real application
+    # context even when it is being monkeypatched.
+    with app.app_context():
+        monkeypatch.setattr(
+            ConnectedAccount,
+            "query",
+            SimpleNamespace(filter_by=lambda **kwargs: SimpleNamespace(first=lambda: FakeAccount())),
         )
+        monkeypatch.setattr("services.connected_accounts.adapters.youtube.decrypt_token", lambda token: "access-token")
+        monkeypatch.setattr("services.connected_accounts.adapters.youtube.requests.get", lambda *args, **kwargs: FakeVideoResponse())
+        monkeypatch.setattr("services.connected_accounts.adapters.youtube.requests.post", lambda *args, **kwargs: FakeUploadInit())
+        put_calls = []
+        def fake_put(url, **kwargs):
+            put_calls.append(kwargs)
+            return FakeUploadComplete()
+        monkeypatch.setattr("services.connected_accounts.adapters.youtube.requests.put", fake_put)
+
+        with app.test_request_context("/"):
+            result = YoutubeAdapter().publish(
+                7,
+                SimpleNamespace(file_url="https://media.example.test/video.mp4", title="Test", description="Test"),
+                {"privacy_status": "private"},
+            )
     assert result == {"ok": True, "post_id": "youtube-video-123", "url": "https://youtu.be/youtube-video-123"}
     assert len(put_calls) == 1
     assert put_calls[0]["headers"]["Content-Range"] == f"bytes 0-{2 * 1024 * 1024 - 1}/{2 * 1024 * 1024}"
