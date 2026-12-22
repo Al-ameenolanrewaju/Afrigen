@@ -468,3 +468,42 @@ def test_youtube_publish_uses_bounded_resumable_chunks(monkeypatch):
     assert result == {"ok": True, "post_id": "youtube-video-123", "url": "https://youtu.be/youtube-video-123"}
     assert len(put_calls) == 1
     assert put_calls[0]["headers"]["Content-Range"] == f"bytes 0-{2 * 1024 * 1024 - 1}/{2 * 1024 * 1024}"
+
+
+def test_uncertain_youtube_publish_is_blocked_from_retry(logged_in_client):
+    with app.app_context():
+        user = User.query.filter_by(email="faceless-studio-test@example.test").one()
+        job = FacelessYoutubeRenderJob(
+            user_id=user.id,
+            topic="Uncertain upload",
+            tone="documentary",
+            script="Test script",
+            status="completed",
+            progress=100,
+            output_video_url="https://media.example.test/uncertain.mp4",
+            youtube_publish_status="publishing",
+        )
+        db.session.add(job)
+        db.session.commit()
+        job_id = job.id
+
+    response = logged_in_client.post(
+        f"/faceless-youtube/youtube/publish/{job_id}",
+        data={"title": "Uncertain upload", "privacy_status": "private"},
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert "blocked another attempt" in response.get_data(as_text=True).lower()
+    with app.app_context():
+        job = db.session.get(FacelessYoutubeRenderJob, job_id)
+        assert job.youtube_publish_status == "publishing"
+        assert job.youtube_video_url is None
+
+
+def test_youtube_media_url_rejects_private_and_non_https_destinations():
+    from services.connected_accounts.adapters.youtube import YoutubeAdapter
+
+    assert YoutubeAdapter._is_public_https_media_url("http://example.com/video.mp4") is False
+    assert YoutubeAdapter._is_public_https_media_url("https://127.0.0.1/video.mp4") is False
+    assert YoutubeAdapter._is_public_https_media_url("https://169.254.169.254/latest/meta-data") is False
+    assert YoutubeAdapter._is_public_https_media_url("https://localhost/video.mp4") is False
