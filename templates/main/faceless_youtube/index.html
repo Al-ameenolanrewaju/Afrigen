@@ -1,5 +1,25 @@
 {% extends "base.html" %}
-{% block title %}Faceless YouTube Studio | Afrigen{% endblock %}
+{% block title %}Faceless YouTube Studio | Afrigen<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const button = document.getElementById("fy-connect-youtube");
+  if (!button) return;
+  button.addEventListener("click", async function () {
+    button.disabled = true; button.textContent = "Connecting…";
+    try {
+      const response = await fetch("{{ url_for('faceless_youtube.connect_youtube') }}", {
+        method: "POST", headers: {"X-Requested-With": "XMLHttpRequest", "X-CSRFToken": "{{ csrf_token() }}"}
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok || !data.url) throw new Error(data.error || "Could not connect YouTube.");
+      window.location.assign(data.url);
+    } catch (error) {
+      alert(error.message || "Could not connect YouTube.");
+      button.disabled = false; button.textContent = "Connect YouTube channel";
+    }
+  });
+});
+</script>
+{% endblock %}
 {% block content %}
 <style>
 .fy-wrap{max-width:1180px;margin:0 auto;padding:28px 22px 56px;color:var(--af-ivory,#f5f1e8)}
@@ -28,6 +48,17 @@
     <div class="fy-kicker"><i class="fa-brands fa-youtube me-2"></i>Creator production suite</div>
     <h1>Faceless YouTube Studio</h1>
     <p>Create a script, queue a Short, and let GitHub Actions handle visual generation, voiceover and FFmpeg rendering outside the web server.</p>
+  </section>
+  <section class="fy-panel mt-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+      <div><h2 class="mb-1">YouTube channel</h2>
+        {% if youtube_account %}<p class="fy-note mb-0">Connected: {{ youtube_account.account_name|e }}</p>
+        {% else %}<p class="fy-note mb-0">Connect your channel to publish finished videos directly from Afrigen.</p>{% endif %}
+      </div>
+      {% if youtube_account %}<span class="badge bg-success">Connected</span>
+      {% else %}<button class="btn btn-outline-light" type="button" id="fy-connect-youtube">Connect YouTube channel</button>{% endif %}
+    </div>
+    <p class="fy-note">Publishing defaults to Private. You can select Private, Unlisted or Public for each upload.</p>
   </section>
   <div class="fy-layout">
     <section class="fy-panel">
@@ -58,6 +89,28 @@
       <p class="fy-note">Shorts are rendered by GitHub Actions, not Render. Jobs are saved to your account and checked here. YouTube publishing is not enabled yet.</p>
     </aside>
   </div>
+  {% if render_jobs %}
+  <section class="fy-panel mt-4"><h2>Your rendered videos</h2>
+    {% for job in render_jobs %}
+      <div class="py-3 border-bottom border-secondary">
+        <div class="d-flex flex-wrap justify-content-between gap-2"><strong>{{ job.title or job.topic }}</strong><span class="small text-secondary">{{ job.status|capitalize }}</span></div>
+        {% if job.status == 'completed' and job.output_video_url %}
+          <video controls playsinline preload="metadata" style="width:100%;max-height:420px;background:#080d14;border-radius:12px;margin-top:12px" src="{{ job.output_video_url }}"></video>
+          {% if job.youtube_video_url %}<p class="fy-note"><a href="{{ job.youtube_video_url }}" target="_blank" rel="noopener">View published YouTube video</a></p>
+          {% elif youtube_account %}
+            <form method="post" action="{{ url_for('faceless_youtube.publish_to_youtube', job_id=job.id) }}" class="mt-3">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <label class="fy-label">YouTube title</label><input class="fy-control" name="title" maxlength="100" value="{{ job.title or job.topic }}" required>
+              <label class="fy-label">Description</label><textarea class="fy-control" name="description" rows="3" maxlength="5000">Created with Afrigen.</textarea>
+              <label class="fy-label">Visibility</label><select class="fy-control" name="privacy_status"><option value="private" selected>Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select>
+              <button class="fy-submit" type="submit">Publish to YouTube</button>
+            </form>
+          {% else %}<p class="fy-note">Connect your YouTube channel above to publish this video.</p>{% endif %}
+        {% endif %}
+      </div>
+    {% endfor %}
+  </section>
+  {% endif %}
   {% if script %}
   <section class="fy-panel mt-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
