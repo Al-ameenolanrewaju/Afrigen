@@ -4,15 +4,6 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "*/5 * * * *"
-  push:
-    branches:
-      - main
-      - feat/faceless-youtube-github-worker
-    paths:
-      - ".github/workflows/faceless-youtube-render-queue.yml"
-      - "run_faceless_youtube_job.py"
-      - "services/youtube_automation.py"
-      - "routes/faceless_youtube.py"
 
 permissions:
   contents: read
