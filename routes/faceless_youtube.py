@@ -137,6 +137,7 @@ def generate_script():
         selected_format=video_format,
         selected_tone=tone,
         render_jobs=jobs,
+        youtube_account=ConnectedAccount.query.filter_by(user_id=current_user.id, provider="youtube", status="connected").first(),
     )
 
 
@@ -239,8 +240,11 @@ def publish_to_youtube(job_id):
     if job.status != "completed" or not job.output_video_url:
         flash("This video is not ready to publish yet.", "warning")
         return redirect(url_for("faceless_youtube.index"))
-    if job.youtube_video_url:
-        flash("This video has already been published: " + job.youtube_video_url, "info")
+    if job.youtube_video_url or job.youtube_publish_status == "published":
+        flash("This video has already been published: " + (job.youtube_video_url or "check your YouTube channel"), "info")
+        return redirect(url_for("faceless_youtube.index"))
+    if job.youtube_publish_status == "publishing":
+        flash("A previous YouTube upload has an uncertain outcome. Afrigen has blocked another attempt to prevent duplicate videos. Check YouTube Studio before contacting support.", "warning")
         return redirect(url_for("faceless_youtube.index"))
     account = ConnectedAccount.query.filter_by(user_id=current_user.id, provider="youtube", status="connected").first()
     if not account:
@@ -252,6 +256,14 @@ def publish_to_youtube(job_id):
     privacy_status = request.form.get("privacy_status", "private")
     if privacy_status not in {"private", "unlisted", "public"}:
         privacy_status = "private"
+    # Persist an at-most-once guard before calling YouTube. If the process dies
+    # after YouTube accepts the upload but before Afrigen stores its video ID,
+    # retries remain blocked rather than creating a duplicate upload.
+    from datetime import datetime, timezone
+    job.youtube_publish_status = "publishing"
+    job.youtube_publish_started_at = datetime.now(timezone.utc)
+    job.youtube_publish_error = None
+    db.session.commit()
     try:
         result = get_adapter("youtube").publish(
             current_user.id,
@@ -259,14 +271,20 @@ def publish_to_youtube(job_id):
             {"privacy_status": privacy_status},
         )
         if not result.get("ok"):
-            flash("YouTube publishing failed: " + str(result.get("error", "Unknown error"))[:300], "danger")
+            job.youtube_publish_error = str(result.get("error", "Unknown upload outcome"))[:500]
+            db.session.commit()
+            flash("YouTube did not confirm completion. Afrigen has blocked automatic retries to prevent duplicate uploads. Check YouTube Studio before trying again.", "danger")
         else:
             job.youtube_video_id = result.get("post_id")
             job.youtube_video_url = result.get("url")
+            job.youtube_publish_status = "published"
+            job.youtube_publish_error = None
             db.session.commit()
             flash("Published to YouTube: " + str(job.youtube_video_url), "success")
     except Exception:
         db.session.rollback()
-        logger.exception("Faceless YouTube publish failed for job %s", job_id)
-        flash("YouTube publishing failed. Check your channel connection and try again.", "danger")
+        logger.exception("Faceless YouTube publish outcome is uncertain for job %s", job_id)
+        # The committed "publishing" state intentionally survives. Never retry
+        # automatically after an ambiguous network/database failure.
+        flash("The YouTube upload outcome is uncertain. Afrigen has blocked another attempt to prevent duplicates. Check YouTube Studio before contacting support.", "danger")
     return redirect(url_for("faceless_youtube.index"))
