@@ -40,7 +40,3 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SUPABASE_STORAGE_BUCKET: ${{ secrets.SUPABASE_STORAGE_BUCKET }}
         run: python scripts/faceless_youtube_live_smoke_test.py
-
-      - name: Explain skipped run
-        if: inputs.confirm_live_provider_test != true
-        run: echo "Live provider test was not confirmed; no provider calls were made."
