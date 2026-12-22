@@ -11,6 +11,7 @@ from flask_login import current_user, login_required
 
 from services.provider_manager import provider_manager
 from utils.validation import validate_clean_text
+from extensions import limiter
 
 faceless_youtube_bp = Blueprint(
     "faceless_youtube",
@@ -18,6 +19,13 @@ faceless_youtube_bp = Blueprint(
     url_prefix="/faceless-youtube",
 )
 logger = logging.getLogger(__name__)
+
+
+def _authenticated_user_rate_limit_key():
+    """Apply expensive studio limits per signed-in account, not shared IP."""
+    user_id = current_user.get_id() if current_user.is_authenticated else None
+    return f"faceless-youtube:user:{user_id or request.remote_addr or 'anonymous'}"
+
 
 VIDEO_FORMATS = {
     "long": "Long-form YouTube video",
@@ -47,6 +55,7 @@ def index():
 
 @faceless_youtube_bp.route("/script", methods=["POST"])
 @login_required
+@limiter.limit("10 per hour", key_func=_authenticated_user_rate_limit_key)
 def generate_script():
     valid, topic = validate_clean_text(
         request.form.get("topic"),
@@ -115,6 +124,7 @@ def generate_script():
 
 @faceless_youtube_bp.route("/render", methods=["POST"])
 @login_required
+@limiter.limit("3 per hour", key_func=_authenticated_user_rate_limit_key)
 def render_short():
     """Render a user-reviewed script as a low-memory vertical Short and store it."""
     import json
