@@ -37,10 +37,11 @@ def test_faceless_studio_page_requires_login():
     assert response.status_code in (302, 401)
 
 
-def test_render_short_uses_existing_low_cost_pipeline(monkeypatch, logged_in_client, tmp_path):
+@pytest.mark.parametrize("scene_count", [3, 5])
+def test_render_short_uses_existing_low_cost_pipeline(monkeypatch, logged_in_client, tmp_path, scene_count):
     audio = tmp_path / "voice.mp3"
     video = tmp_path / "short.mp4"
-    scenes = [tmp_path / f"scene-{i}.jpg" for i in range(3)]
+    scenes = [tmp_path / f"scene-{i}.jpg" for i in range(scene_count)]
     for path in [audio, video, *scenes]:
         path.write_bytes(b"test-media-content")
 
@@ -48,7 +49,7 @@ def test_render_short_uses_existing_low_cost_pipeline(monkeypatch, logged_in_cli
         "title": "A Short Test",
         "description": "A generated test Short",
         "narration": "A short narration for a test video.",
-        "scenes": ["Scene one", "Scene two", "Scene three"],
+        "scenes": [f"Scene {i + 1}" for i in range(scene_count)],
     }
     monkeypatch.setattr(
         "routes.faceless_youtube.provider_manager.generate_text",
@@ -58,9 +59,15 @@ def test_render_short_uses_existing_low_cost_pipeline(monkeypatch, logged_in_cli
         "services.youtube_automation.generate_short_voiceover",
         lambda narration: str(audio),
     )
+    generated_prompts = {"count": 0}
+
+    def fake_generate_scenes(prompts):
+        generated_prompts["count"] = len(prompts)
+        return [str(path) for path in scenes]
+
     monkeypatch.setattr(
         "services.youtube_automation.generate_short_scenes",
-        lambda prompts: [str(path) for path in scenes],
+        fake_generate_scenes,
     )
     monkeypatch.setattr(
         "services.youtube_automation.render_short_video",
@@ -81,6 +88,7 @@ def test_render_short_uses_existing_low_cost_pipeline(monkeypatch, logged_in_cli
     assert "https://media.example.test/short.mp4" in html
     assert "<video" in html
     assert "controls" in html
+    assert generated_prompts["count"] == scene_count
 
 
 def test_render_short_rejects_invalid_production_plan(monkeypatch, logged_in_client):
