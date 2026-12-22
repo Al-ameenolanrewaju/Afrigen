@@ -358,3 +358,34 @@ def test_worker_retries_transient_failure_then_marks_exhausted_job_failed(
         assert job.status == "failed"
         assert job.next_retry_at is None
         assert "Expecting value" in job.error_message or "production plan" in job.error_message
+
+
+
+def test_faceless_youtube_publish_requires_entitlement():
+    app.config["WTF_CSRF_ENABLED"] = False
+    with app.app_context():
+        db.create_all()
+        user = User(
+            username="faceless_publish_unentitled",
+            email="faceless-publish-unentitled@example.test",
+            password="test-password",
+            plan="free",
+            credits=5,
+            youtube_studio_access=False,
+        )
+        db.session.add(user)
+        db.session.commit()
+        user_id = user.id
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session["_user_id"] = str(user_id)
+        session["_fresh"] = True
+    try:
+        response = client.post("/faceless-youtube/youtube/publish/999", data={
+            "title": "Test", "privacy_status": "private"
+        })
+        assert response.status_code == 403
+    finally:
+        with app.app_context():
+            User.query.filter_by(email="faceless-publish-unentitled@example.test").delete()
+            db.session.commit()
