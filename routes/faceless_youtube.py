@@ -111,3 +111,118 @@ def generate_script():
         selected_format=video_format,
         selected_tone=tone,
     )
+
+
+@faceless_youtube_bp.route("/render", methods=["POST"])
+@login_required
+def render_short():
+    """Render a user-reviewed script as a low-memory vertical Short and store it."""
+    import json
+    import os
+    import tempfile
+
+    valid, script = validate_clean_text(
+        request.form.get("script"),
+        field_name="Script",
+        required=True,
+        max_length=18000,
+    )
+    if not valid:
+        flash(str(script), "warning")
+        return redirect(url_for("faceless_youtube.index"))
+
+    audio_path = None
+    scene_paths = []
+    video_path = None
+    try:
+        plan_text = provider_manager.generate_text(
+            "AI Assistant",
+            [
+                {
+                    "role": "system",
+                    "content": (
+                        "Convert the supplied original YouTube script into a compact production plan. "
+                        "Return ONLY valid JSON with keys title, description, narration, scenes. "
+                        "title is <= 90 characters; description is <= 1000 characters; narration is "
+                        "spoken narration only; scenes is an array of 3 to 5 concise, original visual "
+                        "generation prompts. No markdown fences. Keep all visuals safe and suitable "
+                        "for a general audience. Do not add unsupported factual claims."
+                    ),
+                },
+                {"role": "user", "content": script},
+            ],
+            user=current_user,
+            max_tokens=1800,
+            temperature=0.35,
+        )
+        plan_text = plan_text.strip()
+        if plan_text.startswith("```"):
+            plan_text = plan_text.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+        plan = json.loads(plan_text)
+        narration = str(plan.get("narration") or "").strip()
+        scenes = plan.get("scenes")
+        if not narration or not isinstance(scenes, list) or not 3 <= len(scenes) <= 5:
+            raise ValueError("The production plan did not contain usable narration and 3–5 scenes.")
+        if len(narration) > 5000:
+            raise ValueError("The narration is too long for a first-stage Short render.")
+        scene_prompts = [str(item).strip()[:1200] for item in scenes if str(item).strip()]
+        if len(scene_prompts) < 3:
+            raise ValueError("At least three visual scenes are required.")
+
+        from services.youtube_automation import (
+            generate_short_voiceover,
+            generate_short_scenes,
+            render_short_video,
+        )
+        from services.media_storage import upload_media_bytes_to_supabase
+
+        audio_path = generate_short_voiceover(narration)
+        scene_paths = generate_short_scenes(scene_prompts)
+        if len(scene_paths) < 3:
+            raise RuntimeError("Not enough scene images were generated to render this Short.")
+        video_path = render_short_video(scene_paths, audio_path)
+
+        with open(video_path, "rb") as video_file:
+            video_url = upload_media_bytes_to_supabase(
+                video_file,
+                content_type="video/mp4",
+                extension="mp4",
+            )
+
+        return render_template(
+            "main/faceless_youtube/index.html",
+            formats=VIDEO_FORMATS,
+            tones=TONES,
+            script=script,
+            submitted_topic=request.form.get("topic", ""),
+            selected_format="short",
+            selected_tone=request.form.get("tone", "documentary"),
+            rendered_video_url=video_url,
+            rendered_title=str(plan.get("title") or "Your Afrigen Short")[:100],
+        )
+    except Exception:
+        logger.exception("Faceless YouTube Short rendering failed")
+        flash(
+            "The Short could not be rendered. No video-generation credits were charged; please try again.",
+            "danger",
+        )
+        return render_template(
+            "main/faceless_youtube/index.html",
+            formats=VIDEO_FORMATS,
+            tones=TONES,
+            script=script,
+            submitted_topic=request.form.get("topic", ""),
+            selected_format="short",
+            selected_tone=request.form.get("tone", "documentary"),
+            rendered_video_url=None,
+            rendered_title=None,
+        )
+    finally:
+        for path in [audio_path, video_path, *scene_paths]:
+            if path and os.path.exists(path):
+                try:
+                    os.remove(path)
+                except OSError:
+                    logger.warning("Could not remove temporary Faceless YouTube media file")
+
+
