@@ -38,6 +38,7 @@ def test_faceless_studio_page_requires_login():
 
 
 def test_faceless_studio_rejects_user_without_entitlement():
+    app.config["WTF_CSRF_ENABLED"] = False
     with app.app_context():
         db.create_all()
         user = User(
