@@ -443,7 +443,11 @@ def test_youtube_publish_uses_bounded_resumable_chunks(monkeypatch):
         encrypted_refresh_token = None
         token_expiry = None
 
-    monkeypatch.setattr(ConnectedAccount.query, "filter_by", lambda **kwargs: SimpleNamespace(first=lambda: FakeAccount()))
+    monkeypatch.setattr(
+        ConnectedAccount,
+        "query",
+        SimpleNamespace(filter_by=lambda **kwargs: SimpleNamespace(first=lambda: FakeAccount())),
+    )
     monkeypatch.setattr("services.connected_accounts.adapters.youtube.decrypt_token", lambda token: "access-token")
     monkeypatch.setattr("services.connected_accounts.adapters.youtube.requests.get", lambda *args, **kwargs: FakeVideoResponse())
     monkeypatch.setattr("services.connected_accounts.adapters.youtube.requests.post", lambda *args, **kwargs: FakeUploadInit())
