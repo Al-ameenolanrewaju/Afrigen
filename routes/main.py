@@ -2283,7 +2283,7 @@ def admin_founding_users_offer():
 @main.route('/admin/pricing', methods=['GET', 'POST'])
 @admin_required
 def admin_pricing():
-    from models import PricingConfig
+    from models import PricingConfig, FoundingUsersOffer
     from services.pricing import DEFAULT_PRICING
     from services.video import estimate_fal_image_to_video_cost, estimate_fal_video_cost
     if request.method == 'POST':
@@ -2369,6 +2369,7 @@ def admin_pricing():
         pricing=pricing,
         fal_cost_per_credit=fal_cost_per_credit,
         subscription_pricing=subscription_pricing,
+        founding_offer=FoundingUsersOffer.query.filter_by(id=1).first(),
     )
 
 
