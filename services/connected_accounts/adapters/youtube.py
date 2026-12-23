@@ -1,5 +1,9 @@
 import os
 import json
+import tempfile
+import ipaddress
+import socket
+from urllib.parse import urlparse
 import requests
 from flask import request, session
 from typing import Dict, Any
@@ -12,6 +16,31 @@ from models import db
 from datetime import datetime, timezone, timedelta
 
 class YoutubeAdapter(BaseProviderAdapter):
+    @staticmethod
+    def _is_public_https_media_url(value: str) -> bool:
+        """Reject non-HTTPS, credentialed, localhost, and private-network media URLs."""
+        try:
+            parsed = urlparse(value or "")
+            if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+                return False
+            host = parsed.hostname.rstrip(".").lower()
+            if host in {"localhost", "metadata.google.internal"}:
+                return False
+            try:
+                address = ipaddress.ip_address(host)
+                return not (address.is_private or address.is_loopback or address.is_link_local or address.is_reserved or address.is_multicast)
+            except ValueError:
+                resolved = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+                addresses = {item[4][0] for item in resolved}
+                return bool(addresses) and all(
+                    not (ipaddress.ip_address(address).is_private or ipaddress.ip_address(address).is_loopback
+                         or ipaddress.ip_address(address).is_link_local or ipaddress.ip_address(address).is_reserved
+                         or ipaddress.ip_address(address).is_multicast)
+                    for address in addresses
+                )
+        except (OSError, ValueError):
+            return False
+
     def _get_redirect_uri(self):
         configured_uri = os.environ.get("YOUTUBE_REDIRECT_URI")
         if configured_uri:
@@ -33,6 +62,11 @@ class YoutubeAdapter(BaseProviderAdapter):
 
         state = os.urandom(32).hex()
         session["youtube_oauth_state"] = state
+        return_to = kwargs.get("return_to")
+        if return_to == "/faceless-youtube/":
+            session["youtube_return_to"] = return_to
+        else:
+            session.pop("youtube_return_to", None)
         params = {
             "client_id": client_id,
             "redirect_uri": redirect_uri,
@@ -152,47 +186,83 @@ class YoutubeAdapter(BaseProviderAdapter):
         video_url = getattr(content, "file_url", None) or getattr(content, "video_url", None)
         if not video_url:
             return {"ok": False, "error": "YouTube requires a video file URL."}
+        if not self._is_public_https_media_url(video_url):
+            return {"ok": False, "error": "Video URL must be a public HTTPS address."}
 
         try:
-            video = requests.get(video_url, timeout=60)
-            video.raise_for_status()
-            title = getattr(content, "title", None) or "Afrigen video"
-            description = getattr(content, "description", None) or "Created with Afrigen"
-            metadata = {
-                "snippet": {"title": title[:100], "description": description[:5000]},
-                "status": {"privacyStatus": (preferences or {}).get("privacy_status", "private")},
-            }
-            metadata_response = requests.post(
-                "https://www.googleapis.com/upload/youtube/v3/videos",
-                params={"part": "snippet,status", "uploadType": "resumable"},
-                headers={
-                    "Authorization": f"Bearer {access_token}",
-                    "X-Upload-Content-Type": video.headers.get("Content-Type", "video/mp4"),
-                    "X-Upload-Content-Length": str(len(video.content)),
-                    "Content-Type": "application/json",
-                },
-                data=json.dumps(metadata),
-                timeout=120,
-            )
-            if metadata_response.status_code not in (200, 201):
-                return {"ok": False, "error": f"YouTube upload initialization failed ({metadata_response.status_code}): {metadata_response.text[:500]}"}
+            # Spool the source to disk so memory use stays bounded even for large
+            # videos. YouTube resumable uploads are sent in 8 MiB chunks.
+            # Do not follow redirects: a public URL must not redirect the server
+            # to localhost, cloud metadata, or another private network target.
+            with requests.get(video_url, stream=True, allow_redirects=False, timeout=(15, 120)) as video:
+                video.raise_for_status()
+                content_type = video.headers.get("Content-Type", "video/mp4")
+                with tempfile.TemporaryFile() as media_file:
+                    total_size = 0
+                    for part in video.iter_content(chunk_size=1024 * 1024):
+                        if not part:
+                            continue
+                        total_size += len(part)
+                        if total_size > 2 * 1024 * 1024 * 1024:
+                            return {"ok": False, "error": "Video exceeds the 2 GiB upload limit."}
+                        media_file.write(part)
+                    if total_size == 0:
+                        return {"ok": False, "error": "The video file is empty."}
 
-            upload_url = metadata_response.headers.get("Location")
-            if not upload_url:
-                return {"ok": False, "error": "YouTube did not return an upload URL."}
-            response = requests.put(
-                upload_url,
-                headers={
-                    "Authorization": f"Bearer {access_token}",
-                    "Content-Type": video.headers.get("Content-Type", "video/mp4"),
-                },
-                data=video.content,
-                timeout=300,
-            )
-            if response.status_code not in (200, 201):
-                return {"ok": False, "error": f"YouTube upload failed ({response.status_code}): {response.text[:500]}"}
-            data = response.json()
-            video_id = data.get("id")
-            return {"ok": True, "post_id": video_id, "url": f"https://youtu.be/{video_id}"}
+                    title = getattr(content, "title", None) or "Afrigen video"
+                    description = getattr(content, "description", None) or "Created with Afrigen"
+                    metadata = {
+                        "snippet": {"title": title[:100], "description": description[:5000]},
+                        "status": {"privacyStatus": (preferences or {}).get("privacy_status", "private")},
+                    }
+                    metadata_response = requests.post(
+                        "https://www.googleapis.com/upload/youtube/v3/videos",
+                        params={"part": "snippet,status", "uploadType": "resumable"},
+                        headers={
+                            "Authorization": f"Bearer {access_token}",
+                            "X-Upload-Content-Type": content_type,
+                            "X-Upload-Content-Length": str(total_size),
+                            "Content-Type": "application/json",
+                        },
+                        data=json.dumps(metadata),
+                        timeout=120,
+                    )
+                    if metadata_response.status_code not in (200, 201):
+                        return {"ok": False, "error": f"YouTube upload initialization failed ({metadata_response.status_code}): {metadata_response.text[:500]}"}
+
+                    upload_url = metadata_response.headers.get("Location")
+                    if not upload_url:
+                        return {"ok": False, "error": "YouTube did not return an upload URL."}
+
+                    chunk_size = 8 * 1024 * 1024
+                    offset = 0
+                    media_file.seek(0)
+                    while offset < total_size:
+                        chunk = media_file.read(min(chunk_size, total_size - offset))
+                        if not chunk:
+                            return {"ok": False, "error": "Video upload ended before all bytes were sent."}
+                        end = offset + len(chunk) - 1
+                        response = requests.put(
+                            upload_url,
+                            headers={
+                                "Authorization": f"Bearer {access_token}",
+                                "Content-Type": content_type,
+                                "Content-Length": str(len(chunk)),
+                                "Content-Range": f"bytes {offset}-{end}/{total_size}",
+                            },
+                            data=chunk,
+                            timeout=300,
+                        )
+                        if response.status_code in (200, 201):
+                            data = response.json()
+                            video_id = data.get("id")
+                            if not video_id:
+                                return {"ok": False, "error": "YouTube completed the upload without returning a video ID."}
+                            return {"ok": True, "post_id": video_id, "url": f"https://youtu.be/{video_id}"}
+                        if response.status_code != 308:
+                            return {"ok": False, "error": f"YouTube upload failed ({response.status_code}): {response.text[:500]}"}
+                        offset = end + 1
+
+                    return {"ok": False, "error": "YouTube upload session ended without a completed video response."}
         except requests.RequestException as exc:
             return {"ok": False, "error": f"YouTube upload failed: {exc}"}
