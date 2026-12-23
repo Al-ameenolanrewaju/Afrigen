@@ -27,7 +27,7 @@
   <section class="fy-hero">
     <div class="fy-kicker"><i class="fa-brands fa-youtube me-2"></i>Creator production suite</div>
     <h1>Faceless YouTube Studio</h1>
-    <p>Create a script, queue a Short, and let GitHub Actions handle visual generation, voiceover and FFmpeg rendering outside the web server.</p>
+    <p>Create engaging videos with original scripts, cinematic visuals, narration and a polished final edit.</p>
   </section>
   <section class="fy-panel mt-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
@@ -56,17 +56,17 @@
           {% for key,label in tones.items() %}<option value="{{ key }}" {% if selected_tone == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
         <button class="fy-submit" type="submit"><i class="fa-solid fa-pen-nib me-2"></i>Generate video script</button>
-        <p class="fy-note">This first stage creates a script and visual plan. No video-generation credits are used here.</p>
+        <p class="fy-note">Start with an original script and visual plan, then review it before production.</p>
       </form>
     </section>
     <aside class="fy-panel">
       <h2>Production pipeline</h2>
       <div class="fy-feature"><i class="fa-solid fa-file-lines"></i><div><strong>Script and story structure</strong><span>Original narration, hooks and scene breakdowns.</span></div></div>
-      <div class="fy-feature"><i class="fa-solid fa-photo-film"></i><div><strong>Visual sourcing</strong><span>Create vertical scene visuals with Cloudflare Workers AI.</span></div></div>
-      <div class="fy-feature"><i class="fa-solid fa-microphone-lines"></i><div><strong>Voice and sound</strong><span>Neural voiceover is included in Short rendering; captions are next.</span></div></div>
-      <div class="fy-feature"><i class="fa-solid fa-clapperboard"></i><div><strong>Video assembly</strong><span>Low-memory FFmpeg assembly for Shorts.</span></div></div>
+      <div class="fy-feature"><i class="fa-solid fa-photo-film"></i><div><strong>Visual sourcing</strong><span>Create cinematic visuals matched to your story.</span></div></div>
+      <div class="fy-feature"><i class="fa-solid fa-microphone-lines"></i><div><strong>Voice and sound</strong><span>Natural narration brings each story to life, with clear on-screen captions.</span></div></div>
+      <div class="fy-feature"><i class="fa-solid fa-clapperboard"></i><div><strong>Video assembly</strong><span>A polished video, ready for review and publishing.</span></div></div>
       <div class="fy-feature"><i class="fa-brands fa-youtube"></i><div><strong>Channel publishing</strong><span>Review, schedule and publish with channel approval.</span></div></div>
-      <p class="fy-note">Shorts are rendered by GitHub Actions, not Render. Jobs are saved to your account and checked here. Connect your channel to publish completed Shorts directly from this page.</p>
+      <p class="fy-note">Your videos are saved here so you can review them and publish to your connected channel when ready.</p>
     </aside>
   </div>
   {% if render_jobs %}
@@ -107,7 +107,7 @@
       <input type="hidden" name="video_format" value="short">
       <input type="hidden" name="script" value="{{ script|e }}">
       <button class="fy-submit" type="submit"><i class="fa-solid fa-film me-2"></i>Render this as a YouTube Short</button>
-      <p class="fy-note">Queues a 9:16 render on GitHub Actions using Cloudflare-generated stills, neural voiceover and FFmpeg. No FAL credits are used.</p>
+      <p class="fy-note">Creates your video using the selected format and saves it here when ready.</p>
     </form>
     {% if rendered_video_url %}
     <div class="mt-4">
@@ -117,7 +117,7 @@
     </div>
     {% endif %}
     {% else %}
-    <p class="fy-note">Long-form script planning is available. Long-form video rendering is not enabled yet.</p>
+    <p class="fy-note">Your long-form script is ready. Video rendering for this format is not available yet.</p>
     {% endif %}
     <p class="fy-note">Review factual claims and confirm that every visual asset is licensed for your intended use before publishing.</p>
   </section>
