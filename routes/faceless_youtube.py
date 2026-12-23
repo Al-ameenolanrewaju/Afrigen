@@ -56,6 +56,7 @@ TONES = {
 @youtube_studio_access_required
 def index():
     from models import FacelessYoutubeRenderJob, ConnectedAccount
+    from routes.main import is_admin_user
     youtube_account = ConnectedAccount.query.filter_by(user_id=current_user.id, provider="youtube", status="connected").first()
     jobs = (
         FacelessYoutubeRenderJob.query
@@ -74,6 +75,7 @@ def index():
         selected_tone="documentary",
         render_jobs=jobs,
         youtube_account=youtube_account,
+        is_admin=is_admin_user(current_user),
     )
 
 
@@ -126,6 +128,7 @@ def generate_script():
         return redirect(url_for("faceless_youtube.index"))
 
     from models import FacelessYoutubeRenderJob, ConnectedAccount
+    from routes.main import is_admin_user
     jobs = (FacelessYoutubeRenderJob.query.filter_by(user_id=current_user.id)
             .order_by(FacelessYoutubeRenderJob.created_at.desc()).limit(20).all())
     return render_template(
@@ -138,6 +141,7 @@ def generate_script():
         selected_tone=tone,
         render_jobs=jobs,
         youtube_account=ConnectedAccount.query.filter_by(user_id=current_user.id, provider="youtube", status="connected").first(),
+        is_admin=is_admin_user(current_user),
     )
 
 
@@ -230,6 +234,37 @@ def render_short():
     return redirect(url_for("faceless_youtube.index"))
 
 
+@faceless_youtube_bp.route("/admin/settings", methods=["GET", "POST"])
+@login_required
+def admin_settings():
+    """Admin-only controls for this account's YouTube publishing preference."""
+    from flask import abort
+    from models import PublishingPreference, db
+    from routes.main import is_admin_user
+    if not is_admin_user(current_user):
+        abort(403)
+    preference = PublishingPreference.query.filter_by(
+        user_id=current_user.id, provider="youtube", content_type="faceless_video"
+    ).first()
+    if request.method == "POST":
+        if preference is None:
+            preference = PublishingPreference(
+                user_id=current_user.id, provider="youtube",
+                content_type="faceless_video", enabled=True, auto_publish=False,
+            )
+            db.session.add(preference)
+        preference.enabled = request.form.get("studio_enabled") == "on"
+        # Publishing always remains manual; this preference is deliberately not user-overridable.
+        preference.auto_publish = False
+        db.session.commit()
+        flash("YouTube Studio settings saved.", "success")
+        return redirect(url_for("faceless_youtube.admin_settings"))
+    return render_template(
+        "main/faceless_youtube/admin_settings.html",
+        studio_enabled=preference.enabled if preference else True,
+    )
+
+
 @faceless_youtube_bp.route("/jobs/<int:job_id>", methods=["GET"])
 @login_required
 @youtube_studio_access_required
@@ -273,8 +308,15 @@ def connect_youtube():
 @limiter.limit("5 per hour", key_func=_authenticated_user_rate_limit_key)
 def publish_to_youtube(job_id):
     from types import SimpleNamespace
-    from models import ConnectedAccount, FacelessYoutubeRenderJob, db
+    from models import ConnectedAccount, FacelessYoutubeRenderJob, PublishingPreference, db
     from services.connected_accounts.provider_registry import get_adapter
+
+    publishing_preference = PublishingPreference.query.filter_by(
+        user_id=current_user.id, provider="youtube", content_type="faceless_video"
+    ).first()
+    if publishing_preference is not None and not publishing_preference.enabled:
+        flash("Publishing from YouTube Studio is currently disabled by an administrator.", "warning")
+        return redirect(url_for("faceless_youtube.index"))
 
     job = FacelessYoutubeRenderJob.query.filter_by(id=job_id, user_id=current_user.id).with_for_update().first()
     if not job:

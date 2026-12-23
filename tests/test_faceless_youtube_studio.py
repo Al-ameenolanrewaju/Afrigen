@@ -249,14 +249,18 @@ def test_script_generation_is_rate_limited_per_authenticated_user(monkeypatch, l
     assert calls["count"] == 10
 
 
-def test_faceless_studio_template_has_mobile_single_column_and_github_queue():
+def test_faceless_studio_template_has_mobile_single_column_and_customer_friendly_copy():
     from pathlib import Path
     template = Path("templates/main/faceless_youtube/index.html").read_text(encoding="utf-8")
     assert "@media(max-width:760px)" in template
     assert ".fy-layout{grid-template-columns:1fr}" in template
     assert "width:100%" in template
     assert "playsinline" in template
-    assert "GitHub Actions" in template
+    assert "Create engaging videos" in template
+    assert "GitHub Actions" not in template
+    assert "FFmpeg" not in template
+    assert "Cloudflare" not in template
+    assert "FAL" not in template
 
 
 
@@ -317,7 +321,7 @@ def test_worker_successfully_persists_render_result(logged_in_client, monkeypatc
         worker, "generate_short_scenes",
         lambda prompts: [str(image_a), str(image_b), str(image_c)],
     )
-    monkeypatch.setattr(worker, "render_short_video", lambda scenes, voice: str(video))
+    monkeypatch.setattr(worker, "render_short_video", lambda scenes, voice, **kwargs: str(video))
     monkeypatch.setattr(
         worker, "upload_media_bytes_to_supabase",
         lambda stream, **kwargs: "https://storage.example.test/integration.mp4",

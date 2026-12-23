@@ -127,7 +127,7 @@ def render_job(job_id):
             raise RuntimeError("Not enough scene images were generated.")
         job.progress = 65
         db.session.commit()
-        video_path = render_short_video(scene_paths, audio_path)
+        video_path = render_short_video(scene_paths, audio_path, narration=narration)
         if not video_path or not os.path.isfile(video_path) or os.path.getsize(video_path) < 1024:
             raise RuntimeError("FFmpeg did not produce a valid MP4 file.")
         job.progress = 85

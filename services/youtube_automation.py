@@ -348,9 +348,10 @@ def get_audio_duration(audio_path: str, ffmpeg_exe: str) -> float:
     return 35.0  # Fallback default duration in seconds
 
 
-def render_short_video(scene_paths: List[str], audio_path: str) -> str:
-    """Render a low-memory 480x854/15fps Short; encode each scene once, then stream-copy concat."""
+def render_short_video(scene_paths: List[str], audio_path: str, narration: str = "") -> str:
+    """Render a low-memory Short and burn readable timed captions into the final MP4."""
     import imageio_ffmpeg
+    import textwrap
 
     if not scene_paths:
         raise ValueError("At least one scene image is required to render a Short.")
@@ -358,25 +359,28 @@ def render_short_video(scene_paths: List[str], audio_path: str) -> str:
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     total_duration = max(1.0, get_audio_duration(audio_path, ffmpeg_exe))
     scene_duration = total_duration / len(scene_paths)
-
     fd_out, output_mp4 = tempfile.mkstemp(suffix="_youtube_short.mp4")
     os.close(fd_out)
     temp_clips = []
-    list_path = None
+    list_path = subtitles_path = None
     completed = False
     ffmpeg_limits = ["-threads", "1", "-filter_threads", "1", "-filter_complex_threads", "1"]
+
+    def stamp(seconds):
+        millis = int(round(seconds * 1000))
+        hours, millis = divmod(millis, 3600000)
+        minutes, millis = divmod(millis, 60000)
+        secs, millis = divmod(millis, 1000)
+        return f"{hours:02}:{minutes:02}:{secs:02},{millis:03}"
 
     try:
         for idx, img_path in enumerate(scene_paths):
             fd_clip, clip_path = tempfile.mkstemp(suffix=f"_clip_{idx}.mp4")
             os.close(fd_clip)
             temp_clips.append(clip_path)
-
-            # 15 FPS halves frame processing and memory pressure on small Render instances.
             fps = 15
             zoom_filter = (
-                "scale=500:888:force_original_aspect_ratio=increase,"
-                "crop=500:888,"
+                "scale=500:888:force_original_aspect_ratio=increase,crop=500:888,"
                 "zoompan=z='min(zoom+0.0008,1.12)':d=1:"
                 "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
                 f"s=480x854:fps={fps},"
@@ -384,87 +388,68 @@ def render_short_video(scene_paths: List[str], audio_path: str) -> str:
                 "drawtext=text='Created with Afrigen AI  |  afrigen.com.ng':"
                 "fontcolor=white:fontsize=14:x=(w-text_w)/2:y=h-39"
             )
-
-            base_cmd = [
-                ffmpeg_exe, "-y", "-loglevel", "error",
-                *ffmpeg_limits,
+            cmd = [
+                ffmpeg_exe, "-y", "-loglevel", "error", *ffmpeg_limits,
                 "-loop", "1", "-framerate", str(fps), "-i", img_path,
-                "-t", str(scene_duration),
-                "-vf", zoom_filter,
-                "-an",
-                "-c:v", "libx264", "-preset", "ultrafast",
-                "-threads", "1", "-r", str(fps),
-                "-pix_fmt", "yuv420p",
-                "-g", str(fps * 2),
-                "-video_track_timescale", "90000",
-                clip_path,
+                "-t", str(scene_duration), "-vf", zoom_filter, "-an",
+                "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1",
+                "-r", str(fps), "-pix_fmt", "yuv420p", "-g", str(fps * 2),
+                "-video_track_timescale", "90000", clip_path,
             ]
-            proc = subprocess.run(base_cmd, capture_output=True, text=True, timeout=180)
-
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
             if proc.returncode != 0:
-                # Some bundled FFmpeg builds lack drawtext; keep the visual rather than failing.
-                no_brand_cmd = list(base_cmd)
-                vf_index = no_brand_cmd.index("-vf") + 1
-                no_brand_cmd[vf_index] = (
-                    "scale=500:888:force_original_aspect_ratio=increase,"
-                    "crop=500:888,"
-                    "zoompan=z='min(zoom+0.0008,1.12)':d=1:"
-                    "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-                    f"s=480x854:fps={fps}"
-                )
-                proc = subprocess.run(no_brand_cmd, capture_output=True, text=True, timeout=180)
-
-            if proc.returncode != 0 or not os.path.exists(clip_path) or os.path.getsize(clip_path) == 0:
-                detail = (proc.stderr or "No FFmpeg output was produced.")[:500]
-                raise RuntimeError(f"FFmpeg failed to render scene {idx}: {detail}")
-
+                raise RuntimeError(f"Video scene {idx + 1} could not be rendered: {(proc.stderr or '')[:400]}")
         fd_list, list_path = tempfile.mkstemp(suffix="_concat.txt")
         os.close(fd_list)
-        with open(list_path, "w", encoding="utf-8") as f:
-            for cp in temp_clips:
-                safe_path = cp.replace(os.sep, "/").replace("'", "'\\''")
-                f.write(f"file '{safe_path}'\n")
+        with open(list_path, "w", encoding="utf-8") as stream:
+            for path in temp_clips:
+                safe_path = path.replace(os.sep, "/").replace("'", "'\\''")
+                stream.write(f"file '{safe_path}'\n")
 
-        # Each scene is already encoded with identical dimensions, fps and codec.
-        # Stream-copy video during concat: no second full-frame decode/re-encode pass.
+        if narration.strip():
+            words = narration.split()
+            chunks = [" ".join(words[i:i + 6]) for i in range(0, len(words), 6)]
+            total_words = sum(len(chunk.split()) for chunk in chunks)
+            fd_sub, subtitles_path = tempfile.mkstemp(suffix="_captions.srt")
+            os.close(fd_sub)
+            cursor = 0.0
+            with open(subtitles_path, "w", encoding="utf-8") as captions:
+                for index, chunk in enumerate(chunks, 1):
+                    cursor_end = cursor + total_duration * len(chunk.split()) / total_words
+                    caption = "\n".join(textwrap.wrap(chunk, width=34))
+                    captions.write(f"{index}\n{stamp(cursor)} --> {stamp(min(total_duration, cursor_end))}\n{caption}\n\n")
+                    cursor = cursor_end
+
         final_cmd = [
-            ffmpeg_exe, "-y", "-loglevel", "error",
-            *ffmpeg_limits,
+            ffmpeg_exe, "-y", "-loglevel", "error", *ffmpeg_limits,
             "-f", "concat", "-safe", "0", "-i", list_path,
-            "-i", audio_path,
-            "-map", "0:v:0", "-map", "1:a:0",
-            "-c:v", "copy",
-            "-c:a", "aac", "-b:a", "96k",
-            "-shortest", "-movflags", "+faststart",
-            output_mp4,
+            "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0",
         ]
-        final_proc = subprocess.run(final_cmd, capture_output=True, text=True, timeout=180)
-        if final_proc.returncode != 0:
-            detail = (final_proc.stderr or "Unknown FFmpeg muxing error")[:500]
-            raise RuntimeError(f"Final YouTube Short muxing failed: {detail}")
-
+        if subtitles_path:
+            escaped = subtitles_path.replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+            final_cmd += [
+                "-vf",
+                f"subtitles='{escaped}':force_style='FontName=DejaVu Sans,FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=3,Outline=2,Shadow=0,MarginV=72,Alignment=2'",
+            ]
+        final_cmd += [
+            "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
+            "-shortest", "-movflags", "+faststart", output_mp4,
+        ]
+        result = subprocess.run(final_cmd, capture_output=True, text=True, timeout=240)
+        if result.returncode != 0:
+            raise RuntimeError(f"Final video assembly failed: {(result.stderr or '')[:500]}")
         if os.path.exists(output_mp4) and os.path.getsize(output_mp4) > 10000:
             completed = True
             return output_mp4
-        raise RuntimeError("Final rendered YouTube Short MP4 is empty or corrupted.")
-
+        raise RuntimeError("Final rendered MP4 is empty or corrupted.")
     finally:
-        if not completed and os.path.exists(output_mp4):
-            try:
-                os.remove(output_mp4)
-            except OSError:
-                pass
-        if list_path and os.path.exists(list_path):
-            try:
-                os.remove(list_path)
-            except OSError:
-                pass
-        for cp in temp_clips:
-            if os.path.exists(cp):
+        for path in [output_mp4 if not completed else None, list_path, subtitles_path, *temp_clips]:
+            if path and os.path.exists(path):
                 try:
-                    os.remove(cp)
+                    os.remove(path)
                 except OSError:
-                    pass
+                    logger.warning("Could not remove temporary video asset")
 
 
 # ---------------------------------------------------------------------------
