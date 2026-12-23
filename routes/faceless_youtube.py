@@ -230,6 +230,37 @@ def render_short():
     return redirect(url_for("faceless_youtube.index"))
 
 
+@faceless_youtube_bp.route("/admin/settings", methods=["GET", "POST"])
+@login_required
+def admin_settings():
+    """Admin-only controls for this account's YouTube publishing preference."""
+    from flask import abort
+    from models import PublishingPreference, db
+    from routes.main import is_admin_user
+    if not is_admin_user(current_user):
+        abort(403)
+    preference = PublishingPreference.query.filter_by(
+        user_id=current_user.id, provider="youtube", content_type="faceless_video"
+    ).first()
+    if request.method == "POST":
+        if preference is None:
+            preference = PublishingPreference(
+                user_id=current_user.id, provider="youtube",
+                content_type="faceless_video", enabled=True, auto_publish=False,
+            )
+            db.session.add(preference)
+        preference.enabled = request.form.get("studio_enabled") == "on"
+        # Publishing always remains manual; this preference is deliberately not user-overridable.
+        preference.auto_publish = False
+        db.session.commit()
+        flash("YouTube Studio settings saved.", "success")
+        return redirect(url_for("faceless_youtube.admin_settings"))
+    return render_template(
+        "main/faceless_youtube/admin_settings.html",
+        studio_enabled=preference.enabled if preference else True,
+    )
+
+
 @faceless_youtube_bp.route("/jobs/<int:job_id>", methods=["GET"])
 @login_required
 @youtube_studio_access_required
