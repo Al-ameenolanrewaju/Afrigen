@@ -90,6 +90,7 @@ ALL_TABLES = (
     "edu_ai_usage_logs",
     "admin_telegram_outbox",
     "faceless_youtube_render_jobs",
+    "founding_users_offer",
 )
 
 
