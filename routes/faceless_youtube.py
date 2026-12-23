@@ -71,7 +71,7 @@ def index():
         tones=TONES,
         script=None,
         submitted_topic="",
-        selected_format="long",
+        selected_format="short",
         selected_tone="documentary",
         render_jobs=jobs,
         youtube_account=youtube_account,
