@@ -89,6 +89,7 @@ ALL_TABLES = (
     "edu_media_generation_jobs",
     "edu_ai_usage_logs",
     "admin_telegram_outbox",
+    "faceless_youtube_render_jobs",
 )
 
 
