@@ -102,7 +102,8 @@ DECLARE
         'v2_workflow_steps',
         'v2_workflow_step_attempts',
         'v2_job_outbox',
-        'admin_telegram_outbox'
+        'admin_telegram_outbox',
+        'faceless_youtube_render_jobs'
     ];
     has_service_role BOOLEAN;
     has_anon_role BOOLEAN;
