@@ -372,3 +372,91 @@ def publish_to_youtube(job_id):
         # automatically after an ambiguous network/database failure.
         flash("The YouTube upload outcome is uncertain. Afrigen has blocked another attempt to prevent duplicates. Check YouTube Studio before contacting support.", "danger")
     return redirect(url_for("faceless_youtube.index"))
+
+
+@faceless_youtube_bp.route("/admin/monitor", methods=["GET"])
+@login_required
+def admin_monitor():
+    """Admin-only cross-creator YouTube Studio operations monitor."""
+    from flask import abort
+    from sqlalchemy import func
+    from models import FacelessYoutubeRenderJob, ConnectedAccount
+    from routes.main import is_admin_user
+    if not is_admin_user(current_user):
+        abort(403)
+
+    status_counts = dict(
+        db.session.query(FacelessYoutubeRenderJob.status, func.count(FacelessYoutubeRenderJob.id))
+        .group_by(FacelessYoutubeRenderJob.status).all()
+    )
+    jobs = (FacelessYoutubeRenderJob.query
+            .order_by(FacelessYoutubeRenderJob.created_at.desc())
+            .limit(100).all())
+    connected_channels = (db.session.query(ConnectedAccount.user_id, ConnectedAccount.account_name)
+        .filter_by(provider="youtube", status="connected").all())
+    channel_map = {user_id: name for user_id, name in connected_channels}
+    return render_template(
+        "main/faceless_youtube/admin_monitor.html",
+        jobs=jobs,
+        status_counts=status_counts,
+        channel_map=channel_map,
+        total_jobs=sum(status_counts.values()),
+        connected_channel_count=len(connected_channels),
+    )
+
+
+@faceless_youtube_bp.route("/admin/monitor/jobs/<int:job_id>/retry", methods=["POST"])
+@login_required
+def admin_retry_job(job_id):
+    """Safely requeue the same failed job; never create a duplicate or republish."""
+    from flask import abort
+    from datetime import datetime, timezone
+    from models import FacelessYoutubeRenderJob, db
+    from routes.main import is_admin_user
+    if not is_admin_user(current_user):
+        abort(403)
+
+    job = FacelessYoutubeRenderJob.query.filter_by(id=job_id).with_for_update().first()
+    if job is None:
+        abort(404)
+    if job.status != "failed":
+        flash("Only failed video jobs can be retried.", "warning")
+        return redirect(url_for("faceless_youtube.admin_monitor"))
+
+    # Reuse the same record and preserve attempt_count; do not duplicate jobs.
+    job.status = "pending"
+    job.progress = 0
+    job.error_message = None
+    job.next_retry_at = None
+    job.started_at = None
+    job.completed_at = None
+    db.session.commit()
+
+    import json
+    import os
+    import urllib.error
+    import urllib.request
+    token = (os.getenv("AFRIGEN_GITHUB_ACTIONS_TOKEN") or os.getenv("GITHUB_DISPATCH_TOKEN") or os.getenv("AFRIGEN_GITHUB_TOKEN") or "").strip()
+    repo = os.getenv("AFRIGEN_GITHUB_REPOSITORY", "Al-ameenolanrewaju/Afrigen").strip()
+    ref = os.getenv("AFRIGEN_GITHUB_REF", "main").strip()
+    if token:
+        url = f"https://api.github.com/repos/{repo}/actions/workflows/faceless-youtube-render-queue.yml/dispatches"
+        req = urllib.request.Request(
+            url, data=json.dumps({"ref": ref}).encode("utf-8"),
+            headers={"Accept": "application/vnd.github+json", "Authorization": "Bearer " + token,
+                     "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json",
+                     "User-Agent": "Afrigen-YouTube-Studio-Admin"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=8) as response:
+                if response.status == 204:
+                    flash(f"Video job #{job.id} was safely requeued.", "success")
+                else:
+                    flash("The job is queued, but the worker could not be confirmed. Do not retry it again.", "warning")
+        except (urllib.error.URLError, TimeoutError, ValueError):
+            logger.exception("Admin retry dispatch failed for YouTube job %s", job.id)
+            flash("The job remains queued. Worker dispatch could not be confirmed; do not retry again.", "warning")
+    else:
+        flash("The job is queued, but worker dispatch is not configured. Do not retry it again.", "warning")
+    return redirect(url_for("faceless_youtube.admin_monitor"))
