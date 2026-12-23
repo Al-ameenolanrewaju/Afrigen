@@ -304,8 +304,15 @@ def connect_youtube():
 @limiter.limit("5 per hour", key_func=_authenticated_user_rate_limit_key)
 def publish_to_youtube(job_id):
     from types import SimpleNamespace
-    from models import ConnectedAccount, FacelessYoutubeRenderJob, db
+    from models import ConnectedAccount, FacelessYoutubeRenderJob, PublishingPreference, db
     from services.connected_accounts.provider_registry import get_adapter
+
+    publishing_preference = PublishingPreference.query.filter_by(
+        user_id=current_user.id, provider="youtube", content_type="faceless_video"
+    ).first()
+    if publishing_preference is not None and not publishing_preference.enabled:
+        flash("Publishing from YouTube Studio is currently disabled by an administrator.", "warning")
+        return redirect(url_for("faceless_youtube.index"))
 
     job = FacelessYoutubeRenderJob.query.filter_by(id=job_id, user_id=current_user.id).with_for_update().first()
     if not job:
