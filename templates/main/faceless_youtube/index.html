@@ -49,7 +49,7 @@
         <textarea class="fy-control" id="fy-topic" name="topic" rows="4" maxlength="500" required placeholder="e.g. How the ancient city of Timbuktu became a global centre of learning">{{ submitted_topic or '' }}</textarea>
         <label class="fy-label" for="fy-format">Video format</label>
         <select class="fy-control" id="fy-format" name="video_format">
-          {% for key,label in formats.items() %}<option value="{{ key }}" {% if selected_format == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          {% for key,label in formats.items() %}<option value="{{ key }}" {% if key == 'long' %}disabled{% endif %} {% if selected_format == key %}selected{% endif %}>{% if key == 'long' %}Long-form video — Coming soon{% else %}{{ label }}{% endif %}</option>{% endfor %}
         </select>
         <label class="fy-label" for="fy-tone">Creative direction</label>
         <select class="fy-control" id="fy-tone" name="tone">
