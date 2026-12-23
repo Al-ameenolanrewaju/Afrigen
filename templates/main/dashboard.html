@@ -30,6 +30,12 @@
                 <i class="fa-solid fa-film text-warning"></i>
                 <span>Movie Studio</span>
             </a>
+            {% if current_user.youtube_studio_access or current_user.email|lower in ['oadedamola07@gmail.com', 'adedamola07@gmail.com'] %}
+            <a href="{{ url_for('faceless_youtube.index') }}" class="btn-secondary-action">
+                <i class="fa-brands fa-youtube" style="color: #D6AD65;"></i>
+                <span>YouTube Studio</span>
+            </a>
+            {% endif %}
         </div>
         {% if current_user.plan in ['free', 'spark'] %}
         <div class="row g-3 mt-3">
@@ -185,6 +191,28 @@
                     <i class="fa-solid fa-arrow-right"></i>
                 </div>
             </a>
+
+            {% if current_user.youtube_studio_access or current_user.email|lower in ['oadedamola07@gmail.com', 'adedamola07@gmail.com'] %}
+            <!-- Faceless YouTube Studio -->
+            <a href="{{ url_for('faceless_youtube.index') }}" class="tool-studio-card">
+                <div>
+                    <div class="tool-card-top">
+                        <div class="tool-icon-frame" style="background: rgba(214, 173, 101, 0.12); color: var(--af-gold, #D6AD65);">
+                            <i class="fa-brands fa-youtube"></i>
+                        </div>
+                        <span class="tool-provider-badge">Creator production suite</span>
+                    </div>
+                    <div class="tool-card-body">
+                        <h3>YouTube Studio</h3>
+                        <p>Write video scripts, create Shorts, connect your channel, and publish finished videos directly to YouTube.</p>
+                    </div>
+                </div>
+                <div class="tool-card-action">
+                    <span>Open YouTube Studio</span>
+                    <i class="fa-solid fa-arrow-right"></i>
+                </div>
+            </a>
+            {% endif %}
 
             <!-- Tool 4: AI Voiceover -->
             <a href="{{ url_for('main.create') }}?mode=voice" class="tool-studio-card">
