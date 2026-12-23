@@ -1,0 +1,60 @@
+{% extends "admin_base.html" %}
+{% block title %}YouTube Studio Monitor | Afrigen Admin{% endblock %}
+{% block content %}
+<style>
+.ytm-wrap{color:#f0f6fc}.ytm-card{background:#151c2c;border:1px solid #293548;border-radius:12px;padding:18px;height:100%}
+.ytm-muted{color:#9ca3af;font-size:12px}.ytm-value{font-size:28px;font-weight:800;color:#f5a623}
+.ytm-table{width:100%;min-width:850px;color:#e5e7eb;font-size:13px}.ytm-table th{color:#9ca3af;font-size:11px;text-transform:uppercase;padding:12px;border-bottom:1px solid #293548}.ytm-table td{padding:13px 12px;border-bottom:1px solid #293548;vertical-align:middle}
+.ytm-progress{height:7px;background:#273449;border-radius:9px;overflow:hidden;min-width:90px}.ytm-progress span{display:block;height:100%;background:#d6ad65}
+.ytm-pill{display:inline-block;border-radius:30px;padding:4px 9px;font-size:10px;font-weight:800;text-transform:uppercase;background:#273449;color:#cbd5e1}
+.ytm-pill.completed{background:#123b31;color:#6ee7b7}.ytm-pill.failed{background:#48242b;color:#fca5a5}.ytm-pill.processing{background:#3b321d;color:#fcd34d}.ytm-pill.pending,.ytm-pill.queued{background:#1e3450;color:#93c5fd}
+@media(max-width:700px){.ytm-card{padding:14px}.ytm-value{font-size:24px}}
+</style>
+<div class="ytm-wrap">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div><div class="small fw-bold text-uppercase" style="letter-spacing:.14em;color:#d6ad65">Creator operations</div><h2 class="fw-bold mb-1">YouTube Studio Monitor</h2><div class="ytm-muted">Cross-creator video generation and publishing activity</div></div>
+    <div class="d-flex flex-wrap gap-2"><a class="btn btn-sm btn-outline-light" href="/admin">Admin Dashboard</a><a class="btn btn-sm btn-outline-warning" href="{{ url_for('faceless_youtube.index') }}">Open YouTube Studio</a></div>
+  </div>
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-xl-2"><div class="ytm-card"><div class="ytm-muted">All video jobs</div><div class="ytm-value">{{ total_jobs }}</div></div></div>
+    <div class="col-6 col-xl-2"><div class="ytm-card"><div class="ytm-muted">Pending / queued</div><div class="ytm-value">{{ status_counts.get('pending',0)+status_counts.get('queued',0) }}</div></div></div>
+    <div class="col-6 col-xl-2"><div class="ytm-card"><div class="ytm-muted">Processing</div><div class="ytm-value">{{ status_counts.get('processing',0) }}</div></div></div>
+    <div class="col-6 col-xl-2"><div class="ytm-card"><div class="ytm-muted">Completed</div><div class="ytm-value">{{ status_counts.get('completed',0) }}</div></div></div>
+    <div class="col-6 col-xl-2"><div class="ytm-card"><div class="ytm-muted">Failed</div><div class="ytm-value" style="color:#f87171">{{ status_counts.get('failed',0) }}</div></div></div>
+    <div class="col-6 col-xl-2"><div class="ytm-card"><div class="ytm-muted">Connected channels</div><div class="ytm-value">{{ connected_channel_count }}</div></div></div>
+  </div>
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"><div><h5 class="mb-1">All creator video jobs</h5><div class="ytm-muted">Latest 100 jobs · refreshes every 30 seconds</div></div><button class="btn btn-sm btn-outline-light" onclick="window.location.reload()">Refresh now</button></div>
+  <div class="ytm-card p-0 overflow-hidden">
+    <div class="table-responsive">
+      <table class="ytm-table">
+        <thead><tr><th>Creator</th><th>Video</th><th>Status</th><th>Progress</th><th>Created</th><th>Publishing</th><th>Channel</th><th>Actions</th></tr></thead>
+        <tbody>
+        {% for job in jobs %}
+          <tr>
+            <td><div class="fw-bold">{{ job.user.username if job.user else 'Unknown' }}</div><div class="ytm-muted">{{ job.user.email if job.user else '' }}</div></td>
+            <td><div class="fw-semibold">{{ job.title or job.topic }}</div><div class="ytm-muted">Job #{{ job.id }} · {{ job.tone }}</div></td>
+            <td><span class="ytm-pill {{ job.status|lower }}">{{ job.status }}</span></td>
+            <td><div class="d-flex align-items-center gap-2"><div class="ytm-progress flex-grow-1"><span style="width:{{ [job.progress or 0,100]|min }}%"></span></div><span class="ytm-muted">{{ job.progress or 0 }}%</span></div></td>
+            <td class="ytm-muted">{{ job.created_at.strftime('%d %b %Y, %H:%M') if job.created_at else '—' }}</td>
+            <td><span class="ytm-pill {{ job.youtube_publish_status }}">{{ (job.youtube_publish_status or 'not_started')|replace('_',' ') }}</span>{% if job.youtube_video_url %}<div><a class="small" href="{{ job.youtube_video_url }}" target="_blank" rel="noopener">Open video</a></div>{% elif job.youtube_publish_error %}<div class="ytm-muted">{{ job.youtube_publish_error|truncate(100) }}</div>{% endif %}</td>
+            <td class="ytm-muted">{{ channel_map.get(job.user_id, 'Not connected') }}</td>
+            <td>
+              <div class="d-flex flex-column gap-2">
+                {% if job.output_video_url %}<a class="btn btn-sm btn-outline-info" href="{{ job.output_video_url }}" target="_blank" rel="noopener">Preview video</a>{% endif %}
+                {% if job.status == 'failed' %}<form method="post" action="{{ url_for('faceless_youtube.admin_retry_job',job_id=job.id) }}" onsubmit="return confirm('Retry this failed video job? This reuses the same job record and does not publish to YouTube.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-warning" type="submit">Retry job</button></form>{% endif %}
+                <button class="btn btn-sm btn-outline-light" type="button" data-bs-toggle="collapse" data-bs-target="#job-detail-{{ job.id }}">Details</button>
+              </div>
+            </td>
+          </tr>
+          <tr class="collapse" id="job-detail-{{ job.id }}"><td colspan="8"><div class="p-2">
+            <div class="row g-3"><div class="col-md-6"><strong>Topic</strong><p class="ytm-muted">{{ job.topic }}</p><strong>Script</strong><pre class="text-light small" style="white-space:pre-wrap;max-height:220px;overflow:auto">{{ job.script }}</pre></div><div class="col-md-6"><strong>Generation error</strong><p class="ytm-muted">{{ job.error_message or 'No generation error recorded.' }}</p><strong>Started</strong><p class="ytm-muted">{{ job.started_at or '—' }}</p><strong>Completed</strong><p class="ytm-muted">{{ job.completed_at or '—' }}</p><strong>Upload outcome</strong><p class="ytm-muted">{{ job.youtube_publish_error or job.youtube_video_url or 'No upload result recorded.' }}</p></div></div>
+            {% if job.output_video_url %}<video controls playsinline preload="metadata" style="width:100%;max-height:360px;background:#080d14;border-radius:10px" src="{{ job.output_video_url }}"></video>{% endif %}
+          </div></td></tr>
+        {% else %}<tr><td colspan="8" class="text-center py-5 ytm-muted">No YouTube Studio jobs have been submitted yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script>window.setTimeout(()=>window.location.reload(),30000);</script>{% endblock %}
