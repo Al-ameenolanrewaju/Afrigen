@@ -13,7 +13,7 @@
 <div class="ytm-wrap">
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
     <div><div class="small fw-bold text-uppercase" style="letter-spacing:.14em;color:#d6ad65">Creator operations</div><h2 class="fw-bold mb-1">YouTube Studio Monitor</h2><div class="ytm-muted">Cross-creator video generation and publishing activity</div></div>
-    <div class="d-flex flex-wrap gap-2"><a class="btn btn-sm btn-outline-light" href="{{ url_for('main.admin') }}">Admin Dashboard</a><a class="btn btn-sm btn-outline-warning" href="{{ url_for('faceless_youtube.index') }}">Open YouTube Studio</a></div>
+    <div class="d-flex flex-wrap gap-2"><a class="btn btn-sm btn-outline-light" href="/admin">Admin Dashboard</a><a class="btn btn-sm btn-outline-warning" href="{{ url_for('faceless_youtube.index') }}">Open YouTube Studio</a></div>
   </div>
   <div class="row g-3 mb-4">
     <div class="col-6 col-xl-2"><div class="ytm-card"><div class="ytm-muted">All video jobs</div><div class="ytm-value">{{ total_jobs }}</div></div></div>
