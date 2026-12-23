@@ -7,7 +7,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = "fnd20261222"
-down_revision = ("fcyt20261222", "z5e6f7a8b9c0", "g5b6c7d8e9f0")
+down_revision = ("fcyt20261222", "z5e6f7a8b9c0", "g5b6c7d8e9f0", "mktv2_20261211_import_map")
 branch_labels = None
 depends_on = None
 
