@@ -26,7 +26,15 @@ def admin_client():
         session["_fresh"] = True
     yield client
     with app.app_context():
-        FacelessYoutubeRenderJob.query.delete()
+        test_users = User.query.filter(User.email.in_([
+            "yt-monitor-creator@example.test",
+            "yt-retry-creator@example.test",
+            "yt-retry-active@example.test",
+        ])).all()
+        test_user_ids = [user.id for user in test_users]
+        if test_user_ids:
+            FacelessYoutubeRenderJob.query.filter(FacelessYoutubeRenderJob.user_id.in_(test_user_ids)).delete(synchronize_session=False)
+            User.query.filter(User.id.in_(test_user_ids)).delete(synchronize_session=False)
         User.query.filter_by(id=user_id).delete()
         db.session.commit()
 
