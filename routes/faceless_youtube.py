@@ -184,7 +184,49 @@ def render_short():
     )
     db.session.add(job)
     db.session.commit()
-    flash("Your Short has been queued. GitHub Actions will generate it and save the finished video here.", "success")
+
+    # Wake GitHub Actions immediately; the scheduled workflow remains a fallback.
+    import json
+    import os
+    import urllib.error
+    import urllib.request
+
+    github_token = os.getenv("AFRIGEN_GITHUB_ACTIONS_TOKEN", "").strip()
+    github_repo = os.getenv("AFRIGEN_GITHUB_REPOSITORY", "Al-ameenolanrewaju/Afrigen").strip()
+    github_ref = os.getenv("AFRIGEN_GITHUB_REF", "main").strip()
+    dispatch_ok = False
+    if github_token:
+        dispatch_url = (
+            "https://api.github.com/repos/" + github_repo
+            + "/actions/workflows/faceless-youtube-render-queue.yml/dispatches"
+        )
+        dispatch_request = urllib.request.Request(
+            dispatch_url,
+            data=json.dumps({"ref": github_ref}).encode("utf-8"),
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": "Bearer " + github_token,
+                "X-GitHub-Api-Version": "2022-11-28",
+                "Content-Type": "application/json",
+                "User-Agent": "Afrigen-YouTube-Studio",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(dispatch_request, timeout=8) as response:
+                dispatch_ok = response.status == 204
+        except (urllib.error.URLError, TimeoutError, ValueError):
+            logger.exception("Could not dispatch GitHub render worker for job %s", job.id)
+    else:
+        logger.error(
+            "AFRIGEN_GITHUB_ACTIONS_TOKEN is not configured; render job %s remains queued",
+            job.id,
+        )
+
+    if dispatch_ok:
+        flash("Your Short has been queued and the GitHub rendering worker was triggered.", "success")
+    else:
+        flash("Your Short is safely queued, but the rendering worker could not be started. Please contact support; do not submit it again.", "warning")
     return redirect(url_for("faceless_youtube.index"))
 
 
