@@ -26,7 +26,7 @@
 <div class="fy-wrap">
   <section class="fy-hero">
     <div class="fy-kicker"><i class="fa-brands fa-youtube me-2"></i>Creator production suite</div>
-    <h1>Faceless YouTube Studio</h1>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2"><h1>Faceless YouTube Studio</h1>{% if is_admin %}<a class="btn btn-sm btn-outline-light" href="{{ url_for('faceless_youtube.admin_settings') }}">Studio settings</a>{% endif %}</div>
     <p>Create engaging videos with original scripts, cinematic visuals, narration and a polished final edit.</p>
   </section>
   <section class="fy-panel mt-4">
