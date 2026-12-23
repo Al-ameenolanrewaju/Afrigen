@@ -224,7 +224,7 @@ def test_render_short_video_uses_low_memory_ffmpeg_settings(tmp_path):
     with patch("imageio_ffmpeg.get_ffmpeg_exe", return_value="ffmpeg"), \
          patch("services.youtube_automation.get_audio_duration", return_value=12.0), \
          patch("services.youtube_automation.subprocess.run", side_effect=fake_run):
-        rendered = render_short_video([str(scene)], str(audio))
+        rendered = render_short_video([str(scene)], str(audio), narration="Readable captions should follow the spoken narration clearly.")
 
     try:
         assert os.path.getsize(rendered) > 10000
@@ -236,7 +236,10 @@ def test_render_short_video_uses_low_memory_ffmpeg_settings(tmp_path):
         assert "s=480x854:fps=15" in " ".join(scene_command)
         assert "-filter_complex_threads" in scene_command
         assert "-c:v" in mux_command
-        assert mux_command[mux_command.index("-c:v") + 1] == "copy"
+        assert mux_command[mux_command.index("-c:v") + 1] == "libx264"
+        assert "-vf" in mux_command
+        assert "subtitles=" in mux_command[mux_command.index("-vf") + 1]
+        assert "FontSize=20" in mux_command[mux_command.index("-vf") + 1]
         assert "-c:a" in mux_command
     finally:
         if os.path.exists(rendered):
