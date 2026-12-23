@@ -56,6 +56,7 @@ TONES = {
 @youtube_studio_access_required
 def index():
     from models import FacelessYoutubeRenderJob, ConnectedAccount
+    from routes.main import is_admin_user
     youtube_account = ConnectedAccount.query.filter_by(user_id=current_user.id, provider="youtube", status="connected").first()
     jobs = (
         FacelessYoutubeRenderJob.query
@@ -74,6 +75,7 @@ def index():
         selected_tone="documentary",
         render_jobs=jobs,
         youtube_account=youtube_account,
+        is_admin=is_admin_user(current_user),
     )
 
 
@@ -126,6 +128,7 @@ def generate_script():
         return redirect(url_for("faceless_youtube.index"))
 
     from models import FacelessYoutubeRenderJob, ConnectedAccount
+    from routes.main import is_admin_user
     jobs = (FacelessYoutubeRenderJob.query.filter_by(user_id=current_user.id)
             .order_by(FacelessYoutubeRenderJob.created_at.desc()).limit(20).all())
     return render_template(
@@ -138,6 +141,7 @@ def generate_script():
         selected_tone=tone,
         render_jobs=jobs,
         youtube_account=ConnectedAccount.query.filter_by(user_id=current_user.id, provider="youtube", status="connected").first(),
+        is_admin=is_admin_user(current_user),
     )
 
 
