@@ -336,6 +336,35 @@
         }
 
         @media (max-width: 992px) {
+            .admin-main-content {
+                padding: 20px 16px calc(86px + env(safe-area-inset-bottom));
+                overflow-x: clip;
+            }
+            .admin-header-actions { width: 100%; }
+            .admin-header-actions > a { flex: 1 1 190px; justify-content: center; }
+            .admin-tab-nav { max-width: 100%; }
+            .admin-chart-container { padding: 18px; }
+            .admin-stat-sub { flex-wrap: wrap; }
+            .table-responsive { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+            .admin-table { min-width: 640px; }
+        }
+        @media (max-width: 576px) {
+            .admin-main-content {
+                padding: 14px 10px calc(86px + env(safe-area-inset-bottom));
+            }
+            .admin-main-content > .d-flex.d-lg-none {
+                gap: 10px;
+            }
+            .admin-chart-container { padding: 14px; }
+            .admin-stat-card { padding: 14px; }
+            .admin-stat-value { font-size: 24px; overflow-wrap: anywhere; }
+            .admin-tab-nav { gap: 4px; padding-bottom: 8px; margin-bottom: 16px; }
+            .admin-tab-btn { padding: 8px 11px; font-size: 12px; }
+            .admin-header-actions > a { flex: 1 1 100%; width: 100%; }
+            .admin-chart-header { align-items: flex-start; flex-wrap: wrap; gap: 10px; }
+        }
+
+        @media (max-width: 992px) {
             .admin-sidebar {
                 transform: translateX(-100%);
                 transition: transform 0.3s ease;
@@ -609,6 +638,8 @@
             <a href="{{ url_for('main.studio_generation_monitor') }}" {% if request.endpoint == 'main.studio_generation_monitor' %}aria-current="page"{% endif %}><i class="fa-solid fa-clapperboard"></i>Studio Generation Monitor</a>
             <a href="{{ url_for('main.admin_social_analytics') }}" {% if request.endpoint == 'main.admin_social_analytics' %}aria-current="page"{% endif %}><i class="fa-solid fa-chart-line"></i>Social Analytics</a>
             <a href="{{ url_for('main.admin_youtube_automation') }}" {% if request.endpoint == 'main.admin_youtube_automation' %}aria-current="page"{% endif %}><i class="fa-brands fa-youtube" style="color: #FF4444;"></i>YouTube Autopilot</a>
+            <a href="{{ url_for('faceless_youtube.index') }}" {% if request.endpoint and request.endpoint.startswith('faceless_youtube.') %}aria-current="page"{% endif %}><i class="fa-brands fa-youtube" style="color: #D6AD65;"></i>YouTube Studio</a>
+            <a href="{{ url_for('faceless_youtube.admin_settings') }}"><i class="fa-solid fa-sliders" style="color: #D6AD65;"></i>YouTube Studio Settings</a>
             <a href="{{ url_for('main.admin_newsletter') }}" {% if request.endpoint and 'newsletter' in request.endpoint %}aria-current="page"{% endif %}><i class="fa-solid fa-envelope-open-text" style="color: #34D399;"></i>Newsletter Studio</a>
             <a href="{{ url_for('main.admin_promo_campaigns') }}" {% if request.endpoint == 'main.admin_promo_campaigns' %}aria-current="page"{% endif %}><i class="fa-solid fa-bullhorn"></i>AI Promo Campaigns</a>
             <a href="{{ url_for('main.admin_blog') }}" {% if request.endpoint and 'blog' in request.endpoint %}aria-current="page"{% endif %}><i class="fa-solid fa-newspaper"></i>Blog CMS</a>
