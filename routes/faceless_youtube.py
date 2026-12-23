@@ -191,7 +191,7 @@ def render_short():
     import urllib.error
     import urllib.request
 
-    github_token = os.getenv("AFRIGEN_GITHUB_ACTIONS_TOKEN", "").strip()
+    github_token = (os.getenv("AFRIGEN_GITHUB_ACTIONS_TOKEN") or os.getenv("GITHUB_DISPATCH_TOKEN") or os.getenv("AFRIGEN_GITHUB_TOKEN") or "").strip()
     github_repo = os.getenv("AFRIGEN_GITHUB_REPOSITORY", "Al-ameenolanrewaju/Afrigen").strip()
     github_ref = os.getenv("AFRIGEN_GITHUB_REF", "main").strip()
     dispatch_ok = False
