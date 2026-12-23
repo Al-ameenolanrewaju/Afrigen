@@ -602,6 +602,9 @@ def provider_callback(provider):
         logger.exception("Error handling callback for %s", provider)
         flash(f"Error handling callback for {provider.capitalize()}.", "danger")
         
+    return_to = session.pop('youtube_return_to', None) if provider == 'youtube' else None
+    if return_to == '/faceless-youtube/':
+        return redirect(return_to)
     return redirect(url_for('main.connected_accounts'))
 
 @main.route('/connected-accounts/<provider>/connect/token', methods=['POST'])
@@ -2247,10 +2250,43 @@ def admin_credits():
     return render_template('main/admin_credits.html', lookup_user=lookup_user, ledger_entries=ledger_entries)
 
 
+@main.route('/admin/founding-users-offer', methods=['POST'])
+@admin_required
+def admin_founding_users_offer():
+    from models import FoundingUsersOffer
+    from datetime import datetime, timezone
+
+    offer = FoundingUsersOffer.query.filter_by(id=1).with_for_update().first()
+    action = request.form.get('action')
+    if action == 'activate':
+        if offer is None:
+            offer = FoundingUsersOffer(id=1, active=True, remaining_slots=100,
+                                       activated_at=datetime.now(timezone.utc))
+            db.session.add(offer)
+            User.query.update({User.youtube_studio_access: True}, synchronize_session=False)
+        elif offer.activated_at is None:
+            offer.active = True
+            offer.remaining_slots = 100
+            offer.activated_at = datetime.now(timezone.utc)
+            User.query.update({User.youtube_studio_access: True}, synchronize_session=False)
+        else:
+            offer.active = True
+        db.session.commit()
+        flash('Founding Users offer activated. Existing accounts have YouTube Studio access; the next 100 registrations are eligible.', 'success')
+    elif action == 'pause':
+        if offer:
+            offer.active = False
+            db.session.commit()
+        flash('New founding-user allocations are paused. Existing access is unchanged.', 'warning')
+    else:
+        flash('Invalid offer action.', 'danger')
+    return redirect(url_for('main.admin_pricing'))
+
+
 @main.route('/admin/pricing', methods=['GET', 'POST'])
 @admin_required
 def admin_pricing():
-    from models import PricingConfig
+    from models import PricingConfig, FoundingUsersOffer
     from services.pricing import DEFAULT_PRICING
     from services.video import estimate_fal_image_to_video_cost, estimate_fal_video_cost
     if request.method == 'POST':
@@ -2336,6 +2372,7 @@ def admin_pricing():
         pricing=pricing,
         fal_cost_per_credit=fal_cost_per_credit,
         subscription_pricing=subscription_pricing,
+        founding_offer=FoundingUsersOffer.query.filter_by(id=1).first(),
     )
 
 

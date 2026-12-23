@@ -76,6 +76,7 @@ class User(UserMixin, db.Model):
     last_quota_reset_at = db.Column(db.DateTime, nullable=True)
 
     is_banned = db.Column(db.Boolean, default=False)
+    youtube_studio_access = db.Column(db.Boolean, default=False, nullable=False)
 
     # One-time code shown on the dashboard so a user can link their Telegram
     # account to this website account (sent to the bot as `/link <code>` or `/start <code>`).
@@ -109,6 +110,22 @@ class User(UserMixin, db.Model):
 
     def __repr__(self):
         return f"<User {self.username}>"
+
+
+class FoundingUsersOffer(db.Model):
+    """Singleton state for the YouTube Studio founding-user access offer."""
+    __tablename__ = "founding_users_offer"
+
+    id = db.Column(db.Integer, primary_key=True)
+    active = db.Column(db.Boolean, nullable=False, default=False)
+    remaining_slots = db.Column(db.Integer, nullable=False, default=100)
+    activated_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    updated_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
 
 
 class CreditLedger(db.Model):
@@ -1891,6 +1908,29 @@ class EduAIUsageLog(db.Model):
     def __repr__(self):
         return f"<EduAIUsageLog {self.id} {self.task_type} {self.model_id}>"
 
+class FacelessYoutubeRenderJob(db.Model):
+    """Durable request for a Faceless YouTube Short rendered by GitHub Actions."""
+    __tablename__ = "faceless_youtube_render_jobs"
 
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    topic = db.Column(db.String(500), nullable=False)
+    tone = db.Column(db.String(40), nullable=False, default="documentary")
+    script = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(30), nullable=False, default="pending", index=True)
+    progress = db.Column(db.Integer, nullable=False, default=0)
+    attempt_count = db.Column(db.Integer, nullable=False, default=0)
+    next_retry_at = db.Column(db.DateTime, nullable=True, index=True)
+    started_at = db.Column(db.DateTime, nullable=True)
+    completed_at = db.Column(db.DateTime, nullable=True)
+    output_video_url = db.Column(db.String(1000), nullable=True)
+    youtube_video_id = db.Column(db.String(80), nullable=True)
+    youtube_video_url = db.Column(db.String(500), nullable=True)
+    youtube_publish_status = db.Column(db.String(20), nullable=False, default="not_started", server_default="not_started")
+    youtube_publish_started_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    youtube_publish_error = db.Column(db.String(500), nullable=True)
+    title = db.Column(db.String(200), nullable=True)
+    error_message = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), index=True)
 
-
+    user = db.relationship("User", backref=db.backref("faceless_youtube_render_jobs", lazy=True))

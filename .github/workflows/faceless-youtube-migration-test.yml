@@ -1,0 +1,101 @@
+name: Faceless YouTube Isolated PostgreSQL Migration Test
+
+on:
+  pull_request:
+    branches:
+      - feat/faceless-youtube-studio
+    paths:
+      - "migrations/**"
+      - "models.py"
+      - "app.py"
+      - "run_faceless_youtube_job.py"
+      - "routes/faceless_youtube.py"
+      - "tests/test_faceless_youtube_studio.py"
+      - ".github/workflows/faceless-youtube-migration-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: faceless-youtube-migration-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgres-migration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: afrigen_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d afrigen_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/afrigen_test
+      SECRET_KEY: isolated-ci-test-secret
+      FLASK_APP: app
+      ENABLE_SCHEDULER: "false"
+      ENABLE_INSTRUCTIONAL_VIDEO_QUEUE: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-dev.txt
+      - name: Create Supabase service role in disposable PostgreSQL
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE service_role NOLOGIN BYPASSRLS"
+      - name: Apply all migrations to disposable PostgreSQL
+        run: python -m flask --app app db upgrade heads
+      - name: Verify Faceless YouTube table and RLS policy
+        run: |
+          python - <<'PY'
+          import os
+          import psycopg2
+
+          conn = psycopg2.connect(os.environ["DATABASE_URL"])
+          try:
+              with conn.cursor() as cur:
+                  cur.execute("""
+                      SELECT c.relrowsecurity
+                      FROM pg_class c
+                      JOIN pg_namespace n ON n.oid = c.relnamespace
+                      WHERE n.nspname = 'public'
+                        AND c.relname = 'faceless_youtube_render_jobs'
+                  """)
+                  row = cur.fetchone()
+                  assert row is not None, "Faceless YouTube jobs table was not created"
+                  assert row[0] is True, "Row-level security is not enabled"
+
+                  cur.execute("""
+                      SELECT policyname, roles
+                      FROM pg_policies
+                      WHERE schemaname = 'public'
+                        AND tablename = 'faceless_youtube_render_jobs'
+                  """)
+                  policies = cur.fetchall()
+                  assert any(
+                      name == "faceless_youtube_render_jobs_service_role_all"
+                      for name, _roles in policies
+                  ), f"Expected service_role policy missing: {policies!r}"
+                  print("PASS: table exists, RLS is enabled, service_role policy exists")
+          finally:
+              conn.close()
+          PY
+      - name: Run Faceless YouTube tests
+        run: python -m pytest -q tests/test_faceless_youtube_studio.py

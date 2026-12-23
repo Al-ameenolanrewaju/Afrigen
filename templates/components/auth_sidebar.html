@@ -100,6 +100,16 @@
             </li>
         </ul>
 
+        <ul class="sidebar-nav">
+            <li class="sidebar-nav-item">
+                <a class="sidebar-nav-link {% if request.endpoint and request.endpoint.startswith('faceless_youtube.') %}active{% endif %}" href="{{ url_for('faceless_youtube.index') }}">
+                    <i class="fa-brands fa-youtube"></i>
+                    <span>Faceless YouTube Studio</span>
+                    <span class="badge-director-pill">NEW</span>
+                </a>
+            </li>
+        </ul>
+
         <!-- WORKSPACE -->
         <div class="sidebar-section-title">WORKSPACE</div>
         <ul class="sidebar-nav">
