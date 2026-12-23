@@ -380,7 +380,7 @@ def admin_monitor():
     """Admin-only cross-creator YouTube Studio operations monitor."""
     from flask import abort
     from sqlalchemy import func
-    from models import FacelessYoutubeRenderJob, ConnectedAccount
+    from models import FacelessYoutubeRenderJob, ConnectedAccount, db
     from routes.main import is_admin_user
     if not is_admin_user(current_user):
         abort(403)
