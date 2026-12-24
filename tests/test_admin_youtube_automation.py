@@ -73,7 +73,7 @@ def test_admin_can_view_youtube_dashboard():
                 resp = client.get("/admin/youtube-automation")
                 assert resp.status_code == 200
                 html = resp.get_data(as_text=True)
-                assert "YouTube Autopilot" in html
+                assert "Autonomous YouTube Marketing Engine" in html
                 assert "Afrigen Awareness" in html or "Awareness" in html
 
 
