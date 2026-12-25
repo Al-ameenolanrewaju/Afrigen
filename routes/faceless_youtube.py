@@ -122,7 +122,7 @@ def generate_script():
             [{"role": "system", "content": system_prompt},
              {"role": "user", "content": user_prompt}],
             user=current_user,
-            max_tokens=2600,
+            max_tokens=6500 if video_format == "long" else 2600,
             temperature=0.65,
         )
     except Exception:
@@ -153,17 +153,18 @@ def generate_script():
 @youtube_studio_access_required
 @limiter.limit("3 per hour", key_func=_authenticated_user_rate_limit_key)
 def render_short():
-    """Persist a render request; GitHub Actions performs all media generation."""
+    """Queue a Short or long-form story for asynchronous production."""
     from models import FacelessYoutubeRenderJob, db
-    if request.form.get("video_format", "short") != "short":
-        flash("Short-form video creation is currently available. Long-form video creation is coming soon.", "warning")
+    video_format = request.form.get("video_format", "short")
+    if video_format not in VIDEO_FORMATS:
+        flash("Choose a valid video format.", "warning")
         return redirect(url_for("faceless_youtube.index"))
 
     valid, script = validate_clean_text(
         request.form.get("script"),
         field_name="Script",
         required=True,
-        max_length=18000,
+        max_length=60000 if video_format == "long" else 18000,
         strip_tags=False,
         allow_meta_tags=True,
     )
@@ -179,8 +180,9 @@ def render_short():
         FacelessYoutubeRenderJob.user_id == current_user.id,
         FacelessYoutubeRenderJob.status.in_(("pending", "queued", "processing")),
     ).count()
-    if active >= 2:
-        flash("You already have two Shorts queued or rendering. Wait for one to finish.", "warning")
+    active_limit = 1 if video_format == "long" else 2
+    if active >= active_limit:
+        flash("You already have a video queued or rendering. Wait for it to finish.", "warning")
         return redirect(url_for("faceless_youtube.index"))
 
     job = FacelessYoutubeRenderJob(
@@ -188,6 +190,7 @@ def render_short():
         topic=topic,
         tone=tone,
         script=script,
+        video_format=video_format,
         status="pending",
         progress=0,
     )
@@ -232,10 +235,11 @@ def render_short():
             job.id,
         )
 
+    video_label = "Long-form video" if video_format == "long" else "Short"
     if dispatch_ok:
-        flash("Your Short is queued and will begin processing shortly.", "success")
+        flash(f"Your {video_label} is queued and will begin processing shortly.", "success")
     else:
-        flash("Your Short is queued. Processing may take a little longer than usual; please do not submit it again.", "warning")
+        flash(f"Your {video_label} is queued. Processing may take a little longer than usual; please do not submit it again.", "warning")
     return redirect(url_for("faceless_youtube.index"))
 
 
