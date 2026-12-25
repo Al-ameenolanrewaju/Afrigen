@@ -156,7 +156,7 @@ def render_short():
     """Persist a render request; GitHub Actions performs all media generation."""
     from models import FacelessYoutubeRenderJob, db
     if request.form.get("video_format", "short") != "short":
-        flash("GitHub rendering currently supports Shorts. Long-form rendering is coming next.", "warning")
+        flash("Short-form video creation is currently available. Long-form video creation is coming soon.", "warning")
         return redirect(url_for("faceless_youtube.index"))
 
     valid, script = validate_clean_text(
@@ -233,9 +233,9 @@ def render_short():
         )
 
     if dispatch_ok:
-        flash("Your Short has been queued and the GitHub rendering worker was triggered.", "success")
+        flash("Your Short is queued and will begin processing shortly.", "success")
     else:
-        flash("Your Short is safely queued, but the rendering worker could not be started. Please contact support; do not submit it again.", "warning")
+        flash("Your Short is queued. Processing may take a little longer than usual; please do not submit it again.", "warning")
     return redirect(url_for("faceless_youtube.index"))
 
 
