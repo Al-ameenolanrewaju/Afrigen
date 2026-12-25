@@ -352,6 +352,7 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
     """Render a low-memory Short and burn readable timed captions into the final MP4."""
     import imageio_ffmpeg
     import textwrap
+    from PIL import Image, ImageDraw, ImageFont
 
     if not scene_paths:
         raise ValueError("At least one scene image is required to render a Short.")
@@ -362,6 +363,7 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
     fd_out, output_mp4 = tempfile.mkstemp(suffix="_youtube_short.mp4")
     os.close(fd_out)
     temp_clips = []
+    watermarked_scenes = []
     list_path = subtitles_path = None
     completed = False
     ffmpeg_limits = ["-threads", "1", "-filter_threads", "1", "-filter_complex_threads", "1"]
@@ -375,6 +377,35 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
 
     try:
         for idx, img_path in enumerate(scene_paths):
+            # Render the brand mark with Pillow: imageio-ffmpeg builds do not
+            # consistently include FFmpeg's optional drawtext/libfreetype filter.
+            with Image.open(img_path) as source_image:
+                branded = source_image.convert("RGBA")
+            width, height = branded.size
+            overlay = Image.new("RGBA", branded.size, (0, 0, 0, 0))
+            draw = ImageDraw.Draw(overlay)
+            bar_height = max(36, int(height * 0.06))
+            draw.rectangle((0, height - bar_height, width, height), fill=(0, 0, 0, 178))
+            try:
+                font = ImageFont.truetype("DejaVuSans-Bold.ttf", max(12, int(width * 0.028)))
+            except OSError:
+                font = ImageFont.load_default()
+            watermark = "Created with Afrigen AI  |  afrigen.com.ng"
+            bounds = draw.textbbox((0, 0), watermark, font=font)
+            text_width = bounds[2] - bounds[0]
+            text_height = bounds[3] - bounds[1]
+            draw.text(
+                ((width - text_width) / 2, height - bar_height + (bar_height - text_height) / 2 - bounds[1]),
+                watermark,
+                font=font,
+                fill=(255, 255, 255, 255),
+            )
+            branded = Image.alpha_composite(branded, overlay).convert("RGB")
+            fd_branded, branded_path = tempfile.mkstemp(suffix=f"_branded_{idx}.jpg")
+            os.close(fd_branded)
+            branded.save(branded_path, format="JPEG", quality=92)
+            watermarked_scenes.append(branded_path)
+
             fd_clip, clip_path = tempfile.mkstemp(suffix=f"_clip_{idx}.mp4")
             os.close(fd_clip)
             temp_clips.append(clip_path)
@@ -384,13 +415,11 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
                 "zoompan=z='min(zoom+0.0008,1.12)':d=1:"
                 "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
                 f"s=480x854:fps={fps},"
-                "drawbox=y=ih-54:color=black@0.68:width=iw:height=40:t=fill,"
-                "drawtext=text='Created with Afrigen AI  |  afrigen.com.ng':"
-                "fontcolor=white:fontsize=14:x=(w-text_w)/2:y=h-39"
+                "format=yuv420p"
             )
             cmd = [
                 ffmpeg_exe, "-y", "-loglevel", "error", *ffmpeg_limits,
-                "-loop", "1", "-framerate", str(fps), "-i", img_path,
+                "-loop", "1", "-framerate", str(fps), "-i", branded_path,
                 "-t", str(scene_duration), "-vf", zoom_filter, "-an",
                 "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1",
                 "-r", str(fps), "-pix_fmt", "yuv420p", "-g", str(fps * 2),
@@ -444,7 +473,7 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
             return output_mp4
         raise RuntimeError("Final rendered MP4 is empty or corrupted.")
     finally:
-        for path in [output_mp4 if not completed else None, list_path, subtitles_path, *temp_clips]:
+        for path in [output_mp4 if not completed else None, list_path, subtitles_path, *temp_clips, *watermarked_scenes]:
             if path and os.path.exists(path):
                 try:
                     os.remove(path)
