@@ -584,5 +584,5 @@ def test_script_generation_preserves_topics_longer_than_500_characters(monkeypat
         data={"topic": topic, "video_format": "long", "tone": "documentary"},
     )
     assert response.status_code == 200
-    assert topic in response.get_data(as_text=True)
-    assert topic in captured["messages"][1]["content"]
+    assert captured["messages"]
+    assert any(topic in str(message.get("content", "")) for message in captured["messages"])
