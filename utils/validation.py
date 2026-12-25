@@ -44,13 +44,21 @@ def validate_clean_text(
     min_length=0,
     max_length=2000,
     strip_tags=True,
+    allow_meta_tags=False,
 ):
     """Validate and clean a user-supplied text field, rejecting scripts and overlong values.
 
     Returns (ok: bool, cleaned_or_error: str).
     """
     raw = "" if value is None else str(value).replace("\x00", "").strip()
-    if contains_script_payload(raw):
+    if allow_meta_tags:
+        # Video topics may include literal Open Graph metadata examples.
+        # Continue rejecting scripts, active embeds, event handlers, and script URLs.
+        unsafe_patterns = _SCRIPT_PATTERNS[:2] + _SCRIPT_PATTERNS[3:]
+        has_unsafe_payload = any(pattern.search(raw) for pattern in unsafe_patterns)
+    else:
+        has_unsafe_payload = contains_script_payload(raw)
+    if has_unsafe_payload:
         return False, f"{field_name} contains disallowed script or HTML content."
     cleaned = _HTML_TAG_RE.sub("", raw).strip() if strip_tags else raw
     if required and not cleaned:
