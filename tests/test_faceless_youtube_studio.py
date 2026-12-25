@@ -568,7 +568,7 @@ def test_founding_offer_allocates_slots_atomically_under_postgres_concurrency():
 def test_script_generation_preserves_topics_longer_than_500_characters(monkeypatch, logged_in_client):
     from routes.faceless_youtube import limiter
     limiter.reset()
-    topic = "Detailed video topic and creative brief. " * 40
+    topic = ("Detailed video topic and creative brief. " * 40).strip()
     captured = {}
 
     def fake_generate_text(model, messages, **kwargs):
