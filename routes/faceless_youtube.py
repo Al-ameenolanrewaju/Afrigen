@@ -84,16 +84,13 @@ def index():
 @youtube_studio_access_required
 @limiter.limit("10 per hour", key_func=_authenticated_user_rate_limit_key)
 def generate_script():
-    # Validate the submitted text safely, then enforce the database-backed
-    # 500-character topic limit without surfacing a blocking length error.
+    # Preserve the full topic; validation still strips unsafe HTML and rejects scripts.
     valid, topic = validate_clean_text(
         request.form.get("topic"),
         field_name="Video topic",
         required=True,
-        max_length=5000,
+        max_length=None,
     )
-    if valid:
-        topic = topic[:500]
     video_format = request.form.get("video_format", "documentary")
     tone = request.form.get("tone", "documentary")
     if not valid:
@@ -170,7 +167,7 @@ def render_short():
         flash(str(script), "warning")
         return redirect(url_for("faceless_youtube.index"))
 
-    topic = str(request.form.get("topic") or "Untitled video").strip()[:500]
+    topic = str(request.form.get("topic") or "Untitled video").strip()
     tone = request.form.get("tone", "documentary")
     if tone not in TONES:
         tone = "documentary"
