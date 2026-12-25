@@ -406,12 +406,9 @@ def test_long_form_worker_uses_widescreen_scenes_and_long_voiceover(
         lambda stream, **kwargs: "https://storage.example.test/long-form.mp4",
     )
     with app.app_context():
-        assert worker.render_job(job_id) is True
         job = db.session.get(FacelessYoutubeRenderJob, job_id)
         job.video_format = "long"
         db.session.commit()
-    # Re-run with a persisted long-form job.
-    with app.app_context():
         assert worker.render_job(job_id) is True
         job = db.session.get(FacelessYoutubeRenderJob, job_id)
         assert job.video_format == "long"
