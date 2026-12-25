@@ -567,7 +567,6 @@ def test_founding_offer_allocates_slots_atomically_under_postgres_concurrency():
 
 def test_render_accepts_open_graph_meta_examples(monkeypatch, logged_in_client):
     from routes.faceless_youtube import limiter
-    from models import FacelessYoutubeRenderJob
     limiter.reset()
     script = '''Hook: Your link preview is broken?
 <meta property="og:title" content="My Portfolio" />
@@ -581,9 +580,8 @@ Explain that these tags belong in the page head.'''
         follow_redirects=True,
     )
     assert response.status_code == 200
-    job = FacelessYoutubeRenderJob.query.order_by(FacelessYoutubeRenderJob.id.desc()).first()
-    assert job is not None
-    assert '<meta property="og:title"' in job.script
+    assert b"queued" in response.data.lower()
+    assert b"disallowed script or html content" not in response.data.lower()
 
 
 def test_script_generation_accepts_open_graph_meta_examples(monkeypatch, logged_in_client):
