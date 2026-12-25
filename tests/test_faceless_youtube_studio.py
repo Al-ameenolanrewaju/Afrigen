@@ -204,6 +204,30 @@ def test_render_short_only_queues_job_for_github_worker(logged_in_client):
         assert job.output_video_url is None
 
 
+
+def test_render_accepts_long_form_video_and_persists_format(monkeypatch, logged_in_client):
+    from routes.faceless_youtube import limiter
+    limiter.reset()
+    monkeypatch.setattr("os.getenv", lambda key, default=None: default)
+    response = logged_in_client.post(
+        "/faceless-youtube/render",
+        data={
+            "script": "A complete long-form story script. " * 80,
+            "topic": "The rise of the Mali Empire",
+            "tone": "documentary",
+            "video_format": "long",
+        },
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert "long-form video" in response.get_data(as_text=True).lower()
+    with app.app_context():
+        job = FacelessYoutubeRenderJob.query.one()
+        assert job.status == "pending"
+        assert job.video_format == "long"
+        assert job.output_video_url is None
+
+
 def test_render_job_status_is_private_to_owner(logged_in_client):
     with app.app_context():
         user = User.query.filter_by(email="faceless-studio-test@example.test").one()
