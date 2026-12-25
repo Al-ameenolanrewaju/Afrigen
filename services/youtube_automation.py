@@ -297,7 +297,7 @@ def generate_long_voiceover(script: str, voice: str = "en-NG-AbeoNeural") -> str
     try:
         for chunk in chunks:
             audio_parts.append(generate_short_voiceover(chunk, voice=voice))
-        fd, output_path = tempfile.mkstemp(suffix="_long_voiceover.mp3")
+        fd, output_path = tempfile.mkstemp(suffix="_long_voiceover.m4a")
         os.close(fd)
         fd, list_path = tempfile.mkstemp(suffix="_audio_concat.txt")
         os.close(fd)
@@ -308,7 +308,7 @@ def generate_long_voiceover(script: str, voice: str = "en-NG-AbeoNeural") -> str
         ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
         result = subprocess.run(
             [ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
-             "-i", list_path, "-c:a", "libmp3lame", "-q:a", "4", output_path],
+             "-i", list_path, "-c:a", "aac", "-b:a", "96k", output_path],
             capture_output=True, text=True, timeout=600,
         )
         if result.returncode != 0 or not os.path.isfile(output_path) or os.path.getsize(output_path) <= 1000:
