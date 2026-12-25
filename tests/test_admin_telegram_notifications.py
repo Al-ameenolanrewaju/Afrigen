@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from app import app
-from models import CreditLedger, Payment, SocialPost, SocialPublishingJob, User, db
+from models import CreditLedger, Notification, Payment, SocialPost, SocialPublishingJob, User, db
 from monitoring_models import AdminTelegramOutbox
 from services import admin_telegram_notifications as alerts
 from services.admin_telegram_outbox import process_pending_notifications
@@ -13,10 +13,26 @@ def setup_function():
         db.create_all()
 
 
-def test_notify_admin_event_skips_when_not_configured(monkeypatch):
+def test_notify_admin_event_still_creates_in_app_alert_when_telegram_is_unconfigured(monkeypatch):
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
     monkeypatch.delenv("TELEGRAM_ADMIN_CHAT_ID", raising=False)
-    assert alerts.notify_admin_event("TEST", "Test event") is False
+    with app.app_context():
+        admin = User(
+            username="notification_admin",
+            email="oadedamola07@gmail.com",
+            password="pw",
+        )
+        db.session.add(admin)
+        db.session.commit()
+
+        assert alerts.notify_admin_event("TEST", "Test event", {"Status": "Recorded"}) is True
+
+        notification = Notification.query.filter_by(
+            user_id=admin.id, title="Test event"
+        ).one()
+        assert notification.message == "Status: Recorded"
+        assert notification.link == "/admin"
+        assert AdminTelegramOutbox.query.filter_by(category="TEST").count() == 1
 
 
 def test_notify_admin_event_persists_without_committing_caller_session(monkeypatch):
