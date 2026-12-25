@@ -287,7 +287,13 @@ def generate_short_scenes(visual_prompts: List[str]) -> List[str]:
     for idx, prompt in enumerate(visual_prompts):
         image_bytes = None
         try:
-            result = generate_cloudflare_image(prompt=prompt, aspect_ratio="9:16")
+            clean_prompt = (
+                f"{prompt}. Create a clean cinematic documentary image, with the subject clearly framed. "
+                "No text, letters, numbers, subtitles, captions, logos, watermarks, interface elements, "
+                "browser windows, signs, labels, symbols, badges, or graphic overlays. "
+                "Keep important subjects away from the extreme edges; vertical 9:16 composition."
+            )
+            result = generate_cloudflare_image(prompt=clean_prompt, aspect_ratio="9:16")
             image_bytes = result.get("image_bytes")
             if not image_bytes and result.get("image_url"):
                 resp = requests.get(result["image_url"], timeout=30)
@@ -364,7 +370,7 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
     os.close(fd_out)
     temp_clips = []
     watermarked_scenes = []
-    list_path = subtitles_path = None
+    list_path = None
     completed = False
     ffmpeg_limits = ["-threads", "1", "-filter_threads", "1", "-filter_complex_threads", "1"]
 
@@ -409,7 +415,7 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
             fps = 15
             zoom_filter = (
                 "scale=750:1334:force_original_aspect_ratio=increase,crop=750:1334,"
-                "zoompan=z='min(zoom+0.0008,1.12)':d=1:"
+                "zoompan=z='min(zoom+0.00025,1.04)':d=1:"
                 "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
                 f"s=720x1280:fps={fps},"
                 "format=yuv420p"
@@ -432,28 +438,16 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
                 safe_path = path.replace(os.sep, "/").replace("'", "'\\''")
                 stream.write(f"file '{safe_path}'\n")
 
-        if narration.strip():
-            words = narration.split()
-            chunks = [" ".join(words[i:i + 5]) for i in range(0, len(words), 5)]
-            total_words = sum(len(chunk.split()) for chunk in chunks)
-            fd_sub, subtitles_path = tempfile.mkstemp(suffix="_captions.srt")
-            os.close(fd_sub)
-            cursor = 0.0
-            with open(subtitles_path, "w", encoding="utf-8") as captions:
-                for index, chunk in enumerate(chunks, 1):
-                    cursor_end = cursor + total_duration * len(chunk.split()) / total_words
-                    caption = "\n".join(textwrap.wrap(chunk, width=38))
-                    captions.write(f"{index}\n{stamp(cursor)} --> {stamp(min(total_duration, cursor_end))}\n{caption}\n\n")
-                    cursor = cursor_end
+        # Narration remains the storytelling layer. Do not burn full-sentence
+        # subtitles into generated imagery: they duplicate text in scenes and
+        # obscure demonstrations on small mobile screens.
 
         final_cmd = [
             ffmpeg_exe, "-y", "-loglevel", "error", *ffmpeg_limits,
             "-f", "concat", "-safe", "0", "-i", list_path,
             "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0",
         ]
-        if subtitles_path:
-            escaped = subtitles_path.replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
-            final_cmd += [
+        final_cmd += [
                 "-vf",
                 f"subtitles='{escaped}':force_style='FontName=DejaVu Sans,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&HCC000000,BorderStyle=1,Outline=2,Shadow=1,MarginV=150,Alignment=2'",
             ]
@@ -470,7 +464,7 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
             return output_mp4
         raise RuntimeError("Final rendered MP4 is empty or corrupted.")
     finally:
-        for path in [output_mp4 if not completed else None, list_path, subtitles_path, *temp_clips, *watermarked_scenes]:
+        for path in [output_mp4 if not completed else None, list_path, *temp_clips, *watermarked_scenes]:
             if path and os.path.exists(path):
                 try:
                     os.remove(path)
