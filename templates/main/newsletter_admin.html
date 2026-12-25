@@ -200,6 +200,12 @@
           {% endif %}
         </div>
 
+        <div class="alert alert-info py-2 mb-3" role="status">
+          <strong>Important:</strong> <em>Save Draft</em> only stores your work. It will not email anyone.
+          Use <strong>Approve &amp; Schedule</strong> to queue this issue for automatic delivery
+          (up to {{ daily_batch_limit }} recipients per day at 09:00 WAT). You will see it in the active campaign panel.
+        </div>
+
         <form method="POST" action="{{ url_for('main.admin_newsletter_save') }}" id="newsletterEditForm">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           {% if draft %}
@@ -224,7 +230,7 @@
             </button>
 
             <button type="submit" formaction="{{ url_for('main.admin_newsletter_approve') }}" class="nl-btn-gold" onclick="return confirm('Approve this issue for daily batch delivery at {{ daily_batch_limit }} recipients/day?');">
-              <i class="fa-solid fa-check-double me-1"></i> Approve ({{ daily_batch_limit }}/day)
+              <i class="fa-solid fa-check-double me-1"></i> Approve &amp; Schedule ({{ daily_batch_limit }}/day)
             </button>
 
             {% if draft %}

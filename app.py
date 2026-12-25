@@ -559,13 +559,40 @@ def generate_daily_content():
 
 @scheduler.task('cron', id='daily_newsletter_batch', hour=8, minute=0)
 def daily_newsletter_batch_job():
-    """Send up to 80 daily recipients for the admin-approved newsletter issue (09:00 WAT)."""
+    """Send the scheduled 09:00 WAT batch for the admin-approved newsletter issue."""
     with app.app_context():
         try:
             from services.newsletter import run_daily_approved_newsletter_batch
-            run_daily_approved_newsletter_batch()
-        except Exception as e:
-            logger.warning("Daily newsletter batch failed: %s", e)
+            result = run_daily_approved_newsletter_batch()
+            if result:
+                logger.info(
+                    "Scheduled newsletter batch finished: issue=%s sent=%s failed=%s remaining=%s",
+                    result.get("issue_id"), result.get("sent"), result.get("failed"), result.get("remaining")
+                )
+            else:
+                logger.info("Scheduled newsletter batch skipped: no approved issue.")
+        except Exception:
+            logger.exception("Scheduled newsletter batch failed")
+
+
+@scheduler.task('interval', id='newsletter_delivery_recovery', minutes=15, max_instances=1, coalesce=True)
+def newsletter_delivery_recovery_job():
+    """Recover approved newsletter batches when a deploy or restart misses the 09:00 run.
+
+    send_next_batch enforces the per-issue daily recipient cap and tracks sent
+    recipients, so this recovery check can safely find work after a missed cron.
+    """
+    with app.app_context():
+        try:
+            from services.newsletter import run_daily_approved_newsletter_batch
+            result = run_daily_approved_newsletter_batch()
+            if result:
+                logger.info(
+                    "Newsletter recovery batch finished: issue=%s sent=%s failed=%s remaining=%s",
+                    result.get("issue_id"), result.get("sent"), result.get("failed"), result.get("remaining")
+                )
+        except Exception:
+            logger.exception("Newsletter delivery recovery failed")
 
 
 @scheduler.task('cron', id='monthly_quota_reset', day=1, hour=0, minute=0)
