@@ -398,7 +398,7 @@ def _build_visual_beat_reel(
         concat_file = os.path.join(temp_dir, f"scene_{scene_index}_visual_beats.txt")
         with open(concat_file, "w", encoding="utf-8") as handle:
             for path in clip_paths:
-                handle.write("file '" + path.replace("\\", "/").replace("'", "'\\''") + "'\\n")
+                handle.write("file '" + path.replace("\\", "/").replace("'", "'\\''") + "'\n")
         reel_path = os.path.join(temp_dir, f"scene_{scene_index}_visual_beats.mp4")
         proc = subprocess.run(
             [ffmpeg_exe, "-y", "-f", "concat", "-safe", "0", "-i", concat_file,
