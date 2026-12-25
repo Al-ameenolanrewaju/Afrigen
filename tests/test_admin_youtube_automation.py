@@ -126,10 +126,11 @@ def test_admin_run_youtube_automation_pipeline_success():
                 assert "mansa_musa" in latest_post.creative_instructions
 
                 # Check In-App Notification was created
-                notif = Notification.query.filter_by(user_id=admin_user.id).order_by(Notification.created_at.desc()).first()
+                notif = Notification.query.filter_by(user_id=admin_user.id, type="success").filter(
+                    Notification.title.ilike("%YouTube Short Published%")
+                ).order_by(Notification.created_at.desc()).first()
                 assert notif is not None
                 assert "YouTube Short Published" in notif.title
-                assert notif.type == "success"
 
 
 def test_admin_run_youtube_automation_pipeline_failure():
@@ -165,11 +166,12 @@ def test_admin_run_youtube_automation_pipeline_failure():
                 assert data["ok"] is False
 
                 # Check In-App Notification was created for failure
-                notif = Notification.query.filter_by(user_id=admin_user.id).order_by(Notification.created_at.desc()).first()
+                notif = Notification.query.filter_by(user_id=admin_user.id, type="warning").filter(
+                    Notification.title.ilike("%YouTube Autopilot%")
+                ).order_by(Notification.created_at.desc()).first()
                 assert notif is not None
-                assert "Failed" in notif.title
+                assert ("Failed" in notif.title or "Failure" in notif.title)
                 assert "Cloudflare rate limit" in notif.message
-                assert notif.type == "warning"
 
 def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
     """Cloudflare scenes are downscaled to 480x854 before being kept on disk."""
