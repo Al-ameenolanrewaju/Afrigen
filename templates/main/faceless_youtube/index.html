@@ -46,8 +46,7 @@
       <form method="post" action="{{ url_for('faceless_youtube.generate_script') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label class="fy-label" for="fy-topic">What should your video be about?</label>
-        <textarea class="fy-control" id="fy-topic" name="topic" rows="4" maxlength="500" required placeholder="e.g. How the ancient city of Timbuktu became a global centre of learning">{{ submitted_topic or '' }}</textarea>
-        <div class="fy-note d-flex justify-content-end" aria-live="polite"><span id="fy-topic-count">0</span>/500 characters</div>
+        <textarea class="fy-control" id="fy-topic" name="topic" rows="4" required placeholder="e.g. How the ancient city of Timbuktu became a global centre of learning">{{ submitted_topic or '' }}</textarea>
         <label class="fy-label" for="fy-format">Video format</label>
         <select class="fy-control" id="fy-format" name="video_format">
           {% for key,label in formats.items() %}<option value="{{ key }}" {% if selected_format == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -126,20 +125,6 @@
 </div>
   <script>
   document.addEventListener("DOMContentLoaded", function () {
-    const topic = document.getElementById("fy-topic");
-    const topicCount = document.getElementById("fy-topic-count");
-    if (topic && topicCount) {
-      const updateTopicCount = function () {
-        if (topic.value.length > 500) topic.value = topic.value.slice(0, 500);
-        topicCount.textContent = String(topic.value.length);
-      };
-      topic.addEventListener("input", updateTopicCount);
-      topic.addEventListener("paste", function () {
-        window.requestAnimationFrame(updateTopicCount);
-      });
-      updateTopicCount();
-    }
-
     const button = document.getElementById("fy-connect-youtube");
     if (!button) return;
     button.addEventListener("click", async function () {
