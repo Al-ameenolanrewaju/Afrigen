@@ -164,6 +164,8 @@ def render_short():
         field_name="Script",
         required=True,
         max_length=18000,
+        strip_tags=False,
+        allow_meta_tags=True,
     )
     if not valid:
         flash(str(script), "warning")
