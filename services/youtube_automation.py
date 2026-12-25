@@ -273,6 +273,59 @@ def generate_short_voiceover(script: str, voice: str = "en-NG-AbeoNeural") -> st
         raise RuntimeError(f"Voiceover synthesis error: {exc}")
 
 
+def generate_long_voiceover(script: str, voice: str = "en-NG-AbeoNeural") -> str:
+    """Synthesize long narration in bounded chunks and join them into one MP3."""
+    import re
+    import imageio_ffmpeg
+
+    sentences = re.split(r"(?<=[.!?])\\s+", str(script or "").strip())
+    chunks, current = [], ""
+    for sentence in sentences:
+        if len(current) + len(sentence) + 1 > 3000 and current:
+            chunks.append(current.strip())
+            current = sentence
+        else:
+            current = (current + " " + sentence).strip()
+    if current:
+        chunks.append(current.strip())
+    if not chunks:
+        raise ValueError("Long-form narration is empty.")
+
+    audio_parts = []
+    output_path = None
+    list_path = None
+    try:
+        for chunk in chunks:
+            audio_parts.append(generate_short_voiceover(chunk, voice=voice))
+        fd, output_path = tempfile.mkstemp(suffix="_long_voiceover.mp3")
+        os.close(fd)
+        fd, list_path = tempfile.mkstemp(suffix="_audio_concat.txt")
+        os.close(fd)
+        with open(list_path, "w", encoding="utf-8") as stream:
+            for part in audio_parts:
+                safe = os.path.abspath(part).replace(os.sep, "/").replace("'", "'\\''")
+                stream.write(f"file '{safe}'\\n")
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        result = subprocess.run(
+            [ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
+             "-i", list_path, "-c:a", "libmp3lame", "-q:a", "4", output_path],
+            capture_output=True, text=True, timeout=600,
+        )
+        if result.returncode != 0 or not os.path.isfile(output_path) or os.path.getsize(output_path) <= 1000:
+            raise RuntimeError(f"Long narration audio assembly failed: {(result.stderr or '')[:400]}")
+        return output_path
+    except Exception:
+        if output_path and os.path.exists(output_path):
+            os.remove(output_path)
+        raise
+    finally:
+        for part in audio_parts:
+            if os.path.exists(part):
+                os.remove(part)
+        if list_path and os.path.exists(list_path):
+            os.remove(list_path)
+
+
 # ---------------------------------------------------------------------------
 # Zero-Cost Visual Generation (Cloudflare Workers AI FLUX.1 Schnell)
 # ---------------------------------------------------------------------------
