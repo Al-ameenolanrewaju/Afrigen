@@ -200,7 +200,7 @@ def test_render_short_only_queues_job_for_github_worker(logged_in_client):
         job = FacelessYoutubeRenderJob.query.one()
         assert job.status == "pending"
         assert job.script == "A reviewed script about a test topic."
-        assert job.topic == "Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic "
+        assert job.topic == ("Full-length topic " * 100).strip()
         assert job.output_video_url is None
 
 
@@ -566,6 +566,8 @@ def test_founding_offer_allocates_slots_atomically_under_postgres_concurrency():
 
 
 def test_script_generation_preserves_topics_longer_than_500_characters(monkeypatch, logged_in_client):
+    from routes.faceless_youtube import limiter
+    limiter.reset()
     topic = "Detailed video topic and creative brief. " * 40
     captured = {}
 
