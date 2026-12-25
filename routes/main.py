@@ -315,6 +315,7 @@ def dashboard():
         is_director=is_director,
         telegram_linked=telegram_linked,
         telegram_bot_username=telegram_bot_username,
+        is_admin=is_admin_user(current_user),
     )
 
 
