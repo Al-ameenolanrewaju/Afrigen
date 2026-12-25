@@ -20,6 +20,7 @@ from models import db, FacelessYoutubeRenderJob
 from services.provider_manager import provider_manager
 from services.youtube_automation import (
     generate_short_voiceover,
+    generate_long_voiceover,
     generate_short_scenes,
     render_short_video,
 )
@@ -95,14 +96,16 @@ def render_job(job_id):
             "AI Assistant",
             [
                 {"role": "system", "content": (
-                    "Convert the supplied original YouTube script into a compact production plan. "
+                    "Convert the supplied original YouTube script into a production plan. "
                     "Return ONLY valid JSON with title, description, narration, scenes. "
-                    "Use 3 to 5 concise original visual prompts. No markdown fences."
+                    + ("For a long-form 8–12 minute video, provide a complete 1,000–1,600 word narration and 10–14 distinct visual prompts in story order. "
+                       if job.video_format == "long" else "For a Short, use concise narration and 3 to 5 visual prompts. ")
+                    + "No markdown fences."
                 )},
                 {"role": "user", "content": job.script},
             ],
             user=user,
-            max_tokens=1800,
+            max_tokens=6000 if job.video_format == "long" else 1800,
             temperature=0.35,
         )
         cleaned = plan_text.strip()
@@ -111,7 +114,9 @@ def render_job(job_id):
         plan = json.loads(cleaned)
         narration = str(plan.get("narration") or "").strip()
         scenes = plan.get("scenes")
-        if not narration or len(narration) > 5000 or not isinstance(scenes, list) or not 3 <= len(scenes) <= 5:
+        min_scenes, max_scenes = (10, 14) if job.video_format == "long" else (3, 5)
+        max_narration_chars = 24000 if job.video_format == "long" else 5000
+        if not narration or len(narration) > max_narration_chars or not isinstance(scenes, list) or not min_scenes <= len(scenes) <= max_scenes:
             raise ValueError("The generated production plan was incomplete.")
         prompts = [str(item).strip()[:1200] for item in scenes if str(item).strip()]
         if len(prompts) < 3:
@@ -119,15 +124,15 @@ def render_job(job_id):
 
         job.progress = 15
         db.session.commit()
-        audio_path = generate_short_voiceover(narration)
+        audio_path = generate_long_voiceover(narration) if job.video_format == "long" else generate_short_voiceover(narration)
         job.progress = 35
         db.session.commit()
-        scene_paths = generate_short_scenes(prompts)
+        scene_paths = generate_short_scenes(prompts, aspect_ratio="16:9" if job.video_format == "long" else "9:16")
         if len(scene_paths) < 3:
             raise RuntimeError("Not enough scene images were generated.")
         job.progress = 65
         db.session.commit()
-        video_path = render_short_video(scene_paths, audio_path, narration=narration)
+        video_path = render_short_video(scene_paths, audio_path, narration=narration, video_format=job.video_format)
         if not video_path or not os.path.isfile(video_path) or os.path.getsize(video_path) < 1024:
             raise RuntimeError("FFmpeg did not produce a valid MP4 file.")
         job.progress = 85
@@ -139,7 +144,7 @@ def render_job(job_id):
         job.status = "completed"
         job.progress = 100
         job.output_video_url = video_url
-        job.title = str(plan.get("title") or "Your Afrigen Short")[:200]
+        job.title = str(plan.get("title") or ("Your Afrigen video" if job.video_format == "long" else "Your Afrigen Short"))[:200]
         job.error_message = None
         job.started_at = None
         job.completed_at = utcnow()

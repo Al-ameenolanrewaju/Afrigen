@@ -273,11 +273,64 @@ def generate_short_voiceover(script: str, voice: str = "en-NG-AbeoNeural") -> st
         raise RuntimeError(f"Voiceover synthesis error: {exc}")
 
 
+def generate_long_voiceover(script: str, voice: str = "en-NG-AbeoNeural") -> str:
+    """Synthesize long narration in bounded chunks and join them into one MP3."""
+    import re
+    import imageio_ffmpeg
+
+    sentences = re.split(r"(?<=[.!?])\\s+", str(script or "").strip())
+    chunks, current = [], ""
+    for sentence in sentences:
+        if len(current) + len(sentence) + 1 > 3000 and current:
+            chunks.append(current.strip())
+            current = sentence
+        else:
+            current = (current + " " + sentence).strip()
+    if current:
+        chunks.append(current.strip())
+    if not chunks:
+        raise ValueError("Long-form narration is empty.")
+
+    audio_parts = []
+    output_path = None
+    list_path = None
+    try:
+        for chunk in chunks:
+            audio_parts.append(generate_short_voiceover(chunk, voice=voice))
+        fd, output_path = tempfile.mkstemp(suffix="_long_voiceover.m4a")
+        os.close(fd)
+        fd, list_path = tempfile.mkstemp(suffix="_audio_concat.txt")
+        os.close(fd)
+        with open(list_path, "w", encoding="utf-8") as stream:
+            for part in audio_parts:
+                safe = os.path.abspath(part).replace(os.sep, "/").replace("'", "'\\''")
+                stream.write(f"file '{safe}'\\n")
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        result = subprocess.run(
+            [ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
+             "-i", list_path, "-c:a", "aac", "-b:a", "96k", output_path],
+            capture_output=True, text=True, timeout=600,
+        )
+        if result.returncode != 0 or not os.path.isfile(output_path) or os.path.getsize(output_path) <= 1000:
+            raise RuntimeError(f"Long narration audio assembly failed: {(result.stderr or '')[:400]}")
+        return output_path
+    except Exception:
+        if output_path and os.path.exists(output_path):
+            os.remove(output_path)
+        raise
+    finally:
+        for part in audio_parts:
+            if os.path.exists(part):
+                os.remove(part)
+        if list_path and os.path.exists(list_path):
+            os.remove(list_path)
+
+
 # ---------------------------------------------------------------------------
 # Zero-Cost Visual Generation (Cloudflare Workers AI FLUX.1 Schnell)
 # ---------------------------------------------------------------------------
-def generate_short_scenes(visual_prompts: List[str]) -> List[str]:
-    """Generate and immediately downscale vertical scenes to bound memory and disk use."""
+def generate_short_scenes(visual_prompts: List[str], aspect_ratio: str = "9:16") -> List[str]:
+    """Generate vertical or widescreen scenes and downscale immediately."""
     from io import BytesIO
     from PIL import Image
     import gc
@@ -291,9 +344,9 @@ def generate_short_scenes(visual_prompts: List[str]) -> List[str]:
                 f"{prompt}. Create a clean cinematic documentary image, with the subject clearly framed. "
                 "No text, letters, numbers, subtitles, captions, logos, watermarks, interface elements, "
                 "browser windows, signs, labels, symbols, badges, or graphic overlays. "
-                "Keep important subjects away from the extreme edges; vertical 9:16 composition."
+                f"Keep important subjects away from the extreme edges; composition {aspect_ratio}."
             )
-            result = generate_cloudflare_image(prompt=clean_prompt, aspect_ratio="9:16")
+            result = generate_cloudflare_image(prompt=clean_prompt, aspect_ratio=aspect_ratio)
             image_bytes = result.get("image_bytes")
             if not image_bytes and result.get("image_url"):
                 resp = requests.get(result["image_url"], timeout=30)
@@ -313,7 +366,7 @@ def generate_short_scenes(visual_prompts: List[str]) -> List[str]:
             try:
                 # Decode one image at a time and discard the full-resolution source.
                 with Image.open(BytesIO(image_bytes)) as source:
-                    source.thumbnail((720, 1280), Image.Resampling.LANCZOS)
+                    source.thumbnail((1280, 720) if aspect_ratio == "16:9" else (720, 1280), Image.Resampling.LANCZOS)
                     frame = source.convert("RGB")
                     frame.save(img_path, format="JPEG", quality=82, optimize=True)
                     frame.close()
@@ -354,14 +407,18 @@ def get_audio_duration(audio_path: str, ffmpeg_exe: str) -> float:
     return 35.0  # Fallback default duration in seconds
 
 
-def render_short_video(scene_paths: List[str], audio_path: str, narration: str = "") -> str:
-    """Render a low-memory Short and burn readable timed captions into the final MP4."""
+def render_short_video(scene_paths: List[str], audio_path: str, narration: str = "", video_format: str = "short") -> str:
+    """Render a low-memory vertical Short or widescreen long-form video without captions."""
     import imageio_ffmpeg
     import textwrap
     from PIL import Image, ImageDraw, ImageFont
 
     if not scene_paths:
-        raise ValueError("At least one scene image is required to render a Short.")
+        raise ValueError("At least one scene image is required to render a video.")
+    if video_format not in {"short", "long"}:
+        raise ValueError("Unsupported YouTube video format.")
+    width, height = (1280, 720) if video_format == "long" else (720, 1280)
+    target_width, target_height = (1334, 750) if video_format == "long" else (750, 1334)
 
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     total_duration = max(1.0, get_audio_duration(audio_path, ffmpeg_exe))
@@ -414,10 +471,10 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
             temp_clips.append(clip_path)
             fps = 15
             zoom_filter = (
-                "scale=750:1334:force_original_aspect_ratio=increase,crop=750:1334,"
+                f"scale={target_width}:{target_height}:force_original_aspect_ratio=increase,crop={target_width}:{target_height},"
                 "zoompan=z='min(zoom+0.00025,1.04)':d=1:"
                 "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-                f"s=720x1280:fps={fps},"
+                f"s={width}x{height}:fps={fps},"
                 "format=yuv420p"
             )
             cmd = [

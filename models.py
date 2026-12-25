@@ -1917,6 +1917,7 @@ class FacelessYoutubeRenderJob(db.Model):
     topic = db.Column(db.Text, nullable=False)
     tone = db.Column(db.String(40), nullable=False, default="documentary")
     script = db.Column(db.Text, nullable=False)
+    video_format = db.Column(db.String(20), nullable=False, default="short", server_default="short")
     status = db.Column(db.String(30), nullable=False, default="pending", index=True)
     progress = db.Column(db.Integer, nullable=False, default=0)
     attempt_count = db.Column(db.Integer, nullable=False, default=0)
