@@ -63,6 +63,52 @@
         {% endif %}
     </section>
 
+    {% if is_admin %}
+    <section class="mb-4 p-3 rounded-3" style="background: rgba(214,173,101,.08); border: 1px solid rgba(214,173,101,.35);">
+        <div class="d-flex align-items-center gap-2 mb-2">
+            <i class="fa-brands fa-telegram" style="color:#D6AD65;"></i>
+            <strong>Telegram Bot Connection</strong>
+        </div>
+        <p class="small text-secondary mb-3">Re-register the Telegram webhook using the secret configured on the server. This does not display or expose the secret.</p>
+        <button type="button" id="telegramWebhookRegister" class="btn-secondary-action">
+            <i class="fa-solid fa-rotate me-1"></i> Register Telegram Webhook
+        </button>
+        <div id="telegramWebhookResult" class="small mt-3" role="status" aria-live="polite"></div>
+    </section>
+    <script>
+    (() => {
+        const button = document.getElementById('telegramWebhookRegister');
+        const result = document.getElementById('telegramWebhookResult');
+        if (!button || !result) return;
+        button.addEventListener('click', async () => {
+            button.disabled = true;
+            result.textContent = 'Registering webhook with Telegram…';
+            try {
+                const response = await fetch('{{ url_for("telegram.setup_webhook") }}', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-CSRFToken': '{{ csrf_token() }}'
+                    }
+                });
+                const data = await response.json();
+                if (!response.ok || !data.telegram_response || data.telegram_response.ok !== true) {
+                    throw new Error(data.error || data.telegram_response?.description || 'Telegram did not confirm registration.');
+                }
+                result.textContent = 'Success: Telegram accepted the webhook at ' + data.registered_url;
+                result.style.color = '#198754';
+            } catch (error) {
+                result.textContent = 'Registration failed: ' + (error.message || 'Please try again.');
+                result.style.color = '#dc3545';
+            } finally {
+                button.disabled = false;
+            }
+        });
+    })();
+    </script>
+    {% endif %}
+
     <!-- Account & Usage Statistics (4 Balanced Metrics) -->
     <section class="metrics-row" aria-label="Account Overview Metrics">
         <!-- Metric 1: Available Credits -->
