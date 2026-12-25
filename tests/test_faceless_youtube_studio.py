@@ -188,7 +188,7 @@ def test_render_short_only_queues_job_for_github_worker(logged_in_client):
         "/faceless-youtube/render",
         data={
             "script": "A reviewed script about a test topic.",
-            "topic": "Test topic",
+            "topic": "Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic ",
             "tone": "documentary",
             "video_format": "short",
         },
@@ -200,7 +200,7 @@ def test_render_short_only_queues_job_for_github_worker(logged_in_client):
         job = FacelessYoutubeRenderJob.query.one()
         assert job.status == "pending"
         assert job.script == "A reviewed script about a test topic."
-        assert job.topic == "Test topic"
+        assert job.topic == "Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic Full-length topic "
         assert job.output_video_url is None
 
 
@@ -563,3 +563,24 @@ def test_founding_offer_allocates_slots_atomically_under_postgres_concurrency():
         with app.app_context():
             User.query.filter(User.id.in_(user_ids)).delete(synchronize_session=False)
             db.session.commit()
+
+
+def test_script_generation_preserves_topics_longer_than_500_characters(monkeypatch, logged_in_client):
+    topic = "Detailed video topic and creative brief. " * 40
+    captured = {}
+
+    def fake_generate_text(model, messages, **kwargs):
+        captured["messages"] = messages
+        return "A complete script based on the full brief."
+
+    monkeypatch.setattr(
+        "routes.faceless_youtube.provider_manager.generate_text",
+        fake_generate_text,
+    )
+    response = logged_in_client.post(
+        "/faceless-youtube/script",
+        data={"topic": topic, "video_format": "long", "tone": "documentary"},
+    )
+    assert response.status_code == 200
+    assert topic in response.get_data(as_text=True)
+    assert topic in captured["messages"][1]["content"]
