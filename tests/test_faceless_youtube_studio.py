@@ -565,6 +565,27 @@ def test_founding_offer_allocates_slots_atomically_under_postgres_concurrency():
             db.session.commit()
 
 
+def test_render_accepts_open_graph_meta_examples(monkeypatch, logged_in_client):
+    from routes.faceless_youtube import limiter
+    from models import FacelessYoutubeRenderJob
+    limiter.reset()
+    script = '''Hook: Your link preview is broken?
+<meta property="og:title" content="My Portfolio" />
+<meta property="og:description" content="Full-stack developer" />
+<meta property="og:image" content="https://example.com/preview.jpg" />
+Explain that these tags belong in the page head.'''
+    monkeypatch.setattr("urllib.request.urlopen", lambda *args, **kwargs: None)
+    response = logged_in_client.post(
+        "/faceless-youtube/render",
+        data={"script": script, "topic": "Open Graph metadata", "video_format": "short", "tone": "documentary"},
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    job = FacelessYoutubeRenderJob.query.order_by(FacelessYoutubeRenderJob.id.desc()).first()
+    assert job is not None
+    assert '<meta property="og:title"' in job.script
+
+
 def test_script_generation_accepts_open_graph_meta_examples(monkeypatch, logged_in_client):
     from routes.faceless_youtube import limiter
     limiter.reset()
