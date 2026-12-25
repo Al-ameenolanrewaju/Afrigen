@@ -278,7 +278,7 @@ def generate_long_voiceover(script: str, voice: str = "en-NG-AbeoNeural") -> str
     import re
     import imageio_ffmpeg
 
-    sentences = re.split(r"(?<=[.!?])\\s+", str(script or "").strip())
+    sentences = re.split(r"(?<=[.!?])\s+", str(script or "").strip())
     chunks, current = [], ""
     for sentence in sentences:
         if len(current) + len(sentence) + 1 > 3000 and current:
@@ -304,7 +304,7 @@ def generate_long_voiceover(script: str, voice: str = "en-NG-AbeoNeural") -> str
         with open(list_path, "w", encoding="utf-8") as stream:
             for part in audio_parts:
                 safe = os.path.abspath(part).replace(os.sep, "/").replace("'", "'\\''")
-                stream.write(f"file '{safe}'\\n")
+                stream.write(f"file '{safe}'\n")
         ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
         result = subprocess.run(
             [ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
