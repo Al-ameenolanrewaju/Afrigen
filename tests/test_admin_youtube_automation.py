@@ -196,7 +196,7 @@ def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
         ]
         for path in paths:
             with Image.open(path) as image:
-                assert image.size == (480, 840)
+                assert image.size == (720, 1260)
                 assert image.format == "JPEG"
     finally:
         for path in paths:
@@ -204,14 +204,14 @@ def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
                 os.remove(path)
 
 def test_render_short_video_uses_low_memory_ffmpeg_settings(tmp_path):
-    """Render each scene once at 480x854/15fps and stream-copy the final concat."""
+    """Render each scene once at 720x1280/15fps and stream-copy the final concat."""
     import os
     from services.youtube_automation import render_short_video
 
     scene = tmp_path / "scene.jpg"
     audio = tmp_path / "voice.mp3"
     from PIL import Image
-    Image.new("RGB", (480, 854), "navy").save(scene)
+    Image.new("RGB", (720, 1280), "navy").save(scene)
     audio.write_bytes(b"audio")
     commands = []
 
@@ -234,15 +234,15 @@ def test_render_short_video_uses_low_memory_ffmpeg_settings(tmp_path):
         assert "-threads" in scene_command
         assert scene_command[scene_command.index("-threads") + 1] == "1"
         assert scene_command[scene_command.index("-preset") + 1] == "ultrafast"
-        assert "s=480x854:fps=15" in " ".join(scene_command)
+        assert "s=720x1280:fps=15" in " ".join(scene_command)
         assert "drawtext" not in " ".join(scene_command)
-        assert "Created with Afrigen AI" not in " ".join(scene_command)
+        assert "drawtext" not in " ".join(scene_command)
         assert "-filter_complex_threads" in scene_command
         assert "-c:v" in mux_command
         assert mux_command[mux_command.index("-c:v") + 1] == "libx264"
         assert "-vf" in mux_command
         assert "subtitles=" in mux_command[mux_command.index("-vf") + 1]
-        assert "FontSize=20" in mux_command[mux_command.index("-vf") + 1]
+        assert "FontSize=22" in mux_command[mux_command.index("-vf") + 1]
         assert "-c:a" in mux_command
     finally:
         if os.path.exists(rendered):
