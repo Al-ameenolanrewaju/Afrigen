@@ -190,10 +190,13 @@ def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
 
     try:
         assert len(paths) == 2
-        assert [call.kwargs for call in generate.call_args_list] == [
-            {"prompt": "scene-one", "aspect_ratio": "9:16"},
-            {"prompt": "scene-two", "aspect_ratio": "9:16"},
-        ]
+        calls = [call.kwargs for call in generate.call_args_list]
+        assert len(calls) == 2
+        for call, scene in zip(calls, ("scene-one", "scene-two")):
+            assert call["prompt"].startswith(scene + ".")
+            assert "No text, letters, numbers" in call["prompt"]
+            assert "browser windows" in call["prompt"]
+            assert call["aspect_ratio"] == "9:16"
         for path in paths:
             with Image.open(path) as image:
                 assert image.size == (720, 1260)
