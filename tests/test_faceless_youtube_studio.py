@@ -343,7 +343,7 @@ def test_worker_successfully_persists_render_result(logged_in_client, monkeypatc
     monkeypatch.setattr(worker, "generate_short_voiceover", lambda text: str(audio))
     monkeypatch.setattr(
         worker, "generate_short_scenes",
-        lambda prompts: [str(image_a), str(image_b), str(image_c)],
+        lambda prompts, aspect_ratio="9:16": [str(image_a), str(image_b), str(image_c)],
     )
     monkeypatch.setattr(worker, "render_short_video", lambda scenes, voice, **kwargs: str(video))
     monkeypatch.setattr(
@@ -363,6 +363,63 @@ def test_worker_successfully_persists_render_result(logged_in_client, monkeypatc
     assert not audio.exists()
     assert not video.exists()
 
+
+
+def test_long_form_worker_uses_widescreen_scenes_and_long_voiceover(
+    logged_in_client, monkeypatch, tmp_path
+):
+    import run_faceless_youtube_job as worker
+    job_id = _create_worker_job()
+    audio = tmp_path / "long-voice.mp3"
+    images = [tmp_path / f"wide-{index}.jpg" for index in range(10)]
+    video = tmp_path / "long-final.mp4"
+    for path in [audio, *images, video]:
+        path.write_bytes(b"test-media-content" * 100)
+    scenes = [f"long scene {index}" for index in range(10)]
+    monkeypatch.setattr(
+        worker.provider_manager,
+        "generate_text",
+        lambda *args, **kwargs: __import__("json").dumps({
+            "title": "Long-form integration test",
+            "description": "Test",
+            "narration": "A long-form narration. " * 100,
+            "scenes": scenes,
+        }),
+    )
+    monkeypatch.setattr(worker, "generate_long_voiceover", lambda text: str(audio))
+    observed = {}
+    monkeypatch.setattr(
+        worker, "generate_short_scenes",
+        lambda prompts, aspect_ratio="9:16": (
+            observed.update({"aspect_ratio": aspect_ratio, "count": len(prompts)}) or
+            [str(path) for path in images]
+        ),
+    )
+    monkeypatch.setattr(
+        worker, "render_short_video",
+        lambda paths, voice, **kwargs: (
+            observed.update({"video_format": kwargs.get("video_format")}) or str(video)
+        ),
+    )
+    monkeypatch.setattr(
+        worker, "upload_media_bytes_to_supabase",
+        lambda stream, **kwargs: "https://storage.example.test/long-form.mp4",
+    )
+    with app.app_context():
+        assert worker.render_job(job_id) is True
+        job = db.session.get(FacelessYoutubeRenderJob, job_id)
+        job.video_format = "long"
+        db.session.commit()
+    # Re-run with a persisted long-form job.
+    with app.app_context():
+        assert worker.render_job(job_id) is True
+        job = db.session.get(FacelessYoutubeRenderJob, job_id)
+        assert job.video_format == "long"
+        assert job.status == "completed"
+        assert job.output_video_url == "https://storage.example.test/long-form.mp4"
+    assert observed["aspect_ratio"] == "16:9"
+    assert observed["count"] == 10
+    assert observed["video_format"] == "long"
 
 def test_worker_retries_transient_failure_then_marks_exhausted_job_failed(
     logged_in_client, monkeypatch
