@@ -307,7 +307,7 @@ def generate_short_scenes(visual_prompts: List[str]) -> List[str]:
             try:
                 # Decode one image at a time and discard the full-resolution source.
                 with Image.open(BytesIO(image_bytes)) as source:
-                    source.thumbnail((480, 854), Image.Resampling.LANCZOS)
+                    source.thumbnail((720, 1280), Image.Resampling.LANCZOS)
                     frame = source.convert("RGB")
                     frame.save(img_path, format="JPEG", quality=82, optimize=True)
                     frame.close()
@@ -384,22 +384,19 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
             width, height = branded.size
             overlay = Image.new("RGBA", branded.size, (0, 0, 0, 0))
             draw = ImageDraw.Draw(overlay)
-            bar_height = max(36, int(height * 0.06))
-            draw.rectangle((0, height - bar_height, width, height), fill=(0, 0, 0, 178))
+            # Subtle corner branding; avoid a heavy footer bar on every scene.
             try:
-                font = ImageFont.truetype("DejaVuSans-Bold.ttf", max(12, int(width * 0.028)))
+                font = ImageFont.truetype("DejaVuSans.ttf", max(12, int(width * 0.018)))
             except OSError:
                 font = ImageFont.load_default()
-            watermark = "Created with Afrigen AI  |  afrigen.com.ng"
+            watermark = "afrigen.com.ng"
             bounds = draw.textbbox((0, 0), watermark, font=font)
             text_width = bounds[2] - bounds[0]
             text_height = bounds[3] - bounds[1]
-            draw.text(
-                ((width - text_width) / 2, height - bar_height + (bar_height - text_height) / 2 - bounds[1]),
-                watermark,
-                font=font,
-                fill=(255, 255, 255, 255),
-            )
+            x = width - text_width - int(width * 0.035)
+            y = height - text_height - int(height * 0.035)
+            draw.text((x + 1, y + 1), watermark, font=font, fill=(0, 0, 0, 145))
+            draw.text((x, y), watermark, font=font, fill=(255, 255, 255, 220))
             branded = Image.alpha_composite(branded, overlay).convert("RGB")
             fd_branded, branded_path = tempfile.mkstemp(suffix=f"_branded_{idx}.jpg")
             os.close(fd_branded)
@@ -411,10 +408,10 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
             temp_clips.append(clip_path)
             fps = 15
             zoom_filter = (
-                "scale=500:888:force_original_aspect_ratio=increase,crop=500:888,"
+                "scale=750:1334:force_original_aspect_ratio=increase,crop=750:1334,"
                 "zoompan=z='min(zoom+0.0008,1.12)':d=1:"
                 "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-                f"s=480x854:fps={fps},"
+                f"s=720x1280:fps={fps},"
                 "format=yuv420p"
             )
             cmd = [
@@ -437,7 +434,7 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
 
         if narration.strip():
             words = narration.split()
-            chunks = [" ".join(words[i:i + 6]) for i in range(0, len(words), 6)]
+            chunks = [" ".join(words[i:i + 5]) for i in range(0, len(words), 5)]
             total_words = sum(len(chunk.split()) for chunk in chunks)
             fd_sub, subtitles_path = tempfile.mkstemp(suffix="_captions.srt")
             os.close(fd_sub)
@@ -445,7 +442,7 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
             with open(subtitles_path, "w", encoding="utf-8") as captions:
                 for index, chunk in enumerate(chunks, 1):
                     cursor_end = cursor + total_duration * len(chunk.split()) / total_words
-                    caption = "\n".join(textwrap.wrap(chunk, width=34))
+                    caption = "\n".join(textwrap.wrap(chunk, width=38))
                     captions.write(f"{index}\n{stamp(cursor)} --> {stamp(min(total_duration, cursor_end))}\n{caption}\n\n")
                     cursor = cursor_end
 
@@ -458,7 +455,7 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
             escaped = subtitles_path.replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
             final_cmd += [
                 "-vf",
-                f"subtitles='{escaped}':force_style='FontName=DejaVu Sans,FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=3,Outline=2,Shadow=0,MarginV=72,Alignment=2'",
+                f"subtitles='{escaped}':force_style='FontName=DejaVu Sans,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&HCC000000,BorderStyle=1,Outline=2,Shadow=1,MarginV=150,Alignment=2'",
             ]
         final_cmd += [
             "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1",
