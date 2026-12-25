@@ -210,7 +210,8 @@ def test_render_short_video_uses_low_memory_ffmpeg_settings(tmp_path):
 
     scene = tmp_path / "scene.jpg"
     audio = tmp_path / "voice.mp3"
-    scene.write_bytes(b"scene")
+    from PIL import Image
+    Image.new("RGB", (480, 854), "navy").save(scene)
     audio.write_bytes(b"audio")
     commands = []
 
@@ -234,6 +235,8 @@ def test_render_short_video_uses_low_memory_ffmpeg_settings(tmp_path):
         assert scene_command[scene_command.index("-threads") + 1] == "1"
         assert scene_command[scene_command.index("-preset") + 1] == "ultrafast"
         assert "s=480x854:fps=15" in " ".join(scene_command)
+        assert "drawtext" not in " ".join(scene_command)
+        assert "Created with Afrigen AI" not in " ".join(scene_command)
         assert "-filter_complex_threads" in scene_command
         assert "-c:v" in mux_command
         assert mux_command[mux_command.index("-c:v") + 1] == "libx264"
