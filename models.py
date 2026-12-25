@@ -1914,7 +1914,7 @@ class FacelessYoutubeRenderJob(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
-    topic = db.Column(db.String(500), nullable=False)
+    topic = db.Column(db.Text, nullable=False)
     tone = db.Column(db.String(40), nullable=False, default="documentary")
     script = db.Column(db.Text, nullable=False)
     status = db.Column(db.String(30), nullable=False, default="pending", index=True)
