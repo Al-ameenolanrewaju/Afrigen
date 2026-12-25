@@ -190,10 +190,13 @@ def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
 
     try:
         assert len(paths) == 2
-        assert [call.kwargs for call in generate.call_args_list] == [
-            {"prompt": "scene-one", "aspect_ratio": "9:16"},
-            {"prompt": "scene-two", "aspect_ratio": "9:16"},
-        ]
+        calls = [call.kwargs for call in generate.call_args_list]
+        assert len(calls) == 2
+        for call, scene in zip(calls, ("scene-one", "scene-two")):
+            assert call["prompt"].startswith(scene + ".")
+            assert "No text, letters, numbers" in call["prompt"]
+            assert "browser windows" in call["prompt"]
+            assert call["aspect_ratio"] == "9:16"
         for path in paths:
             with Image.open(path) as image:
                 assert image.size == (720, 1260)
@@ -240,9 +243,8 @@ def test_render_short_video_uses_low_memory_ffmpeg_settings(tmp_path):
         assert "-filter_complex_threads" in scene_command
         assert "-c:v" in mux_command
         assert mux_command[mux_command.index("-c:v") + 1] == "libx264"
-        assert "-vf" in mux_command
-        assert "subtitles=" in mux_command[mux_command.index("-vf") + 1]
-        assert "FontSize=22" in mux_command[mux_command.index("-vf") + 1]
+        assert "-vf" not in mux_command
+        assert "subtitles=" not in " ".join(mux_command)
         assert "-c:a" in mux_command
     finally:
         if os.path.exists(rendered):
