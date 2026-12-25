@@ -448,10 +448,6 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
             "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0",
         ]
         final_cmd += [
-                "-vf",
-                f"subtitles='{escaped}':force_style='FontName=DejaVu Sans,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&HCC000000,BorderStyle=1,Outline=2,Shadow=1,MarginV=150,Alignment=2'",
-            ]
-        final_cmd += [
             "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1",
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
             "-shortest", "-movflags", "+faststart", output_mp4,
