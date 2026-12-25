@@ -240,9 +240,8 @@ def test_render_short_video_uses_low_memory_ffmpeg_settings(tmp_path):
         assert "-filter_complex_threads" in scene_command
         assert "-c:v" in mux_command
         assert mux_command[mux_command.index("-c:v") + 1] == "libx264"
-        assert "-vf" in mux_command
-        assert "subtitles=" in mux_command[mux_command.index("-vf") + 1]
-        assert "FontSize=22" in mux_command[mux_command.index("-vf") + 1]
+        assert "-vf" not in mux_command
+        assert "subtitles=" not in " ".join(mux_command)
         assert "-c:a" in mux_command
     finally:
         if os.path.exists(rendered):
