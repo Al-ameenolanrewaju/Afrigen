@@ -57,7 +57,7 @@ def validate_clean_text(
         return False, f"{field_name} is required."
     if cleaned and min_length and len(cleaned) < min_length:
         return False, f"{field_name} must be at least {min_length} characters."
-    if len(cleaned) > max_length:
+    if max_length is not None and len(cleaned) > max_length:
         return False, f"{field_name} must be {max_length} characters or fewer."
     return True, cleaned
 
