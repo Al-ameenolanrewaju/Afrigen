@@ -574,7 +574,7 @@ def test_render_accepts_open_graph_meta_examples(monkeypatch, logged_in_client):
 <meta property="og:description" content="Full-stack developer" />
 <meta property="og:image" content="https://example.com/preview.jpg" />
 Explain that these tags belong in the page head.'''
-    monkeypatch.setattr("urllib.request.urlopen", lambda *args, **kwargs: None)
+    monkeypatch.setattr("os.getenv", lambda key, default=None: default)
     response = logged_in_client.post(
         "/faceless-youtube/render",
         data={"script": script, "topic": "Open Graph metadata", "video_format": "short", "tone": "documentary"},
