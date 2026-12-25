@@ -90,6 +90,8 @@ def generate_script():
         field_name="Video topic",
         required=True,
         max_length=None,
+        strip_tags=False,
+        allow_meta_tags=True,
     )
     video_format = request.form.get("video_format", "documentary")
     tone = request.form.get("tone", "documentary")

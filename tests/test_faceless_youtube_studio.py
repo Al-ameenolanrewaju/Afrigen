@@ -565,6 +565,33 @@ def test_founding_offer_allocates_slots_atomically_under_postgres_concurrency():
             db.session.commit()
 
 
+def test_script_generation_accepts_open_graph_meta_examples(monkeypatch, logged_in_client):
+    from routes.faceless_youtube import limiter
+    limiter.reset()
+    topic = '''Explain Open Graph metadata with these examples:
+<meta property="og:title" content="My Portfolio" />
+<meta property="og:description" content="Full-stack developer" />
+<meta property="og:image" content="https://example.com/preview.jpg" />'''
+    captured = {}
+
+    def fake_generate_text(model, messages, **kwargs):
+        captured["messages"] = messages
+        return "A script explaining Open Graph metadata."
+
+    monkeypatch.setattr(
+        "routes.faceless_youtube.provider_manager.generate_text",
+        fake_generate_text,
+    )
+    response = logged_in_client.post(
+        "/faceless-youtube/script",
+        data={"topic": topic, "video_format": "short", "tone": "documentary"},
+    )
+    assert response.status_code == 200
+    assert captured["messages"]
+    prompt = "\\n".join(message.get("content", "") for message in captured["messages"])
+    assert '<meta property="og:title"' in prompt
+
+
 def test_script_generation_preserves_topics_longer_than_500_characters(monkeypatch, logged_in_client):
     from routes.faceless_youtube import limiter
     limiter.reset()
