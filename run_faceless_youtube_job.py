@@ -77,6 +77,9 @@ def _validate_plan(plan, video_format):
     prompts = [prompt for prompt in prompts if prompt]
     if len(prompts) < min_scenes:
         raise ValueError("The production plan contains too few usable visual prompts.")
+    normalized = [re.sub(r"[^a-z0-9]+", " ", prompt.lower()).strip() for prompt in prompts]
+    if len(set(normalized)) < min_scenes:
+        raise ValueError("The production plan repeats visual prompts; every scene must be distinct.")
     return narration, prompts
 
 
@@ -188,8 +191,12 @@ def render_job(job_id):
         job.progress = 35
         db.session.commit()
         scene_paths = generate_short_scenes(prompts, aspect_ratio="16:9" if job.video_format == "long" else "9:16")
-        if len(scene_paths) < 3:
-            raise RuntimeError("Not enough scene images were generated.")
+        required_scenes = 10 if job.video_format == "long" else 8
+        if len(scene_paths) < required_scenes:
+            raise RuntimeError(
+                f"Only {len(scene_paths)} scenes passed visual validation; "
+                f"{required_scenes} are required. The render will not use fallback or repeated imagery."
+            )
         job.progress = 65
         db.session.commit()
         video_path = render_short_video(scene_paths, audio_path, narration=narration, video_format=job.video_format)
