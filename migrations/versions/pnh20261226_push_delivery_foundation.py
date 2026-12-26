@@ -17,7 +17,8 @@ def upgrade():
     # than by an earlier Alembic revision. Create it here when migrating a
     # fresh database; preserve the existing table on already-running installs.
     bind = op.get_bind()
-    if not sa.inspect(bind).has_table("push_subscriptions"):
+    created_push_subscriptions = not sa.inspect(bind).has_table("push_subscriptions")
+    if created_push_subscriptions:
         op.create_table(
             "push_subscriptions",
             sa.Column("id", sa.Integer(), primary_key=True),
@@ -83,7 +84,10 @@ def upgrade():
     # The Flask backend connects with its trusted server/owner role. Supabase
     # public API roles must not be able to read device endpoints or delivery data.
     if op.get_bind().dialect.name == "postgresql":
-        for table in ("notification_preferences", "push_delivery_outbox", "push_delivery_attempts"):
+        protected_tables = ["notification_preferences", "push_delivery_outbox", "push_delivery_attempts"]
+        if created_push_subscriptions:
+            protected_tables.append("push_subscriptions")
+        for table in protected_tables:
             op.execute(sa.text(f'ALTER TABLE public."{table}" ENABLE ROW LEVEL SECURITY'))
             op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM anon'))
             op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM authenticated'))
