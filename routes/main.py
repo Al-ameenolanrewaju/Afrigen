@@ -4775,6 +4775,70 @@ def api_notifications_read_all():
     return jsonify({'ok': True, 'updated': updated})
 
 
+@main.route('/admin/notification-deliveries')
+@admin_required
+@limiter.exempt
+def admin_notification_deliveries():
+    """Show admin-only push delivery queue, provider outcomes, and reasons."""
+    from sqlalchemy import func, or_
+    from models import PushDeliveryOutbox, PushDeliveryAttempt
+
+    status_filter = (request.args.get("status") or "").strip().lower()
+    if status_filter not in ("queued", "sending", "sent", "skipped", "failed"):
+        status_filter = ""
+    search = (request.args.get("q") or "").strip()[:120]
+    page = max(1, request.args.get("page", 1, type=int))
+    per_page = 30
+
+    counts = dict(
+        db.session.query(PushDeliveryOutbox.status, func.count(PushDeliveryOutbox.id))
+        .group_by(PushDeliveryOutbox.status).all()
+    )
+    base_query = (
+        db.session.query(PushDeliveryOutbox, Notification, User)
+        .join(Notification, Notification.id == PushDeliveryOutbox.notification_id)
+        .join(User, User.id == PushDeliveryOutbox.user_id)
+    )
+    if status_filter:
+        base_query = base_query.filter(PushDeliveryOutbox.status == status_filter)
+    if search:
+        pattern = "%" + search.replace("%", "\\%").replace("_", "\\_") + "%"
+        base_query = base_query.filter(or_(
+            Notification.title.ilike(pattern, escape="\\"),
+            Notification.message.ilike(pattern, escape="\\"),
+            User.email.ilike(pattern, escape="\\"),
+            User.username.ilike(pattern, escape="\\"),
+        ))
+
+    pagination = base_query.order_by(
+        PushDeliveryOutbox.created_at.desc(), PushDeliveryOutbox.id.desc()
+    ).paginate(page=page, per_page=per_page, error_out=False)
+    outbox_ids = [row[0].id for row in pagination.items]
+    attempt_stats = {}
+    if outbox_ids:
+        for outbox_id, total, accepted, failed in (
+            db.session.query(
+                PushDeliveryAttempt.outbox_id,
+                func.count(PushDeliveryAttempt.id),
+                func.sum(func.case((PushDeliveryAttempt.outcome == "accepted", 1), else_=0)),
+                func.sum(func.case((PushDeliveryAttempt.outcome.in_(("failed", "expired")), 1), else_=0)),
+            ).filter(PushDeliveryAttempt.outbox_id.in_(outbox_ids))
+            .group_by(PushDeliveryAttempt.outbox_id).all()
+        ):
+            attempt_stats[outbox_id] = {
+                "total": total or 0, "accepted": accepted or 0, "failed": failed or 0
+            }
+
+    return render_template(
+        "main/notification_deliveries.html",
+        pagination=pagination,
+        counts=counts,
+        status_filter=status_filter,
+        search=search,
+        attempt_stats=attempt_stats,
+    )
+
+
 @main.route('/admin/notifications/send', methods=['POST'])
 @main.route('/admin/notifications/broadcast', methods=['POST'])
 @admin_required
