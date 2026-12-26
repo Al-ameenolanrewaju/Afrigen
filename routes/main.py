@@ -4820,8 +4820,8 @@ def admin_notification_deliveries():
             db.session.query(
                 PushDeliveryAttempt.outbox_id,
                 func.count(PushDeliveryAttempt.id),
-                func.sum(func.case((PushDeliveryAttempt.outcome == "accepted", 1), else_=0)),
-                func.sum(func.case((PushDeliveryAttempt.outcome.in_(("failed", "expired")), 1), else_=0)),
+                func.count(PushDeliveryAttempt.id).filter(PushDeliveryAttempt.outcome == "accepted"),
+                func.count(PushDeliveryAttempt.id).filter(PushDeliveryAttempt.outcome.in_(("failed", "expired"))),
             ).filter(PushDeliveryAttempt.outbox_id.in_(outbox_ids))
             .group_by(PushDeliveryAttempt.outbox_id).all()
         ):
