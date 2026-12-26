@@ -504,9 +504,12 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
             "-f", "concat", "-safe", "0", "-i", list_path,
             "-i", audio_path, "-map", "0:v:0", "-map", "1:a:0",
         ]
+        # Enforce delivery aspect ratio at final mux to prevent square output.
         final_cmd += [
+            "-vf", f"scale={target_width}:{target_height}:force_original_aspect_ratio=increase,"
+                   f"crop={target_width}:{target_height},setsar=1",
             "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1",
-            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
             "-shortest", "-movflags", "+faststart", output_mp4,
         ]
         result = subprocess.run(final_cmd, capture_output=True, text=True, timeout=240)
