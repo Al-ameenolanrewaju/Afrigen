@@ -335,6 +335,7 @@ content="Create professional media and stories in one unified creative environme
             });
         }
     </script>
+    {% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='js/push-notifications.js') }}" defer></script>{% endif %}
     <script src="{{ url_for('static', filename='js/notifications.js') }}" defer></script>
 </body>
 </html>
