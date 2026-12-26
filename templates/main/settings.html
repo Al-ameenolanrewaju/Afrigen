@@ -110,6 +110,11 @@
                     </div>
                     <div class="card-body">
                         <p class="text-muted small mb-3">Choose which Afrigen updates can appear on this device. These settings do not change your in-app notification history.</p>
+                        <div class="mb-4 p-3 rounded border border-secondary">
+                            <h6 class="text-white mb-2">This device</h6>
+                            <div id="pushDeviceStatus" class="small text-muted mb-3" role="status" aria-live="polite">Checking this device…</div>
+                            <button type="button" id="enablePushOnDevice" class="btn btn-primary rounded-pill px-4">Enable / reconnect this phone</button>
+                        </div>
                         <div id="pushPreferenceStatus" class="small text-muted mb-3" role="status" aria-live="polite">Loading your notification preferences…</div>
                         <div id="pushPreferenceControls">
                             <div class="form-check form-switch mb-3">
@@ -273,6 +278,31 @@ document.addEventListener('DOMContentLoaded', function () {
 
 <script>
 document.addEventListener('DOMContentLoaded', async function () {
+    const deviceStatus = document.getElementById('pushDeviceStatus');
+    const deviceButton = document.getElementById('enablePushOnDevice');
+    async function refreshDeviceStatus() {
+        if (!deviceStatus || !window.AfrigenPushNotifications) return;
+        const result = await window.AfrigenPushNotifications.getStatus();
+        deviceStatus.textContent = result.message;
+        if (deviceButton) deviceButton.textContent = result.state === 'subscribed' ? 'Reconnect this phone' : 'Enable / reconnect this phone';
+    }
+    if (deviceButton) {
+        deviceButton.addEventListener('click', async function () {
+            deviceButton.disabled = true;
+            deviceButton.textContent = 'Connecting…';
+            if (deviceStatus) deviceStatus.textContent = 'Requesting permission and registering this device…';
+            try {
+                const result = await window.AfrigenPushNotifications.enable();
+                if (deviceStatus) deviceStatus.textContent = result.message;
+            } catch (error) {
+                if (deviceStatus) deviceStatus.textContent = error.message || 'Could not connect this device. Please try again.';
+            } finally {
+                deviceButton.disabled = false;
+                deviceButton.textContent = 'Enable / reconnect this phone';
+            }
+        });
+        refreshDeviceStatus();
+    }
     const status = document.getElementById('pushPreferenceStatus');
     const save = document.getElementById('savePushPreferences');
     const fields = Array.from(document.querySelectorAll('[data-push-preference]'));
