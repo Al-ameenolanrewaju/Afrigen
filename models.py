@@ -976,7 +976,7 @@ class NotificationPreference(db.Model):
     """Per-user delivery preferences; critical security alerts are never muted."""
     __tablename__ = "notification_preferences"
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True)
     account_security = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     ai_generation = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     youtube_studio = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
