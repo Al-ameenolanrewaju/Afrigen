@@ -992,7 +992,7 @@ class NotificationPreference(db.Model):
 class PushDeliveryOutbox(db.Model):
     """Durable, idempotent queue entry for a newly-created in-app notification."""
     __tablename__ = "push_delivery_outbox"
-    id = db.Column(db.BigInteger, primary_key=True)
+    id = db.Column(db.Integer, primary_key=True)
     notification_id = db.Column(db.Integer, db.ForeignKey("notifications.id", ondelete="CASCADE"), nullable=False, unique=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     status = db.Column(db.String(20), nullable=False, default="queued", server_default="queued")
@@ -1011,8 +1011,8 @@ class PushDeliveryOutbox(db.Model):
 class PushDeliveryAttempt(db.Model):
     """Auditable provider attempt; never stores VAPID secrets or raw payloads."""
     __tablename__ = "push_delivery_attempts"
-    id = db.Column(db.BigInteger, primary_key=True)
-    outbox_id = db.Column(db.BigInteger, db.ForeignKey("push_delivery_outbox.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = db.Column(db.Integer, primary_key=True)
+    outbox_id = db.Column(db.Integer, db.ForeignKey("push_delivery_outbox.id", ondelete="CASCADE"), nullable=False, index=True)
     subscription_id = db.Column(db.Integer, db.ForeignKey("push_subscriptions.id", ondelete="SET NULL"), nullable=True, index=True)
     outcome = db.Column(db.String(20), nullable=False)
     http_status = db.Column(db.Integer, nullable=True)
