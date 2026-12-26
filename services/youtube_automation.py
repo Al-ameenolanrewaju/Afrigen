@@ -330,61 +330,93 @@ def generate_long_voiceover(script: str, voice: str = "en-NG-AbeoNeural") -> str
 # Zero-Cost Visual Generation (Cloudflare Workers AI FLUX.1 Schnell)
 # ---------------------------------------------------------------------------
 def generate_short_scenes(visual_prompts: List[str], aspect_ratio: str = "9:16") -> List[str]:
-    """Generate vertical or widescreen scenes and downscale immediately."""
+    """Generate distinct cinematic scenes and reject blank, malformed, or duplicate outputs."""
     from io import BytesIO
-    from PIL import Image
+    from PIL import Image, ImageStat
     import gc
+    import hashlib
     from services.cloudflare_ai import generate_cloudflare_image
 
     scene_image_paths = []
+    accepted_fingerprints = set()
+    target_size = (1280, 720) if aspect_ratio == "16:9" else (720, 1280)
+
     for idx, prompt in enumerate(visual_prompts):
-        image_bytes = None
-        try:
-            clean_prompt = (
-                f"{prompt}. Create a clean cinematic documentary image, with the subject clearly framed. "
-                "No text, letters, numbers, subtitles, captions, logos, watermarks, interface elements, "
-                "browser windows, signs, labels, symbols, badges, or graphic overlays. "
-                f"Keep important subjects away from the extreme edges; composition {aspect_ratio}."
-            )
-            result = generate_cloudflare_image(prompt=clean_prompt, aspect_ratio=aspect_ratio)
-            image_bytes = result.get("image_bytes")
-            if not image_bytes and result.get("image_url"):
-                resp = requests.get(result["image_url"], timeout=30)
-                if resp.ok:
-                    image_bytes = resp.content
-                resp.close()
-
-            if not image_bytes:
-                logger.warning(
-                    "[YouTube Automation] Scene %s returned no image bytes: %s",
-                    idx, result.get("error")
-                )
-                continue
-
-            fd, img_path = tempfile.mkstemp(suffix=f"_scene_{idx}.jpg")
-            os.close(fd)
-            try:
-                # Decode one image at a time and discard the full-resolution source.
-                with Image.open(BytesIO(image_bytes)) as source:
-                    source.thumbnail((1280, 720) if aspect_ratio == "16:9" else (720, 1280), Image.Resampling.LANCZOS)
-                    frame = source.convert("RGB")
-                    frame.save(img_path, format="JPEG", quality=82, optimize=True)
-                    frame.close()
-                if os.path.getsize(img_path) == 0:
-                    raise RuntimeError("Downscaled scene image is empty.")
-                scene_image_paths.append(img_path)
-            except Exception:
-                if os.path.exists(img_path):
-                    os.remove(img_path)
-                raise
-        except Exception:
-            logger.exception("[YouTube Automation] Error generating/downscaling scene %s", idx)
-        finally:
+        accepted_path = None
+        last_error = None
+        for attempt in range(1, 3):
             image_bytes = None
-            gc.collect()
+            try:
+                clean_prompt = (
+                    f"{prompt}. Create one photorealistic cinematic documentary shot. "
+                    "Make this scene visually distinct from other scenes: use a different camera angle, "
+                    "subject distance, environment, and composition appropriate to this exact story beat. "
+                    "Show a clear identifiable subject and rich natural detail, with balanced exposure. "
+                    "Do not create a collage, split screen, poster, infographic, screenshot, code, "
+                    "computer interface, payment alert, text, letters, numbers, subtitles, logos, "
+                    "watermarks, signs, labels, or graphic overlays. "
+                    f"Compose natively for {aspect_ratio}; keep the main subject inside safe margins."
+                    + (" Use a noticeably different composition and camera viewpoint." if attempt == 2 else "")
+                )
+                result = generate_cloudflare_image(prompt=clean_prompt, aspect_ratio=aspect_ratio)
+                image_bytes = result.get("image_bytes")
+                if not image_bytes and result.get("image_url"):
+                    resp = requests.get(result["image_url"], timeout=30)
+                    try:
+                        if resp.ok:
+                            image_bytes = resp.content
+                    finally:
+                        resp.close()
+                if not image_bytes:
+                    raise RuntimeError(str(result.get("error") or "Image provider returned no image bytes"))
 
-    if not scene_image_paths:
-        raise RuntimeError("Could not generate any scene images from Cloudflare Workers AI.")
+                with Image.open(BytesIO(image_bytes)) as source:
+                    source.load()
+                    if source.width < 256 or source.height < 256:
+                        raise RuntimeError("Generated scene resolution is too small.")
+                    frame = source.convert("RGB")
+                    frame.thumbnail(target_size, Image.Resampling.LANCZOS)
+                    stats = ImageStat.Stat(frame.convert("L"))
+                    mean_luma = stats.mean[0]
+                    std_luma = stats.stddev[0]
+                    if mean_luma < 18 or mean_luma > 242 or std_luma < 12:
+                        raise RuntimeError("Generated scene is blank, severely under/overexposed, or lacks visual detail.")
+                    # A normalized thumbnail fingerprint catches exact and near-identical repeated frames.
+                    fingerprint_image = frame.resize((16, 16), Image.Resampling.LANCZOS).convert("L")
+                    fingerprint = hashlib.sha256(fingerprint_image.tobytes()).hexdigest()
+                    if fingerprint in accepted_fingerprints:
+                        raise RuntimeError("Generated scene duplicates an earlier scene.")
+                    fd, img_path = tempfile.mkstemp(suffix=f"_scene_{idx}.jpg")
+                    os.close(fd)
+                    frame.save(img_path, format="JPEG", quality=88, optimize=True)
+                    frame.close()
+                    if os.path.getsize(img_path) < 5000:
+                        os.remove(img_path)
+                        raise RuntimeError("Generated scene file is suspiciously small.")
+                    accepted_fingerprints.add(fingerprint)
+                    accepted_path = img_path
+                    break
+            except Exception as exc:
+                last_error = str(exc)
+                logger.warning("[YouTube Automation] Rejecting scene %s attempt %s: %s", idx + 1, attempt, last_error)
+            finally:
+                image_bytes = None
+                gc.collect()
+
+        if accepted_path:
+            scene_image_paths.append(accepted_path)
+        else:
+            logger.error("[YouTube Automation] Scene %s failed quality validation: %s", idx + 1, last_error)
+
+    minimum = 10 if aspect_ratio == "16:9" else 8
+    if len(scene_image_paths) < minimum:
+        for path in scene_image_paths:
+            if os.path.exists(path):
+                os.remove(path)
+        raise RuntimeError(
+            f"Only {len(scene_image_paths)} of {len(visual_prompts)} scenes passed visual quality checks; "
+            f"at least {minimum} distinct scenes are required. Render was stopped rather than using poor visuals."
+        )
     return scene_image_paths
 
 
