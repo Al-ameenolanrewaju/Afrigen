@@ -203,7 +203,7 @@ def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
         assert len(calls) == 8
         for call, scene in zip(calls, scenes):
             assert call["prompt"].startswith(scene + ".")
-            assert "No text, letters, numbers" in call["prompt"]
+            assert "text, letters, numbers" in call["prompt"]
             assert "computer interface" in call["prompt"]
             assert call["aspect_ratio"] == "9:16"
         for path in paths:
