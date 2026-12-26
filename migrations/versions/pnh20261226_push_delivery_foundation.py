@@ -81,30 +81,37 @@ def upgrade():
     op.create_index("ix_push_delivery_attempts_outbox_id", "push_delivery_attempts", ["outbox_id"])
     op.create_index("ix_push_delivery_attempts_subscription_id", "push_delivery_attempts", ["subscription_id"])
 
-    # The Flask backend connects with its trusted server/owner role. Supabase
-    # public API roles must not be able to read device endpoints or delivery data.
-    if op.get_bind().dialect.name == "postgresql":
+    # Supabase defines these API roles, but disposable PostgreSQL and local
+    # installations do not. Apply grants/policies only for roles that exist.
+    if bind.dialect.name == "postgresql":
+        role_rows = bind.execute(sa.text(
+            "SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role')"
+        )).scalars().all()
+        roles = set(role_rows)
         protected_tables = ["notification_preferences", "push_delivery_outbox", "push_delivery_attempts"]
         if created_push_subscriptions:
             protected_tables.append("push_subscriptions")
         for table in protected_tables:
             op.execute(sa.text(f'ALTER TABLE public."{table}" ENABLE ROW LEVEL SECURITY'))
-            op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM anon'))
-            op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM authenticated'))
-            op.execute(sa.text(f'GRANT ALL ON TABLE public."{table}" TO service_role'))
-            op.execute(sa.text(f'GRANT USAGE, SELECT ON SEQUENCE public."{table}_id_seq" TO service_role'))
-            op.execute(sa.text(
-                f'CREATE POLICY "{table}_service_role_all" ON public."{table}" '
-                'FOR ALL TO service_role USING (true) WITH CHECK (true)'
-            ))
-            op.execute(sa.text(
-                f'CREATE POLICY "{table}_deny_anon" ON public."{table}" '
-                'FOR ALL TO anon USING (false) WITH CHECK (false)'
-            ))
-            op.execute(sa.text(
-                f'CREATE POLICY "{table}_deny_authenticated" ON public."{table}" '
-                'FOR ALL TO authenticated USING (false) WITH CHECK (false)'
-            ))
+            if "anon" in roles:
+                op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM anon'))
+                op.execute(sa.text(
+                    f'CREATE POLICY "{table}_deny_anon" ON public."{table}" '
+                    'FOR ALL TO anon USING (false) WITH CHECK (false)'
+                ))
+            if "authenticated" in roles:
+                op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM authenticated'))
+                op.execute(sa.text(
+                    f'CREATE POLICY "{table}_deny_authenticated" ON public."{table}" '
+                    'FOR ALL TO authenticated USING (false) WITH CHECK (false)'
+                ))
+            if "service_role" in roles:
+                op.execute(sa.text(f'GRANT ALL ON TABLE public."{table}" TO service_role'))
+                op.execute(sa.text(f'GRANT USAGE, SELECT ON SEQUENCE public."{table}_id_seq" TO service_role'))
+                op.execute(sa.text(
+                    f'CREATE POLICY "{table}_service_role_all" ON public."{table}" '
+                    'FOR ALL TO service_role USING (true) WITH CHECK (true)'
+                ))
 
 
 def downgrade():
