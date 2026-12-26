@@ -1,0 +1,102 @@
+"""Add durable push delivery tables and restrict their API exposure.
+
+Revision ID: pnh20261226
+Revises: ytlf20261225
+"""
+from alembic import op
+import sqlalchemy as sa
+
+revision = "pnh20261226"
+down_revision = "ytlf20261225"
+branch_labels = None
+depends_on = None
+
+
+def upgrade():
+    op.create_table(
+        "notification_preferences",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("account_security", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("ai_generation", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("youtube_studio", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("newsletter_studio", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("social_media", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("billing_credits", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("afrigen_announcements", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.UniqueConstraint("user_id", name="uq_notification_preferences_user_id"),
+    )
+    op.create_index("ix_notification_preferences_user_id", "notification_preferences", ["user_id"])
+
+    op.create_table(
+        "push_delivery_outbox",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("notification_id", sa.Integer(), sa.ForeignKey("notifications.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("status", sa.String(length=20), nullable=False, server_default="queued"),
+        sa.Column("attempts", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("max_attempts", sa.Integer(), nullable=False, server_default="8"),
+        sa.Column("available_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column("locked_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("last_error", sa.Text(), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.UniqueConstraint("notification_id", name="uq_push_delivery_outbox_notification_id"),
+    )
+    op.create_index("ix_push_delivery_outbox_user_id", "push_delivery_outbox", ["user_id"])
+    op.create_index("ix_push_delivery_outbox_available_at", "push_delivery_outbox", ["available_at"])
+    op.create_index("ix_push_delivery_outbox_status_available", "push_delivery_outbox", ["status", "available_at"])
+
+    op.create_table(
+        "push_delivery_attempts",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("outbox_id", sa.Integer(), sa.ForeignKey("push_delivery_outbox.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("subscription_id", sa.Integer(), sa.ForeignKey("push_subscriptions.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("outcome", sa.String(length=20), nullable=False),
+        sa.Column("http_status", sa.Integer(), nullable=True),
+        sa.Column("error_code", sa.String(length=80), nullable=True),
+        sa.Column("attempted_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+    )
+    op.create_index("ix_push_delivery_attempts_outbox_id", "push_delivery_attempts", ["outbox_id"])
+    op.create_index("ix_push_delivery_attempts_subscription_id", "push_delivery_attempts", ["subscription_id"])
+
+    # The Flask backend connects with its trusted server/owner role. Supabase
+    # public API roles must not be able to read device endpoints or delivery data.
+    if op.get_bind().dialect.name == "postgresql":
+        for table in ("notification_preferences", "push_delivery_outbox", "push_delivery_attempts"):
+            op.execute(sa.text(f'ALTER TABLE public."{table}" ENABLE ROW LEVEL SECURITY'))
+            op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM anon'))
+            op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM authenticated'))
+            op.execute(sa.text(f'GRANT ALL ON TABLE public."{table}" TO service_role'))
+            op.execute(sa.text(
+                f'CREATE POLICY "{table}_service_role_all" ON public."{table}" '
+                'FOR ALL TO service_role USING (true) WITH CHECK (true)'
+            ))
+            op.execute(sa.text(
+                f'CREATE POLICY "{table}_deny_anon" ON public."{table}" '
+                'FOR ALL TO anon USING (false) WITH CHECK (false)'
+            ))
+            op.execute(sa.text(
+                f'CREATE POLICY "{table}_deny_authenticated" ON public."{table}" '
+                'FOR ALL TO authenticated USING (false) WITH CHECK (false)'
+            ))
+
+
+def downgrade():
+    if op.get_bind().dialect.name == "postgresql":
+        for table in ("push_delivery_attempts", "push_delivery_outbox", "notification_preferences"):
+            op.execute(sa.text(f'DROP POLICY IF EXISTS "{table}_deny_authenticated" ON public."{table}"'))
+            op.execute(sa.text(f'DROP POLICY IF EXISTS "{table}_deny_anon" ON public."{table}"'))
+            op.execute(sa.text(f'DROP POLICY IF EXISTS "{table}_service_role_all" ON public."{table}"'))
+    op.drop_index("ix_push_delivery_attempts_subscription_id", table_name="push_delivery_attempts")
+    op.drop_index("ix_push_delivery_attempts_outbox_id", table_name="push_delivery_attempts")
+    op.drop_table("push_delivery_attempts")
+    op.drop_index("ix_push_delivery_outbox_status_available", table_name="push_delivery_outbox")
+    op.drop_index("ix_push_delivery_outbox_available_at", table_name="push_delivery_outbox")
+    op.drop_index("ix_push_delivery_outbox_user_id", table_name="push_delivery_outbox")
+    op.drop_table("push_delivery_outbox")
+    op.drop_index("ix_notification_preferences_user_id", table_name="notification_preferences")
+    op.drop_table("notification_preferences")
