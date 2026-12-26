@@ -2,7 +2,7 @@
 import pytest
 from unittest.mock import patch
 from app import app
-from models import db, User, Notification
+from models import db, User, Notification, PushDeliveryOutbox
 
 
 @pytest.fixture(autouse=True)
@@ -60,6 +60,11 @@ def test_admin_broadcast_notification():
             assert notifs1[0].message == "New AI models are now available in your studio workspace."
             assert notifs1[0].link == "/dashboard"
             assert notifs1[0].is_read is False
+            # Every newly-created in-app notification is transactionally queued for push.
+            push_rows = PushDeliveryOutbox.query.filter_by(notification_id=notifs1[0].id).all()
+            assert len(push_rows) == 1
+            assert push_rows[0].user_id == user1.id
+            assert push_rows[0].status == "queued"
 
 
 def test_admin_send_notification_to_plan():
@@ -89,6 +94,10 @@ def test_admin_send_notification_to_plan():
             notif_dir = Notification.query.filter_by(user_id=director_user.id, title="Exclusive Director Update").first()
             assert notif_dir is not None
             assert notif_dir.type == "promo"
+            push_row = PushDeliveryOutbox.query.filter_by(notification_id=notif_dir.id).first()
+            assert push_row is not None
+            assert push_row.user_id == director_user.id
+            assert push_row.status == "queued"
 
             # Free user does NOT receive it
             notif_free = Notification.query.filter_by(user_id=free_user.id, title="Exclusive Director Update").first()
@@ -124,6 +133,10 @@ def test_admin_send_notification_single_user():
             assert notif.type == "success"
             assert notif.message == "We have credited your account with 50 bonus credits."
             assert notif.is_read is False
+            push_row = PushDeliveryOutbox.query.filter_by(notification_id=notif.id).first()
+            assert push_row is not None
+            assert push_row.user_id == target_user.id
+            assert push_row.status == "queued"
 
 
 def test_non_admin_cannot_send_notifications():
