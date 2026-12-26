@@ -38,11 +38,11 @@ def utcnow():
 
 def _extract_json_object(raw_text):
     """Extract one JSON object from model output, tolerating fences and prose."""
-    text = str(raw_text or "").strip().lstrip("\\ufeff")
+    text = str(raw_text or "").strip().lstrip("\ufeff")
     if not text:
         raise ValueError("The AI provider returned an empty production plan.")
-    text = re.sub(r"^\\s*```(?:json)?\\s*", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"\\s*```\\s*$", "", text)
+    text = re.sub(r"^\s*```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s*```\s*$", "", text)
     decoder = json.JSONDecoder()
     start = text.find("{")
     if start < 0:
@@ -51,7 +51,7 @@ def _extract_json_object(raw_text):
         value, _end = decoder.raw_decode(text[start:])
     except json.JSONDecodeError:
         # Some providers emit harmless trailing commas before closing braces.
-        candidate = re.sub(r",\\s*([}\\]])", r"\\1", text[start:])
+        candidate = re.sub(r",\s*([}\]])", r"\1", text[start:])
         value, _end = decoder.raw_decode(candidate)
     if not isinstance(value, dict):
         raise ValueError("The generated production plan must be a JSON object.")
@@ -93,7 +93,7 @@ def generate_validated_plan(job):
         repair = (
             ""
             if attempt == 1
-            else f"\\nYour previous response was invalid ({last_error}). Regenerate the COMPLETE plan. "
+            else f"\nYour previous response was invalid ({last_error}). Regenerate the COMPLETE plan. "
                  "Return strict JSON only: no markdown, no commentary, no trailing commas."
         )
         plan_text = provider_manager.generate_text(
