@@ -308,6 +308,9 @@ if enable_scheduler:
 
 db.init_app(app)
 
+from services.push_notifications import register_push_notification_hooks
+register_push_notification_hooks()
+
 # Register transactional capture after Flask-SQLAlchemy has initialized its session factory.
 from services.admin_telegram_outbox import register_financial_event_capture
 register_financial_event_capture()
