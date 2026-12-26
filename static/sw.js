@@ -1,4 +1,4 @@
-const CACHE_NAME = 'afrigen-pwa-v1';
+const CACHE_NAME = 'afrigen-pwa-v2';
 const OFFLINE_URL = '/offline';
 
 const ASSETS_TO_CACHE = [
