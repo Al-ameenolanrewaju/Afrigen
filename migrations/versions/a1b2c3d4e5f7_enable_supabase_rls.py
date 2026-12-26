@@ -54,6 +54,7 @@ ALL_TABLES = (
     "campaign_analytics",
     "newsletter_campaigns",
     "notifications",
+    "push_subscriptions",
     "drama_series",
     "drama_characters",
     "drama_episodes",
