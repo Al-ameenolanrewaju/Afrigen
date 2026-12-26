@@ -1,13 +1,12 @@
-"""GitHub Actions worker for durable Faceless YouTube Short renders.
+"""GitHub Actions worker for durable Faceless YouTube renders.
 
-This process runs on GitHub-hosted runners, never in the Render web process.
-It claims one database job, renders with Cloudflare + Edge TTS + FFmpeg,
-uploads the MP4 to Supabase Storage, and persists the result.
+Claims one database job, generates a validated production plan, renders with
+Cloudflare + Edge TTS + FFmpeg, uploads the MP4, and persists the result.
 """
 import json
 import logging
 import os
-import tempfile
+import re
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, or_, update
@@ -28,12 +27,101 @@ from services.media_storage import upload_media_bytes_to_supabase
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("afrigen.faceless_youtube.github_worker")
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = 5
+MAX_PLAN_GENERATIONS = 3
 STALE_MINUTES = 45
 
 
 def utcnow():
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _extract_json_object(raw_text):
+    """Extract one JSON object from model output, tolerating fences and prose."""
+    text = str(raw_text or "").strip().lstrip("\\ufeff")
+    if not text:
+        raise ValueError("The AI provider returned an empty production plan.")
+    text = re.sub(r"^\\s*```(?:json)?\\s*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\\s*```\\s*$", "", text)
+    decoder = json.JSONDecoder()
+    start = text.find("{")
+    if start < 0:
+        raise ValueError("The AI provider did not return a JSON object.")
+    try:
+        value, _end = decoder.raw_decode(text[start:])
+    except json.JSONDecodeError:
+        # Some providers emit harmless trailing commas before closing braces.
+        candidate = re.sub(r",\\s*([}\\]])", r"\\1", text[start:])
+        value, _end = decoder.raw_decode(candidate)
+    if not isinstance(value, dict):
+        raise ValueError("The generated production plan must be a JSON object.")
+    return value
+
+
+def _validate_plan(plan, video_format):
+    if not isinstance(plan, dict):
+        raise ValueError("The generated production plan must be an object.")
+    narration = str(plan.get("narration") or "").strip()
+    scenes = plan.get("scenes")
+    min_scenes, max_scenes = (10, 14) if video_format == "long" else (3, 5)
+    max_narration_chars = 24000 if video_format == "long" else 5000
+    if not narration or len(narration) > max_narration_chars:
+        raise ValueError("The generated narration was empty or exceeded the allowed length.")
+    if not isinstance(scenes, list) or not min_scenes <= len(scenes) <= max_scenes:
+        raise ValueError(f"The production plan requires {min_scenes}–{max_scenes} visual scenes.")
+    prompts = [
+        str(item.get("visual_prompt") or item.get("prompt") or item.get("description") or "").strip()[:1200]
+        if isinstance(item, dict) else str(item).strip()[:1200]
+        for item in scenes
+    ]
+    prompts = [prompt for prompt in prompts if prompt]
+    if len(prompts) < min_scenes:
+        raise ValueError("The production plan contains too few usable visual prompts.")
+    return narration, prompts
+
+
+def generate_validated_plan(job):
+    is_long = job.video_format == "long"
+    scene_rule = (
+        "For a long-form 8–12 minute video, provide a complete 1,000–1,600 word narration "
+        "and 10–14 distinct visual prompts in story order."
+        if is_long else
+        "For a Short, use concise narration and 3 to 5 distinct visual prompts."
+    )
+    last_error = None
+    for attempt in range(1, MAX_PLAN_GENERATIONS + 1):
+        repair = (
+            ""
+            if attempt == 1
+            else f"\\nYour previous response was invalid ({last_error}). Regenerate the COMPLETE plan. "
+                 "Return strict JSON only: no markdown, no commentary, no trailing commas."
+        )
+        plan_text = provider_manager.generate_text(
+            "AI Assistant",
+            [
+                {"role": "system", "content": (
+                    "Convert the supplied original YouTube script into a production plan. "
+                    "Return exactly one valid JSON object with string fields title, description, narration "
+                    "and a scenes array of visual prompt strings. Escape quotes and newlines correctly. "
+                    + scene_rule + " No markdown fences or text outside JSON."
+                )},
+                {"role": "user", "content": job.script + repair},
+            ],
+            user=job.user,
+            max_tokens=6000 if is_long else 1800,
+            temperature=0.2,
+        )
+        try:
+            plan = _extract_json_object(plan_text)
+            _validate_plan(plan, job.video_format)
+            return plan
+        except (ValueError, json.JSONDecodeError) as exc:
+            last_error = str(exc)
+            logger.warning(
+                "Faceless YouTube job %s returned an invalid plan (generation %s/%s): %s",
+                job.id, attempt, MAX_PLAN_GENERATIONS, last_error,
+            )
+    raise ValueError(f"Could not generate a valid production plan after {MAX_PLAN_GENERATIONS} attempts: {last_error}")
 
 
 def claim_one_job():
@@ -91,36 +179,8 @@ def render_job(job_id):
     scene_paths = []
     video_path = None
     try:
-        user = job.user
-        plan_text = provider_manager.generate_text(
-            "AI Assistant",
-            [
-                {"role": "system", "content": (
-                    "Convert the supplied original YouTube script into a production plan. "
-                    "Return ONLY valid JSON with title, description, narration, scenes. "
-                    + ("For a long-form 8–12 minute video, provide a complete 1,000–1,600 word narration and 10–14 distinct visual prompts in story order. "
-                       if job.video_format == "long" else "For a Short, use concise narration and 3 to 5 visual prompts. ")
-                    + "No markdown fences."
-                )},
-                {"role": "user", "content": job.script},
-            ],
-            user=user,
-            max_tokens=6000 if job.video_format == "long" else 1800,
-            temperature=0.35,
-        )
-        cleaned = plan_text.strip()
-        if cleaned.startswith("```"):
-            cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
-        plan = json.loads(cleaned)
-        narration = str(plan.get("narration") or "").strip()
-        scenes = plan.get("scenes")
-        min_scenes, max_scenes = (10, 14) if job.video_format == "long" else (3, 5)
-        max_narration_chars = 24000 if job.video_format == "long" else 5000
-        if not narration or len(narration) > max_narration_chars or not isinstance(scenes, list) or not min_scenes <= len(scenes) <= max_scenes:
-            raise ValueError("The generated production plan was incomplete.")
-        prompts = [str(item).strip()[:1200] for item in scenes if str(item).strip()]
-        if len(prompts) < 3:
-            raise ValueError("At least three visual prompts are required.")
+        plan = generate_validated_plan(job)
+        narration, prompts = _validate_plan(plan, job.video_format)
 
         job.progress = 15
         db.session.commit()
@@ -148,6 +208,7 @@ def render_job(job_id):
         job.error_message = None
         job.started_at = None
         job.completed_at = utcnow()
+        job.next_retry_at = None
         db.session.commit()
         logger.info("Completed Faceless YouTube render job %s", job_id)
         return True
