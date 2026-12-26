@@ -174,7 +174,7 @@ def test_admin_run_youtube_automation_pipeline_failure():
                 assert "Cloudflare rate limit" in notif.message
 
 def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
-    """Cloudflare scenes are downscaled to 480x854 before being kept on disk."""
+    """Cloudflare scenes fit within 720x1280 and are not upscaled beyond source resolution."""
     import os
     from io import BytesIO
     from PIL import Image
@@ -208,7 +208,7 @@ def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
             assert call["aspect_ratio"] == "9:16"
         for path in paths:
             with Image.open(path) as image:
-                assert image.size == (720, 1260)
+                assert image.size == (576, 1024)
                 assert image.format == "JPEG"
     finally:
         for path in paths:
