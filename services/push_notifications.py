@@ -6,6 +6,7 @@ transaction commits. Existing notifications are never replayed or duplicated.
 import json
 import logging
 import os
+import tempfile
 
 from sqlalchemy import event
 from sqlalchemy.orm import Session
@@ -48,7 +49,11 @@ def _send_notification(session, payload):
             "keys": {"p256dh": device.p256dh, "auth": device.auth},
         }
         try:
-            webpush(
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".pem") as key_file:
+                os.chmod(key_file.name, 0o600)
+                key_file.write(private_key)
+                key_file.flush()
+                webpush(
                 subscription_info=info,
                 data=json.dumps({
                     "title": payload["title"],
@@ -56,10 +61,10 @@ def _send_notification(session, payload):
                     "url": payload["url"],
                     "tag": "afrigen-notification-" + str(payload["id"]),
                 }),
-                vapid_private_key=private_key,
+                    vapid_private_key=key_file.name,
                 vapid_claims={"sub": os.environ.get("VAPID_SUBJECT", "mailto:support@afrigen.com.ng")},
-                ttl=3600,
-            )
+                    ttl=3600,
+                )
         except WebPushException as exc:
             status = getattr(getattr(exc, "response", None), "status_code", None)
             if status in (404, 410):
