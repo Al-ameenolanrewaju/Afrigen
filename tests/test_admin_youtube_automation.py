@@ -180,12 +180,18 @@ def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
     from PIL import Image
     from services.youtube_automation import generate_short_scenes
 
-    image_buffer = BytesIO()
-    Image.new("RGB", (1024, 1792), "navy").save(image_buffer, format="PNG")
-    image_bytes = image_buffer.getvalue()
+    import numpy as np
+    calls_made = {"count": 0}
 
     def fake_generate_image(prompt, aspect_ratio="1:1"):
-        return {"success": True, "image_bytes": image_bytes}
+        calls_made["count"] += 1
+        pixels = np.zeros((1024, 576, 3), dtype=np.uint8)
+        pixels[:, :, 0] = np.arange(576, dtype=np.uint8)[None, :]
+        pixels[:, :, 1] = (np.arange(1024, dtype=np.uint16) % 200)[:, None]
+        pixels[:, :, 2] = calls_made["count"] * 35
+        image_buffer = BytesIO()
+        Image.fromarray(pixels).save(image_buffer, format="PNG")
+        return {"success": True, "image_bytes": image_buffer.getvalue()}
 
     with patch("services.cloudflare_ai.generate_cloudflare_image", side_effect=fake_generate_image) as generate:
         paths = generate_short_scenes(["scene-one", "scene-two"])
@@ -197,7 +203,7 @@ def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
         for call, scene in zip(calls, ("scene-one", "scene-two")):
             assert call["prompt"].startswith(scene + ".")
             assert "No text, letters, numbers" in call["prompt"]
-            assert "browser windows" in call["prompt"]
+            assert "computer interface" in call["prompt"]
             assert call["aspect_ratio"] == "9:16"
         for path in paths:
             with Image.open(path) as image:
@@ -245,7 +251,8 @@ def test_render_short_video_uses_low_memory_ffmpeg_settings(tmp_path):
         assert "-filter_complex_threads" in scene_command
         assert "-c:v" in mux_command
         assert mux_command[mux_command.index("-c:v") + 1] == "libx264"
-        assert "-vf" not in mux_command
+        assert "-vf" in mux_command
+        assert "crop=720:1280" in " ".join(mux_command)
         assert "subtitles=" not in " ".join(mux_command)
         assert "-c:a" in mux_command
     finally:
