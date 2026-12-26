@@ -181,7 +181,10 @@ def _process_one(outbox_id):
             if expired:
                 db.session.delete(device)
 
-    if accepted:
+    # A notification is complete only when every currently registered
+    # device has accepted it. Successful devices are remembered above and
+    # excluded from subsequent retries; failed devices remain eligible.
+    if failures == 0:
         # Provider acceptance means queued by the push service, not proof that
         # the phone displayed or the user read the notification.
         _finish_outbox(outbox_id, status="sent", error=None)
