@@ -971,6 +971,56 @@ class PushSubscription(db.Model):
         return f"<PushSubscription {self.id} user={self.user_id}>"
 
 
+
+class NotificationPreference(db.Model):
+    """Per-user delivery preferences; critical security alerts are never muted."""
+    __tablename__ = "notification_preferences"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    account_security = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    ai_generation = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    youtube_studio = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    newsletter_studio = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    social_media = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    billing_credits = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    afrigen_announcements = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    user = db.relationship("User", backref=db.backref("notification_preferences", uselist=False, cascade="all, delete-orphan"))
+
+
+class PushDeliveryOutbox(db.Model):
+    """Durable, idempotent queue entry for a newly-created in-app notification."""
+    __tablename__ = "push_delivery_outbox"
+    id = db.Column(db.BigInteger, primary_key=True)
+    notification_id = db.Column(db.Integer, db.ForeignKey("notifications.id", ondelete="CASCADE"), nullable=False, unique=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    status = db.Column(db.String(20), nullable=False, default="queued", server_default="queued")
+    attempts = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    max_attempts = db.Column(db.Integer, nullable=False, default=8, server_default="8")
+    available_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), index=True)
+    locked_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    completed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    last_error = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    notification = db.relationship("Notification", backref=db.backref("push_delivery", uselist=False, cascade="all, delete-orphan"))
+    user = db.relationship("User")
+
+
+class PushDeliveryAttempt(db.Model):
+    """Auditable provider attempt; never stores VAPID secrets or raw payloads."""
+    __tablename__ = "push_delivery_attempts"
+    id = db.Column(db.BigInteger, primary_key=True)
+    outbox_id = db.Column(db.BigInteger, db.ForeignKey("push_delivery_outbox.id", ondelete="CASCADE"), nullable=False, index=True)
+    subscription_id = db.Column(db.Integer, db.ForeignKey("push_subscriptions.id", ondelete="SET NULL"), nullable=True, index=True)
+    outcome = db.Column(db.String(20), nullable=False)
+    http_status = db.Column(db.Integer, nullable=True)
+    error_code = db.Column(db.String(80), nullable=True)
+    attempted_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    outbox = db.relationship("PushDeliveryOutbox", backref=db.backref("delivery_attempts", cascade="all, delete-orphan"))
+    subscription = db.relationship("PushSubscription")
+
 class Notification(db.Model):
     __tablename__ = 'notifications'
     id = db.Column(db.Integer, primary_key=True)
