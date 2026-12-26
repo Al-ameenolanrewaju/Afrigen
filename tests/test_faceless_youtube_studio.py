@@ -337,13 +337,14 @@ def test_worker_successfully_persists_render_result(logged_in_client, monkeypatc
         lambda *args, **kwargs: (
             '{"title":"Integration Test Short","description":"Test",'
             '"narration":"Test narration for the rendered short.",'
-            '"scenes":["scene one","scene two","scene three"]}'
+            '"scenes":["scene one","scene two","scene three","scene four",'
+            '"scene five","scene six","scene seven","scene eight"]}'
         ),
     )
     monkeypatch.setattr(worker, "generate_short_voiceover", lambda text: str(audio))
     monkeypatch.setattr(
         worker, "generate_short_scenes",
-        lambda prompts, aspect_ratio="9:16": [str(image_a), str(image_b), str(image_c)],
+        lambda prompts, aspect_ratio="9:16": [str(image_a), str(image_b), str(image_c), str(image_a), str(image_b), str(image_c), str(image_a), str(image_b)],
     )
     monkeypatch.setattr(worker, "render_short_video", lambda scenes, voice, **kwargs: str(video))
     monkeypatch.setattr(
