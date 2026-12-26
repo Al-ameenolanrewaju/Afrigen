@@ -138,3 +138,62 @@ def push_unsubscribe():
     PushSubscription.query.filter_by(user_id=current_user.id, endpoint=endpoint).delete(synchronize_session=False)
     db.session.commit()
     return jsonify({"ok": True})
+
+
+# Security alerts are intentionally not configurable: they must always reach the
+# account owner when a device is enrolled.
+_PUSH_PREFERENCE_FIELDS = (
+    "ai_generation",
+    "youtube_studio",
+    "newsletter_studio",
+    "social_media",
+    "billing_credits",
+    "afrigen_announcements",
+)
+
+
+def _serialize_push_preferences(preference):
+    return {
+        "account_security": True,
+        **{
+            field: bool(getattr(preference, field, True)) if preference else True
+            for field in _PUSH_PREFERENCE_FIELDS
+        },
+    }
+
+
+@push_notifications_bp.get("/api/push/preferences")
+@login_required
+def get_push_preferences():
+    from models import NotificationPreference
+
+    preference = NotificationPreference.query.filter_by(user_id=current_user.id).first()
+    return jsonify({"ok": True, "preferences": _serialize_push_preferences(preference)})
+
+
+@push_notifications_bp.put("/api/push/preferences")
+@login_required
+def update_push_preferences():
+    from models import NotificationPreference
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("preferences"), dict):
+        return jsonify({"ok": False, "error": "A preferences object is required."}), 400
+
+    submitted = data["preferences"]
+    unknown = set(submitted) - set(_PUSH_PREFERENCE_FIELDS)
+    if unknown:
+        return jsonify({"ok": False, "error": "One or more notification categories are not configurable."}), 400
+    if any(not isinstance(value, bool) for value in submitted.values()):
+        return jsonify({"ok": False, "error": "Preference values must be true or false."}), 400
+
+    preference = NotificationPreference.query.filter_by(user_id=current_user.id).with_for_update().first()
+    if preference is None:
+        preference = NotificationPreference(user_id=current_user.id)
+        db.session.add(preference)
+
+    for field, value in submitted.items():
+        setattr(preference, field, value)
+
+    db.session.commit()
+    return jsonify({"ok": True, "preferences": _serialize_push_preferences(preference)})
