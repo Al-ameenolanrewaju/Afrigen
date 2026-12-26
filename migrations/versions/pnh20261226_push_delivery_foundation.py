@@ -28,7 +28,6 @@ def upgrade():
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.UniqueConstraint("user_id", name="uq_notification_preferences_user_id"),
     )
-    op.create_index("ix_notification_preferences_user_id", "notification_preferences", ["user_id"])
 
     op.create_table(
         "push_delivery_outbox",
@@ -71,6 +70,7 @@ def upgrade():
             op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM anon'))
             op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM authenticated'))
             op.execute(sa.text(f'GRANT ALL ON TABLE public."{table}" TO service_role'))
+            op.execute(sa.text(f'GRANT USAGE, SELECT ON SEQUENCE public."{table}_id_seq" TO service_role'))
             op.execute(sa.text(
                 f'CREATE POLICY "{table}_service_role_all" ON public."{table}" '
                 'FOR ALL TO service_role USING (true) WITH CHECK (true)'
@@ -98,5 +98,4 @@ def downgrade():
     op.drop_index("ix_push_delivery_outbox_available_at", table_name="push_delivery_outbox")
     op.drop_index("ix_push_delivery_outbox_user_id", table_name="push_delivery_outbox")
     op.drop_table("push_delivery_outbox")
-    op.drop_index("ix_notification_preferences_user_id", table_name="notification_preferences")
     op.drop_table("notification_preferences")
