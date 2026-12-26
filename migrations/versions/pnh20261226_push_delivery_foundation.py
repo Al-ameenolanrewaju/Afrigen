@@ -88,19 +88,27 @@ def upgrade():
             "SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role')"
         )).scalars().all()
         roles = set(role_rows)
-        protected_tables = ["notification_preferences", "push_delivery_outbox", "push_delivery_attempts"]
-        if created_push_subscriptions:
-            protected_tables.append("push_subscriptions")
+        # Protect push_subscriptions whether it was bootstrapped by the
+        # legacy application or created by this migration. Existing installs
+        # can already have this table without RLS enabled.
+        protected_tables = [
+            "push_subscriptions",
+            "notification_preferences",
+            "push_delivery_outbox",
+            "push_delivery_attempts",
+        ]
         for table in protected_tables:
             op.execute(sa.text(f'ALTER TABLE public."{table}" ENABLE ROW LEVEL SECURITY'))
             if "anon" in roles:
                 op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM anon'))
+                op.execute(sa.text(f'DROP POLICY IF EXISTS "{table}_deny_anon" ON public."{table}"'))
                 op.execute(sa.text(
                     f'CREATE POLICY "{table}_deny_anon" ON public."{table}" '
                     'FOR ALL TO anon USING (false) WITH CHECK (false)'
                 ))
             if "authenticated" in roles:
                 op.execute(sa.text(f'REVOKE ALL ON TABLE public."{table}" FROM authenticated'))
+                op.execute(sa.text(f'DROP POLICY IF EXISTS "{table}_deny_authenticated" ON public."{table}"'))
                 op.execute(sa.text(
                     f'CREATE POLICY "{table}_deny_authenticated" ON public."{table}" '
                     'FOR ALL TO authenticated USING (false) WITH CHECK (false)'
@@ -108,6 +116,7 @@ def upgrade():
             if "service_role" in roles:
                 op.execute(sa.text(f'GRANT ALL ON TABLE public."{table}" TO service_role'))
                 op.execute(sa.text(f'GRANT USAGE, SELECT ON SEQUENCE public."{table}_id_seq" TO service_role'))
+                op.execute(sa.text(f'DROP POLICY IF EXISTS "{table}_service_role_all" ON public."{table}"'))
                 op.execute(sa.text(
                     f'CREATE POLICY "{table}_service_role_all" ON public."{table}" '
                     'FOR ALL TO service_role USING (true) WITH CHECK (true)'
