@@ -417,8 +417,8 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
         raise ValueError("At least one scene image is required to render a video.")
     if video_format not in {"short", "long"}:
         raise ValueError("Unsupported YouTube video format.")
-    width, height = (1280, 720) if video_format == "long" else (720, 1280)
-    target_width, target_height = (1334, 750) if video_format == "long" else (750, 1334)
+    canvas_width, canvas_height = (1280, 720) if video_format == "long" else (720, 1280)
+    target_width, target_height = canvas_width, canvas_height
 
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     total_duration = max(1.0, get_audio_duration(audio_path, ffmpeg_exe))
@@ -444,20 +444,20 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
             # consistently include FFmpeg's optional drawtext/libfreetype filter.
             with Image.open(img_path) as source_image:
                 branded = source_image.convert("RGBA")
-            width, height = branded.size
+            source_width, source_height = branded.size
             overlay = Image.new("RGBA", branded.size, (0, 0, 0, 0))
             draw = ImageDraw.Draw(overlay)
             # Subtle corner branding; avoid a heavy footer bar on every scene.
             try:
-                font = ImageFont.truetype("DejaVuSans.ttf", max(12, int(width * 0.018)))
+                font = ImageFont.truetype("DejaVuSans.ttf", max(12, int(source_width * 0.018)))
             except OSError:
                 font = ImageFont.load_default()
             watermark = "afrigen.com.ng"
             bounds = draw.textbbox((0, 0), watermark, font=font)
             text_width = bounds[2] - bounds[0]
             text_height = bounds[3] - bounds[1]
-            x = width - text_width - int(width * 0.035)
-            y = height - text_height - int(height * 0.035)
+            x = source_width - text_width - int(source_width * 0.035)
+            y = source_height - text_height - int(source_height * 0.035)
             draw.text((x + 1, y + 1), watermark, font=font, fill=(0, 0, 0, 145))
             draw.text((x, y), watermark, font=font, fill=(255, 255, 255, 220))
             branded = Image.alpha_composite(branded, overlay).convert("RGB")
@@ -474,7 +474,7 @@ def render_short_video(scene_paths: List[str], audio_path: str, narration: str =
                 f"scale={target_width}:{target_height}:force_original_aspect_ratio=increase,crop={target_width}:{target_height},"
                 "zoompan=z='min(zoom+0.00025,1.04)':d=1:"
                 "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-                f"s={width}x{height}:fps={fps},"
+                f"s={canvas_width}x{canvas_height}:fps={fps},"
                 "format=yuv420p"
             )
             cmd = [
