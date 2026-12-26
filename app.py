@@ -742,6 +742,19 @@ def healthz():
     return jsonify(status="ok"), 200
 
 
+@app.route('/sw.js')
+def service_worker():
+    """Serve the PWA worker at the origin root so it can control the whole app."""
+    response = send_from_directory(
+        app.static_folder,
+        'sw.js',
+        mimetype='application/javascript',
+    )
+    response.headers['Service-Worker-Allowed'] = '/'
+    response.headers['Cache-Control'] = 'no-cache'
+    return response
+
+
 @app.route('/favicon.ico')
 def favicon():
     return redirect(url_for('static', filename='favicon.png'))
