@@ -194,13 +194,14 @@ def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
         return {"success": True, "image_bytes": image_buffer.getvalue()}
 
     with patch("services.cloudflare_ai.generate_cloudflare_image", side_effect=fake_generate_image) as generate:
-        paths = generate_short_scenes(["scene-one", "scene-two"])
+        scenes = [f"scene-{index}" for index in range(1, 9)]
+        paths = generate_short_scenes(scenes)
 
     try:
-        assert len(paths) == 2
+        assert len(paths) == 8
         calls = [call.kwargs for call in generate.call_args_list]
-        assert len(calls) == 2
-        for call, scene in zip(calls, ("scene-one", "scene-two")):
+        assert len(calls) == 8
+        for call, scene in zip(calls, scenes):
             assert call["prompt"].startswith(scene + ".")
             assert "No text, letters, numbers" in call["prompt"]
             assert "computer interface" in call["prompt"]
