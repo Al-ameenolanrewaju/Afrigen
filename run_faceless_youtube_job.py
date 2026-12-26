@@ -63,7 +63,7 @@ def _validate_plan(plan, video_format):
         raise ValueError("The generated production plan must be an object.")
     narration = str(plan.get("narration") or "").strip()
     scenes = plan.get("scenes")
-    min_scenes, max_scenes = (10, 14) if video_format == "long" else (3, 5)
+    min_scenes, max_scenes = (10, 14) if video_format == "long" else (8, 10)
     max_narration_chars = 24000 if video_format == "long" else 5000
     if not narration or len(narration) > max_narration_chars:
         raise ValueError("The generated narration was empty or exceeded the allowed length.")
@@ -86,7 +86,7 @@ def generate_validated_plan(job):
         "For a long-form 8–12 minute video, provide a complete 1,000–1,600 word narration "
         "and 10–14 distinct visual prompts in story order."
         if is_long else
-        "For a Short, use concise narration and 3 to 5 distinct visual prompts."
+        "For a Short, use concise narration and 8 to 10 distinct visual prompts, one clear visual beat per moment in the narration."
     )
     last_error = None
     for attempt in range(1, MAX_PLAN_GENERATIONS + 1):
