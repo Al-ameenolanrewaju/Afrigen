@@ -79,6 +79,38 @@
     document.body.appendChild(panel);
   }
 
+  async function getDeviceStatus() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      return { state: 'unsupported', message: 'This browser does not support phone push notifications.' };
+    }
+    if (Notification.permission === 'denied') return { state: 'blocked', message: 'Notifications are blocked by your browser. Allow them in Chrome site settings, then return here.' };
+    try {
+      const registration = await getRegistration();
+      const subscription = await registration.pushManager.getSubscription();
+      if (Notification.permission === 'granted' && subscription) return { state: 'subscribed', message: 'This device has an active browser subscription. Afrigen will verify it when you reconnect.' };
+      if (Notification.permission === 'granted') return { state: 'needs-registration', message: 'Phone permission is allowed, but this device is not registered with Afrigen yet.' };
+      return { state: 'needs-permission', message: 'This device has not been connected to Afrigen phone notifications yet.' };
+    } catch (error) {
+      return { state: 'error', message: error.message || 'Could not check this device.' };
+    }
+  }
+
+  async function enableFromSettings() {
+    if (!('Notification' in window)) throw new Error('This browser does not support notifications.');
+    if (Notification.permission === 'denied') throw new Error('Notifications are blocked in Chrome. Open Chrome site settings for Afrigen and change Notifications to Allow, then try again.');
+    const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    if (permission !== 'granted') throw new Error('Notification permission was not granted. Please allow notifications when Chrome asks.');
+    const registration = await getRegistration();
+    await registerDevice(registration);
+    try { localStorage.removeItem(DISMISS_KEY); } catch (_) {}
+    return getDeviceStatus();
+  }
+
+  window.AfrigenPushNotifications = {
+    getStatus: getDeviceStatus,
+    enable: enableFromSettings
+  };
+
   async function start() {
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
     let registration;
