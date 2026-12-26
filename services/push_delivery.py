@@ -28,19 +28,35 @@ def _notification_category(notification):
         str(notification.message or ""),
         str(notification.type or ""),
     ]).lower()
-    if any(word in text for word in ("password", "login", "sign in", "security", "suspicious", "verification")):
+    # Security classification runs first and cannot be muted.
+    if any(word in text for word in (
+        "password", "login", "log in", "sign in", "security", "suspicious",
+        "authentication", "verification", "two-factor", "2fa", "account locked",
+    )):
         return "account_security"
-    if any(word in text for word in ("youtube", "video studio", "channel")):
+    if any(word in text for word in ("youtube", "youtube studio", "channel", "video upload", "video publishing")):
         return "youtube_studio"
-    if any(word in text for word in ("newsletter", "campaign email")):
+    if any(word in text for word in ("newsletter", "campaign email", "email campaign")):
         return "newsletter_studio"
-    if any(word in text for word in ("linkedin", "facebook", "instagram", "social post", "social media")):
+    if any(word in text for word in (
+        "linkedin", "facebook", "instagram", "tiktok", "social post",
+        "social media", "social publishing",
+    )):
         return "social_media"
-    if any(word in text for word in ("payment", "billing", "credit", "subscription", "invoice")):
+    if any(word in text for word in (
+        "payment", "billing", "credit", "subscription", "invoice",
+        "refund", "paystack", "transaction",
+    )):
         return "billing_credits"
-    if any(word in text for word in ("announcement", "afrigen update", "product update", "maintenance")):
+    if any(word in text for word in (
+        "announcement", "afrigen update", "product update", "maintenance",
+        "service notice", "platform update",
+    )):
         return "afrigen_announcements"
-    if any(word in text for word in ("generation", "generated", "image", "movie", "drama", "render")):
+    if any(word in text for word in (
+        "generation", "generated", "image", "movie", "drama", "render",
+        "story", "voiceover", "voice over", "creative",
+    )):
         return "ai_generation"
     return "ai_generation"
 
@@ -132,9 +148,24 @@ def _process_one(outbox_id):
         _finish_outbox(outbox_id, status="failed", error="vapid_not_configured")
         return
 
+    # A notification can target several devices. If one device accepted a
+    # previous attempt while another failed, do not send it twice on retry.
+    already_accepted = {
+        row[0] for row in db.session.query(PushDeliveryAttempt.subscription_id)
+        .filter(
+            PushDeliveryAttempt.outbox_id == outbox.id,
+            PushDeliveryAttempt.outcome == "accepted",
+            PushDeliveryAttempt.subscription_id.isnot(None),
+        ).all()
+    }
+    pending_devices = [device for device in devices if device.id not in already_accepted]
+    if not pending_devices:
+        _finish_outbox(outbox_id, status="sent", error=None)
+        return
+
     accepted = 0
     failures = 0
-    for device in devices:
+    for device in pending_devices:
         ok, http_status, error_code, expired = _send_to_device(device, notification, private_key, subject)
         db.session.add(PushDeliveryAttempt(
             outbox_id=outbox.id,
