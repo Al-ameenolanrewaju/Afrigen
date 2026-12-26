@@ -13,6 +13,24 @@ depends_on = None
 
 
 def upgrade():
+    # push_subscriptions is bootstrapped by the Flask application today rather
+    # than by an earlier Alembic revision. Create it here when migrating a
+    # fresh database; preserve the existing table on already-running installs.
+    bind = op.get_bind()
+    if not sa.inspect(bind).has_table("push_subscriptions"):
+        op.create_table(
+            "push_subscriptions",
+            sa.Column("id", sa.Integer(), primary_key=True),
+            sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("endpoint", sa.Text(), nullable=False, unique=True),
+            sa.Column("p256dh", sa.String(length=255), nullable=False),
+            sa.Column("auth", sa.String(length=255), nullable=False),
+            sa.Column("expiration_time", sa.BigInteger(), nullable=True),
+            sa.Column("created_at", sa.DateTime(), nullable=False, server_default=sa.func.now()),
+            sa.Column("updated_at", sa.DateTime(), nullable=False, server_default=sa.func.now()),
+        )
+        op.create_index("ix_push_subscriptions_user_id", "push_subscriptions", ["user_id"])
+
     op.create_table(
         "notification_preferences",
         sa.Column("id", sa.Integer(), primary_key=True),
