@@ -188,7 +188,7 @@ def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
         pixels = np.zeros((1024, 576, 3), dtype=np.uint8)
         pixels[:, :, 0] = np.arange(576, dtype=np.uint8)[None, :]
         pixels[:, :, 1] = (np.arange(1024, dtype=np.uint16) % 200)[:, None]
-        pixels[:, :, 2] = calls_made["count"] * 35
+        pixels[:, :, 2] = (calls_made["count"] * 35) % 256
         image_buffer = BytesIO()
         Image.fromarray(pixels).save(image_buffer, format="PNG")
         return {"success": True, "image_bytes": image_buffer.getvalue()}
