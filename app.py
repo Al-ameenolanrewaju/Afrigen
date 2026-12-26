@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 from datetime import datetime, timezone
 from sqlalchemy import text
 
-from models import db, User, Generation, SavedPrompt, Referral, WebsiteVisit, TelegramUser
+from models import db, User, Generation, SavedPrompt, Referral, WebsiteVisit, TelegramUser, PushSubscription
 import marketing_engines  # Register isolated v2 marketing tables with SQLAlchemy metadata.
 # Register monitoring-query indexes before Flask-Migrate reads model metadata.
 import monitoring_indexes
@@ -340,6 +340,8 @@ def ensure_legacy_schema_columns():
             )
             if not inspector.has_table('notifications'):
                 Notification.__table__.create(bind=db.engine, checkfirst=True)
+            if not inspector.has_table('push_subscriptions'):
+                PushSubscription.__table__.create(bind=db.engine, checkfirst=True)
             # Retained as backing storage for social campaign outcomes.
             if not inspector.has_table('newsletter_campaigns'):
                 NewsletterCampaign.__table__.create(bind=db.engine, checkfirst=True)
@@ -619,6 +621,9 @@ if missing:
 else:
     logger.info("All required environment variables are present.")
 logger.info('Afrigen startup!')
+
+from routes.push_notifications import push_notifications_bp
+app.register_blueprint(push_notifications_bp)
 
 app.register_blueprint(main)
 app.register_blueprint(auth, url_prefix='/auth')
