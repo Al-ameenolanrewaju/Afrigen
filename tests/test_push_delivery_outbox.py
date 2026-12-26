@@ -79,10 +79,9 @@ def test_worker_marks_job_skipped_when_user_has_no_registered_devices():
         processed = process_push_delivery_batch()
 
         assert processed == 1
-        refreshed = db.session.get(PushDeliveryOutbox, outbox_id)
-        assert refreshed.status == "skipped"
-        assert refreshed.last_error == "no_registered_devices"
-        assert refreshed.completed_at is not None
+        # Terminal push metadata is removed, but the in-app notification stays.
+        assert db.session.get(PushDeliveryOutbox, outbox_id) is None
+        assert Notification.query.filter_by(id=notification.id).count() == 1
 
 
 def test_worker_retries_failed_provider_delivery_with_backoff(monkeypatch):
@@ -153,10 +152,11 @@ def test_retry_does_not_resend_to_a_device_that_already_accepted(monkeypatch):
         monkeypatch.setattr("services.push_delivery._send_to_device", second_attempt)
         assert process_push_delivery_batch() == 1
         assert calls == [second_id]
-        outbox = db.session.get(PushDeliveryOutbox, outbox_id)
-        assert outbox.status == "sent"
-        accepted = PushDeliveryAttempt.query.filter_by(outbox_id=outbox_id, outcome="accepted").all()
-        assert len(accepted) == 2
+        # Successful completion removes the queue row and its attempt rows,
+        # while preserving the user's in-app notification.
+        assert db.session.get(PushDeliveryOutbox, outbox_id) is None
+        assert PushDeliveryAttempt.query.filter_by(outbox_id=outbox_id).count() == 0
+        assert Notification.query.filter_by(id=notification.id).count() == 1
 
 
 def test_worker_classifies_product_categories_before_generic_ai():

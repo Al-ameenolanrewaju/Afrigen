@@ -118,9 +118,12 @@ def _finish_outbox(outbox_id, *, status, error=None, retry_at=None):
     outbox.locked_at = None
     outbox.updated_at = now
     if status in ("sent", "skipped", "failed"):
-        outbox.completed_at = now
-    if retry_at is not None:
-        outbox.available_at = retry_at
+        # Keep the in-app Notification, but remove terminal delivery metadata.
+        # Attempt rows are deleted by the outbox/database cascade.
+        db.session.delete(outbox)
+    else:
+        if retry_at is not None:
+            outbox.available_at = retry_at
     db.session.commit()
 
 
