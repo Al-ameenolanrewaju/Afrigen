@@ -403,7 +403,7 @@
                                         </button>
                                     </form>
 
-                                    <!-- Send In-App Notification Button -->
+                                    <!-- Send In-App + Phone Notification Button -->
                                     <button type="button" class="btn btn-sm" style="background: rgba(245, 166, 35, 0.15); color: #F5A623; border: 1px solid rgba(245, 166, 35, 0.3); font-size: 12px; font-weight: 600;" onclick="openNotifyModal('{{ user.id }}', '{{ user.username|e }}', '{{ user.email|e }}')" title="Send in-app message to {{ user.username }}">
                                         <i class="fa-solid fa-paper-plane me-1"></i>Message
                                     </button>
@@ -1145,14 +1145,14 @@
             <div class="admin-chart-container h-100">
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <h5 class="admin-chart-title mb-0">
-                        <i class="fa-solid fa-paper-plane me-2 text-warning"></i>Compose In-App Notification
+                        <i class="fa-solid fa-paper-plane me-2 text-warning"></i>Compose In-App + Phone Notification
                     </h5>
                     <span class="badge" style="background: rgba(245, 166, 35, 0.15); color: #F5A623; border: 1px solid rgba(245, 166, 35, 0.3);">
-                        Direct Tray Delivery
+                        In-App + Push Queue
                     </span>
                 </div>
                 <p class="text-muted small mb-4">
-                    Send updates, announcements, or custom alerts directly into creators' in-app notification center.
+                    Send one announcement to the in-app notification center and the phone push queue. Phone delivery respects each recipient’s notification preferences and registered devices.
                 </p>
 
                 <form method="POST" action="{{ url_for('main.admin_notifications_send') }}" id="adminNotificationForm">
@@ -1245,7 +1245,7 @@
                     <i class="fa-solid fa-eye me-2 text-info"></i>Live In-App Preview
                 </h5>
                 <p class="text-muted small mb-3">
-                    Real-time visual rendering of how this notification appears inside the creator's notification drawer:
+                    Preview of the in-app notification. Eligible recipients are also queued for phone push delivery.
                 </p>
 
                 <!-- Mock Notification Card -->
@@ -1274,8 +1274,8 @@
                     <div class="d-flex gap-2 align-items-start">
                         <i class="fa-solid fa-lightbulb text-warning mt-1"></i>
                         <div class="small text-muted">
-                            <strong class="text-light d-block mb-1">Instant Delivery</strong>
-                            Recipients see the notification bell counter increment immediately upon page navigation or next API poll. Unread notifications persist until opened or dismissed.
+                            <strong class="text-light d-block mb-1">In-App + Phone Delivery</strong>
+                            The in-app notification is saved immediately. A phone push is queued for registered devices and sent by the background worker, subject to user preferences.
                         </div>
                     </div>
                 </div>
