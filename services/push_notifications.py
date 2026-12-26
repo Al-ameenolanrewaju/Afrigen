@@ -80,8 +80,13 @@ def _dispatch_after_commit(session):
     if not pending:
         return
     try:
-        for payload in pending:
-            _send_notification(session, payload)
+        # after_commit runs outside an active transaction; use an independent
+        # short-lived session for subscription reads and stale-endpoint cleanup.
+        with Session(bind=session.get_bind()) as push_session:
+            for payload in pending:
+                _send_notification(push_session, payload)
+            if push_session.deleted:
+                push_session.commit()
     except Exception:
         logger.exception("Could not dispatch committed Afrigen push notifications.")
 
