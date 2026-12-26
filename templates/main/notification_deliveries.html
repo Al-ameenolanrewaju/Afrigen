@@ -1,0 +1,128 @@
+{% extends "admin_base.html" %}
+
+{% block title %}Notification Delivery Tracker{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <p class="text-uppercase small mb-1" style="color:var(--af-gold);letter-spacing:.12em;">Afrigen operations</p>
+            <h1 class="h3 mb-1">Notification Delivery Tracker</h1>
+            <p class="text-muted mb-0">Track phone push queue status, provider acceptance, retries and skip/failure reasons.</p>
+        </div>
+        <a href="{{ url_for('main.admin', _anchor='notifications') }}" class="btn btn-outline-secondary">
+            <i class="fa-solid fa-arrow-left me-2"></i>Back to notification composer
+        </a>
+    </div>
+
+    <div class="row g-3 mb-4">
+        {% for key, label, color in [('sent','Provider accepted','#34D399'),('queued','Queued','#FBBF24'),('sending','Sending','#60A5FA'),('failed','Failed','#F87171'),('skipped','Skipped','#9CA3AF')] %}
+        <div class="col-6 col-md">
+            <a class="card h-100 text-decoration-none border-secondary" href="{{ url_for('main.admin_notification_deliveries', status=key) }}" style="background:#111827;">
+                <div class="card-body py-3">
+                    <div class="small text-muted">{{ label }}</div>
+                    <div class="h3 mb-0" style="color:{{ color }};">{{ counts.get(key, 0) }}</div>
+                </div>
+            </a>
+        </div>
+        {% endfor %}
+    </div>
+
+    <div class="alert alert-info small">
+        <strong>Important:</strong> “Provider accepted” means the push service accepted the message. It does not prove the phone displayed it or that the user read it. In-app notification delivery is tracked separately.
+    </div>
+
+    <form method="get" class="row g-2 align-items-end mb-3">
+        <div class="col-12 col-md-6">
+            <label for="delivery-search" class="form-label">Search recipient or notification</label>
+            <input id="delivery-search" class="form-control" type="search" name="q" value="{{ search }}" placeholder="Email, username, title or message">
+        </div>
+        <div class="col-8 col-md-3">
+            <label for="delivery-status" class="form-label">Delivery status</label>
+            <select id="delivery-status" class="form-select" name="status">
+                <option value="">All statuses</option>
+                {% for key in ['queued','sending','sent','skipped','failed'] %}
+                <option value="{{ key }}" {% if status_filter == key %}selected{% endif %}>{{ key|title }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-4 col-md-3 d-flex gap-2">
+            <button class="btn btn-warning flex-grow-1" type="submit">Filter</button>
+            <a class="btn btn-outline-secondary" href="{{ url_for('main.admin_notification_deliveries') }}">Reset</a>
+        </div>
+    </form>
+
+    <div class="card border-secondary" style="background:#111827;">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <strong>Delivery records</strong>
+            <span class="small text-muted">{{ pagination.total }} matching records</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-dark table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Recipient</th>
+                        <th>Notification</th>
+                        <th>Push status</th>
+                        <th>Attempts</th>
+                        <th>Reason / Error</th>
+                        <th>Created</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for outbox, notification, recipient in pagination.items %}
+                    {% set stats = attempt_stats.get(outbox.id, {}) %}
+                    <tr>
+                        <td>
+                            <div class="fw-semibold">{{ recipient.username or 'User #' ~ recipient.id }}</div>
+                            <div class="small text-muted">{{ recipient.email }}</div>
+                        </td>
+                        <td style="min-width:220px;">
+                            <div class="fw-semibold">{{ notification.title }}</div>
+                            <div class="small text-muted">{{ notification.message|truncate(120) }}</div>
+                            <div class="small text-muted">In-app #{{ notification.id }} · {{ notification.type }}</div>
+                        </td>
+                        <td>
+                            {% set colors = {'sent':'success','queued':'warning','sending':'info','skipped':'secondary','failed':'danger'} %}
+                            <span class="badge text-bg-{{ colors.get(outbox.status, 'secondary') }}">{{ outbox.status|title }}</span>
+                        </td>
+                        <td>
+                            <div>{{ outbox.attempts }} / {{ outbox.max_attempts }}</div>
+                            <div class="small text-muted">{{ stats.get('accepted', 0) }} accepted · {{ stats.get('failed', 0) }} failed</div>
+                        </td>
+                        <td style="min-width:170px;">
+                            {% if outbox.last_error %}
+                                <code>{{ outbox.last_error }}</code>
+                            {% else %}
+                                <span class="text-muted">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="small text-muted" style="white-space:nowrap;">
+                            {{ outbox.created_at.strftime('%Y-%m-%d %H:%M:%S') if outbox.created_at else '—' }}
+                            {% if outbox.completed_at %}
+                                <div>Completed: {{ outbox.completed_at.strftime('%Y-%m-%d %H:%M:%S') }}</div>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="6" class="text-center text-muted py-5">No delivery records match these filters.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if pagination.pages > 1 %}
+        <div class="card-footer d-flex justify-content-between align-items-center">
+            <span class="small text-muted">Page {{ pagination.page }} of {{ pagination.pages }}</span>
+            <div class="btn-group">
+                {% if pagination.has_prev %}
+                <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.admin_notification_deliveries', page=pagination.prev_num, status=status_filter, q=search) }}">Previous</a>
+                {% endif %}
+                {% if pagination.has_next %}
+                <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.admin_notification_deliveries', page=pagination.next_num, status=status_filter, q=search) }}">Next</a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
