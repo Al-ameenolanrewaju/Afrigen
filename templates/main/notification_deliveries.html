@@ -10,9 +10,14 @@
             <h1 class="h3 mb-1">Notification Delivery Tracker</h1>
             <p class="text-muted mb-0">Track phone push queue status, provider acceptance, retries and skip/failure reasons.</p>
         </div>
-        <a href="{{ url_for('main.admin', _anchor='notifications') }}" class="btn btn-outline-secondary">
-            <i class="fa-solid fa-arrow-left me-2"></i>Back to notification composer
-        </a>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{{ url_for('main.admin_command_centre') }}" class="btn btn-warning fw-semibold">
+                <i class="fa-solid fa-gauge-high me-2"></i>Admin Command Center
+            </a>
+            <a href="{{ url_for('main.admin', _anchor='notifications') }}" class="btn btn-outline-secondary">
+                <i class="fa-solid fa-arrow-left me-2"></i>Back to notification composer
+            </a>
+        </div>
     </div>
 
     <div class="row g-3 mb-4">
