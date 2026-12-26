@@ -317,102 +317,6 @@ def _generate_16_9_scene_image(prompt: str, master_context: str = "") -> str:
     return path
 
 
-def _build_visual_beat_reel(
-    base_image_path: str,
-    scene: Dict,
-    duration_seconds: float,
-    *,
-    lesson: str,
-    ffmpeg_exe: str,
-    temp_dir: str,
-    scene_index: int,
-) -> Optional[str]:
-    """Create a scene-specific visual sequence so one still never carries long narration.
-
-    The first approved/generated image is retained, then additional Cloudflare
-    stills illustrate successive narration beats. This is intentionally a
-    no-FAL enhancement and degrades safely to the original image if generation
-    or FFmpeg assembly is unavailable.
-    """
-    from PIL import Image
-
-    narration = str(scene.get("vo_en") or scene.get("vo_pcm") or "").strip()
-    words = narration.split()
-    # About 6–8 seconds of spoken content per visual beat at normal narration pace.
-    chunk_words = 17
-    chunks = [" ".join(words[i:i + chunk_words]) for i in range(0, len(words), chunk_words)]
-    target_duration = max(float(duration_seconds or 0), len(words) / 2.35)
-    beat_count = min(12, max(1, int((target_duration + 6.5 - 0.01) // 6.5)))
-    if beat_count <= 1 or len(chunks) <= 1:
-        return None
-
-    title = str(scene.get("title") or f"Scene {scene_index}").strip()
-    direction = str(scene.get("visual_direction") or scene.get("description") or "").strip()
-    images = [base_image_path]
-    for beat_index in range(1, min(beat_count, len(chunks))):
-        beat_text = chunks[beat_index]
-        prompt = (
-            f"Create a clearly different educational visual for the next moment in "
-            f"'{title}'. Lesson context: {lesson}. Scene direction: {direction[:420]}. "
-            f"Narration moment to illustrate: {beat_text}. "
-            "Show a new camera composition, subject, example, step, or close-up that "
-            "visually advances the explanation. Do not recreate the previous frame. "
-            "Wide 16:9 professional educational photography/illustration, no text."
-        )
-        try:
-            path = _generate_16_9_scene_image(prompt, lesson)
-            with Image.open(path) as check:
-                check.verify()
-            images.append(path)
-        except Exception:
-            logger.warning(
-                "Could not generate visual beat %s for scene %s; retaining available beats",
-                beat_index + 1, scene_index, exc_info=True,
-            )
-
-    if len(images) < 2:
-        return None
-
-    beat_duration = target_duration / len(images)
-    clip_paths = []
-    try:
-        for beat_index, image_path in enumerate(images, start=1):
-            clip_path = os.path.join(temp_dir, f"scene_{scene_index}_beat_{beat_index:02d}.mp4")
-            cmd = [
-                ffmpeg_exe, "-y", "-loop", "1", "-framerate", "30", "-i", image_path,
-                "-t", f"{beat_duration:.3f}",
-                "-vf",
-                "scale=2048:1152:force_original_aspect_ratio=increase,crop=2048:1152,"
-                "zoompan=z='min(zoom+0.0007,1.10)':d=1:"
-                "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1920x1080:fps=30,setsar=1",
-                "-an", "-c:v", "libx264", "-profile:v", "high", "-level", "4.1",
-                "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-crf", "26",
-                "-r", "30", "-threads", "1", clip_path,
-            ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
-            if proc.returncode == 0 and os.path.isfile(clip_path) and os.path.getsize(clip_path) > 1024:
-                clip_paths.append(clip_path)
-
-        if len(clip_paths) < 2:
-            return None
-        concat_file = os.path.join(temp_dir, f"scene_{scene_index}_visual_beats.txt")
-        with open(concat_file, "w", encoding="utf-8") as handle:
-            for path in clip_paths:
-                handle.write("file '" + path.replace("\\", "/").replace("'", "'\\''") + "'\n")
-        reel_path = os.path.join(temp_dir, f"scene_{scene_index}_visual_beats.mp4")
-        proc = subprocess.run(
-            [ffmpeg_exe, "-y", "-f", "concat", "-safe", "0", "-i", concat_file,
-             "-c", "copy", "-movflags", "+faststart", "-threads", "1", reel_path],
-            capture_output=True, text=True, timeout=240,
-        )
-        if proc.returncode == 0 and os.path.isfile(reel_path) and os.path.getsize(reel_path) > 1024:
-            return reel_path
-        logger.warning("Visual beat reel assembly failed for scene %s: %s", scene_index, (proc.stderr or "")[-500:])
-    except Exception:
-        logger.warning("Visual beat reel failed for scene %s; using its original still", scene_index, exc_info=True)
-    return None
-
-
 def _generate_16_9_scene_video(
     prompt: str,
     master_context: str = "",
@@ -1916,27 +1820,6 @@ def produce_approved_edu_project(edu_job_id: int, *, allow_fal_generation: bool 
                     "kind": "video" if is_vid else "image",
                     "source": source_type,
                 }
-
-            # Turn long still-image scenes into a sequence of distinct visual beats.
-            # Moving-image assets remain untouched; this path adds no FAL video spend.
-            if local_vis and not is_vid:
-                narration_words = len(str(sc.get("vo_en") or sc.get("vo_pcm") or "").split())
-                estimated_visual_duration = max(
-                    float(sc.get("duration_seconds") or 0),
-                    narration_words / 2.35,
-                )
-                if estimated_visual_duration > 13.0:
-                    beat_reel = _build_visual_beat_reel(
-                        local_vis,
-                        sc,
-                        estimated_visual_duration,
-                        lesson=lesson,
-                        ffmpeg_exe=ffmpeg_exe,
-                        temp_dir=temp_dir,
-                        scene_index=idx,
-                    )
-                    if beat_reel:
-                        local_vis, is_vid = beat_reel, True
 
             scene_visuals[uid] = (local_vis, is_vid)
             _update_progress(
