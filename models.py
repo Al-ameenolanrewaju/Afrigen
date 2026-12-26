@@ -953,6 +953,24 @@ class NewsletterCampaign(db.Model):
         return f'<NewsletterCampaign {self.id} {self.status}>'
 
 
+class PushSubscription(db.Model):
+    """One browser/device Web Push subscription owned by one Afrigen user."""
+    __tablename__ = "push_subscriptions"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    endpoint = db.Column(db.Text, nullable=False, unique=True)
+    p256dh = db.Column(db.String(255), nullable=False)
+    auth = db.Column(db.String(255), nullable=False)
+    expiration_time = db.Column(db.BigInteger, nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    updated_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+    user = db.relationship("User", backref=db.backref("push_subscriptions", cascade="all, delete-orphan"))
+
+    def __repr__(self):
+        return f"<PushSubscription {self.id} user={self.user_id}>"
+
+
 class Notification(db.Model):
     __tablename__ = 'notifications'
     id = db.Column(db.Integer, primary_key=True)

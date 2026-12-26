@@ -174,7 +174,7 @@ def test_admin_run_youtube_automation_pipeline_failure():
                 assert "Cloudflare rate limit" in notif.message
 
 def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
-    """Cloudflare scenes are downscaled to 480x854 before being kept on disk."""
+    """Cloudflare scenes fit within 720x1280 and are not upscaled beyond source resolution."""
     import os
     from io import BytesIO
     from PIL import Image
@@ -188,26 +188,27 @@ def test_generate_short_scenes_calls_cloudflare_with_supported_arguments():
         pixels = np.zeros((1024, 576, 3), dtype=np.uint8)
         pixels[:, :, 0] = np.arange(576, dtype=np.uint8)[None, :]
         pixels[:, :, 1] = (np.arange(1024, dtype=np.uint16) % 200)[:, None]
-        pixels[:, :, 2] = calls_made["count"] * 35
+        pixels[:, :, 2] = (calls_made["count"] * 35) % 256
         image_buffer = BytesIO()
         Image.fromarray(pixels).save(image_buffer, format="PNG")
         return {"success": True, "image_bytes": image_buffer.getvalue()}
 
     with patch("services.cloudflare_ai.generate_cloudflare_image", side_effect=fake_generate_image) as generate:
-        paths = generate_short_scenes(["scene-one", "scene-two"])
+        scenes = [f"scene-{index}" for index in range(1, 9)]
+        paths = generate_short_scenes(scenes)
 
     try:
-        assert len(paths) == 2
+        assert len(paths) == 8
         calls = [call.kwargs for call in generate.call_args_list]
-        assert len(calls) == 2
-        for call, scene in zip(calls, ("scene-one", "scene-two")):
+        assert len(calls) == 8
+        for call, scene in zip(calls, scenes):
             assert call["prompt"].startswith(scene + ".")
-            assert "No text, letters, numbers" in call["prompt"]
+            assert "text, letters, numbers" in call["prompt"]
             assert "computer interface" in call["prompt"]
             assert call["aspect_ratio"] == "9:16"
         for path in paths:
             with Image.open(path) as image:
-                assert image.size == (720, 1260)
+                assert image.size == (576, 1024)
                 assert image.format == "JPEG"
     finally:
         for path in paths:

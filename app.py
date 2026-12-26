@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 from datetime import datetime, timezone
 from sqlalchemy import text
 
-from models import db, User, Generation, SavedPrompt, Referral, WebsiteVisit, TelegramUser
+from models import db, User, Generation, SavedPrompt, Referral, WebsiteVisit, TelegramUser, PushSubscription
 import marketing_engines  # Register isolated v2 marketing tables with SQLAlchemy metadata.
 # Register monitoring-query indexes before Flask-Migrate reads model metadata.
 import monitoring_indexes
@@ -308,6 +308,9 @@ if enable_scheduler:
 
 db.init_app(app)
 
+from services.push_notifications import register_push_notification_hooks
+register_push_notification_hooks()
+
 # Register transactional capture after Flask-SQLAlchemy has initialized its session factory.
 from services.admin_telegram_outbox import register_financial_event_capture
 register_financial_event_capture()
@@ -340,6 +343,8 @@ def ensure_legacy_schema_columns():
             )
             if not inspector.has_table('notifications'):
                 Notification.__table__.create(bind=db.engine, checkfirst=True)
+            if not inspector.has_table('push_subscriptions'):
+                PushSubscription.__table__.create(bind=db.engine, checkfirst=True)
             # Retained as backing storage for social campaign outcomes.
             if not inspector.has_table('newsletter_campaigns'):
                 NewsletterCampaign.__table__.create(bind=db.engine, checkfirst=True)
@@ -620,6 +625,9 @@ else:
     logger.info("All required environment variables are present.")
 logger.info('Afrigen startup!')
 
+from routes.push_notifications import push_notifications_bp
+app.register_blueprint(push_notifications_bp)
+
 app.register_blueprint(main)
 app.register_blueprint(auth, url_prefix='/auth')
 app.register_blueprint(api, url_prefix='/api/v1')
@@ -732,6 +740,19 @@ def healthz():
         app.logger.error("Readiness database check failed (%s)", type(exc).__name__)
         return jsonify(status="unhealthy", dependency="database"), 503
     return jsonify(status="ok"), 200
+
+
+@app.route('/sw.js')
+def service_worker():
+    """Serve the PWA worker at the origin root so it can control the whole app."""
+    response = send_from_directory(
+        app.static_folder,
+        'sw.js',
+        mimetype='application/javascript',
+    )
+    response.headers['Service-Worker-Allowed'] = '/'
+    response.headers['Cache-Control'] = 'no-cache'
+    return response
 
 
 @app.route('/favicon.ico')
