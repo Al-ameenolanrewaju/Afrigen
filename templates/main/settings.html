@@ -104,6 +104,49 @@
                         </form>
                     </div>
                 </div>
+                <div class="card bg-dark border-secondary shadow-sm mb-4">
+                    <div class="card-header border-secondary bg-transparent pt-4 pb-2">
+                        <h5 class="text-white mb-0">Phone & Push Notifications</h5>
+                    </div>
+                    <div class="card-body">
+                        <p class="text-muted small mb-3">Choose which Afrigen updates can appear on this device. These settings do not change your in-app notification history.</p>
+                        <div id="pushPreferenceStatus" class="small text-muted mb-3" role="status" aria-live="polite">Loading your notification preferences…</div>
+                        <div id="pushPreferenceControls">
+                            <div class="form-check form-switch mb-3">
+                                <input class="form-check-input" type="checkbox" id="push_account_security" checked disabled>
+                                <label class="form-check-label text-white" for="push_account_security">Account & security alerts <span class="d-block text-muted small mt-1">Always enabled for account protection.</span></label>
+                            </div>
+                            <div class="form-check form-switch mb-3">
+                                <input class="form-check-input" type="checkbox" id="push_ai_generation" data-push-preference="ai_generation" checked>
+                                <label class="form-check-label text-white" for="push_ai_generation">AI generation <span class="d-block text-muted small mt-1">Images, videos, stories, renders and other generated work.</span></label>
+                            </div>
+                            <div class="form-check form-switch mb-3">
+                                <input class="form-check-input" type="checkbox" id="push_youtube_studio" data-push-preference="youtube_studio" checked>
+                                <label class="form-check-label text-white" for="push_youtube_studio">YouTube Studio <span class="d-block text-muted small mt-1">Video processing, channel and publishing updates.</span></label>
+                            </div>
+                            <div class="form-check form-switch mb-3">
+                                <input class="form-check-input" type="checkbox" id="push_newsletter_studio" data-push-preference="newsletter_studio" checked>
+                                <label class="form-check-label text-white" for="push_newsletter_studio">Newsletter Studio <span class="d-block text-muted small mt-1">Newsletter drafts, schedules and delivery updates.</span></label>
+                            </div>
+                            <div class="form-check form-switch mb-3">
+                                <input class="form-check-input" type="checkbox" id="push_social_media" data-push-preference="social_media" checked>
+                                <label class="form-check-label text-white" for="push_social_media">Social media <span class="d-block text-muted small mt-1">Social content, connected accounts and publishing updates.</span></label>
+                            </div>
+                            <div class="form-check form-switch mb-3">
+                                <input class="form-check-input" type="checkbox" id="push_billing_credits" data-push-preference="billing_credits" checked>
+                                <label class="form-check-label text-white" for="push_billing_credits">Billing & credits <span class="d-block text-muted small mt-1">Payments, subscriptions and credit balance changes.</span></label>
+                            </div>
+                            <div class="form-check form-switch mb-4">
+                                <input class="form-check-input" type="checkbox" id="push_afrigen_announcements" data-push-preference="afrigen_announcements" checked>
+                                <label class="form-check-label text-white" for="push_afrigen_announcements">Afrigen announcements <span class="d-block text-muted small mt-1">Product updates, planned maintenance and important notices.</span></label>
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-end">
+                            <button type="button" id="savePushPreferences" class="btn btn-primary rounded-pill px-4" disabled>Save phone preferences</button>
+                        </div>
+                        <p class="text-muted small mt-3 mb-0">Your browser or phone must grant notification permission. Afrigen cannot override a permission blocked in device settings.</p>
+                    </div>
+                </div>
             </div>
             
             <!-- Email Providers -->
@@ -227,3 +270,58 @@ document.addEventListener('DOMContentLoaded', function () {
 })
 </script>
 {% endblock %}
+
+<script>
+document.addEventListener('DOMContentLoaded', async function () {
+    const status = document.getElementById('pushPreferenceStatus');
+    const save = document.getElementById('savePushPreferences');
+    const fields = Array.from(document.querySelectorAll('[data-push-preference]'));
+    if (!status || !save || !fields.length) return;
+    const endpoint = '/api/push/preferences';
+    const controls = document.getElementById('pushPreferenceControls');
+    function setBusy(busy) {
+        fields.forEach(function (field) { field.disabled = busy; });
+        save.disabled = busy;
+        save.textContent = busy ? 'Saving…' : 'Save phone preferences';
+    }
+    try {
+        const response = await fetch(endpoint, { credentials: 'same-origin' });
+        const result = await response.json();
+        if (!response.ok || !result.ok) throw new Error(result.error || 'Could not load preferences.');
+        fields.forEach(function (field) {
+            field.checked = result.preferences[field.dataset.pushPreference] !== false;
+        });
+        save.disabled = false;
+        status.textContent = 'Your phone notification preferences are loaded.';
+    } catch (error) {
+        status.textContent = error.message || 'Could not load phone notification preferences.';
+        controls.setAttribute('aria-disabled', 'true');
+        fields.forEach(function (field) { field.disabled = true; });
+        return;
+    }
+    save.addEventListener('click', async function () {
+        const preferences = {};
+        fields.forEach(function (field) { preferences[field.dataset.pushPreference] = field.checked; });
+        setBusy(true);
+        status.textContent = 'Saving your preferences…';
+        try {
+            const response = await fetch(endpoint, {
+                method: 'PUT',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ preferences: preferences })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.ok) throw new Error(result.error || 'Could not save preferences.');
+            fields.forEach(function (field) {
+                field.checked = result.preferences[field.dataset.pushPreference] !== false;
+            });
+            status.textContent = 'Phone notification preferences saved.';
+        } catch (error) {
+            status.textContent = error.message || 'Could not save preferences. Please try again.';
+        } finally {
+            setBusy(false);
+        }
+    });
+});
+</script>

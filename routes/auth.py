@@ -257,6 +257,16 @@ def login():
 @auth.route('/logout')
 @login_required
 def logout():
+    # Stop server-side delivery immediately when this account signs out.
+    # The browser's PushManager subscription remains local and is reattached
+    # after the next authenticated visit if the user grants permission.
+    try:
+        from models import PushSubscription
+        PushSubscription.query.filter_by(user_id=current_user.id).delete(synchronize_session=False)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.exception("Could not clean up push subscriptions on logout")
     logout_user()
     flash('Logged out successfully!', 'success')
     return redirect(url_for('main.index'))
