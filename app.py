@@ -290,6 +290,21 @@ if enable_scheduler:
         max_instances=1,
     )
 
+    def process_push_delivery_outbox_job():
+        with app.app_context():
+            from services.push_delivery import process_push_delivery_batch
+            process_push_delivery_batch()
+
+    scheduler.add_job(
+        id="push_delivery_outbox",
+        func=process_push_delivery_outbox_job,
+        trigger="interval",
+        seconds=10,
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+
     scheduler.add_job(
         id="monitoring_daily_report",
         func=generate_daily_intelligence_report_job,
