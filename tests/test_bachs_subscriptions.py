@@ -119,6 +119,8 @@ def test_bachs_paid_invoice_grants_credits_once_in_sqlite(monkeypatch):
 def test_bachs_checkout_uses_server_price_and_sandbox_api(monkeypatch):
     from models import User, BachsProductCache
 
+    monkeypatch.setitem(app.config, "WTF_CSRF_ENABLED", False)
+
     class FakeResponse:
         def __init__(self, body):
             self.body = body
