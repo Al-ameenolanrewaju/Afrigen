@@ -2523,7 +2523,7 @@ import requests as http_requests
 def upgrade():
     # Public so logged-out visitors can see current prices. Checkout remains
     # login-gated and uses the same values shown on this page.
-    from services.pricing import get_subscription_pricing
+    from services.pricing import get_subscription_pricing, get_usd_subscription_pricing
     prices = get_subscription_pricing()
     subscription_prices = {key: value // 100 for key, value in prices.items()}
     return render_template(
@@ -2845,8 +2845,9 @@ def bachs_webhook():
             except ValueError:
                 incoming_at = datetime.now(timezone.utc)
             if sub.provider_updated_at is None or incoming_at >= sub.provider_updated_at:
-                sub.status = str(data.get("status") or sub.status)
-                sub.cancel_at_period_end = bool(data.get("cancel_at_period_end", sub.cancel_at_period_end))
+                if event_type.startswith("customer.subscription."):
+                    sub.status = str(data.get("status") or sub.status)
+                    sub.cancel_at_period_end = bool(data.get("cancel_at_period_end", sub.cancel_at_period_end))
                 sub.customer_id = (data.get("customer") or {}).get("customer_id") or sub.customer_id
                 sub.product_id = data.get("product_id") or sub.product_id
                 period_end = data.get("current_period_end")
@@ -2859,10 +2860,13 @@ def bachs_webhook():
                 user = db.session.get(User, sub.user_id)
                 if event_type == "invoice.paid":
                     user.plan = sub.plan
-                    grant = _BACHS_PLAN_CREDITS[sub.plan]
+                    grant = _BACHS_PLAN_CREDITS[sub.plan] * (12 if sub.interval == "annual" else 1)
                     user.credits = (user.credits or 0) + grant
                     db.session.add(CreditLedger(user_id=user.id, delta=grant, reason=f"Bachs USD {sub.plan} {sub.interval} subscription invoice"))
-                elif event_type in ("customer.subscription.deleted",):
+                elif event_type in ("customer.subscription.deleted",) or (
+                    event_type == "customer.subscription.updated"
+                    and sub.status in ("canceled", "cancelled", "unpaid", "incomplete_expired")
+                ):
                     active_other = BachsSubscription.query.filter(
                         BachsSubscription.user_id == sub.user_id,
                         BachsSubscription.id != sub.id,
