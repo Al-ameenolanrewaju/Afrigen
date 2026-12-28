@@ -214,5 +214,5 @@ def test_annual_monthly_grant_job_is_idempotent_and_stops_at_period_end():
         user = db.session.get(User, user_id)
         sub = BachsSubscription.query.filter_by(subscription_id="sub_annual_cycle").one()
         assert user.credits == 110
-        assert sub.next_credit_grant_at > now
+        assert sub.next_credit_grant_at.replace(tzinfo=timezone.utc) > now
         assert CreditLedger.query.filter_by(user_id=user_id).count() == 1
