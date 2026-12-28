@@ -135,12 +135,12 @@ def test_bachs_paid_invoice_records_actual_usd_payment_once(monkeypatch):
         "id": "evt_invoice_ledger_1",
         "type": "invoice.paid",
         "data": {
-            "id": "inv_invoice_ledger_1",
+            "invoice_id": "inv_invoice_ledger_1",
             "subscription_id": "sub_invoice_ledger",
             "customer": {"customer_id": "cus_invoice_ledger"},
             "amount_paid": "10.00",
             "currency": "USD",
-            "payment": {"id": "ch_invoice_ledger_1"},
+            "charge": {"id": "ch_invoice_ledger_1"},
             "paid_at": "2026-12-28T12:30:00Z",
         },
     }
