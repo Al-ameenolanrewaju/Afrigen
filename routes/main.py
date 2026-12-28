@@ -2847,13 +2847,14 @@ def bachs_webhook():
     if not secret or not signature:
         return jsonify({"error": "signature unavailable"}), 401
     try:
-        parts = dict(item.split("=", 1) for item in signature.split(",") if "=" in item)
-        timestamp = int(parts.get("t", "0"))
-        supplied = parts.get("v1", "")
-        if abs(int(time.time()) - timestamp) > 300:
+        signature_parts = [item.split("=", 1) for item in signature.split(",") if "=" in item]
+        timestamp_values = [value for key, value in signature_parts if key == "t"]
+        signatures = [value for key, value in signature_parts if key == "v1"]
+        timestamp = int(timestamp_values[0]) if timestamp_values else 0
+        if not timestamp or abs(int(time.time()) - timestamp) > 300:
             return jsonify({"error": "stale signature"}), 401
         expected = hmac.new(secret.encode(), str(timestamp).encode() + b"." + raw_body, hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expected, supplied):
+        if not any(hmac.compare_digest(expected, supplied) for supplied in signatures):
             return jsonify({"error": "invalid signature"}), 401
     except (TypeError, ValueError):
         return jsonify({"error": "invalid signature"}), 401
