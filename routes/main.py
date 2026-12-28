@@ -2993,8 +2993,22 @@ def bachs_webhook():
             return jsonify({"received": True, "duplicate": True}), 200
         metadata = data.get("metadata") or {}
         user_id = metadata.get("user_id")
-        subscription_id = data.get("subscription_id") or data.get("id")
+        subscription_id = data.get("subscription_id") or (data.get("subscription") or {}).get("subscription_id") or data.get("id")
         sub = BachsSubscription.query.filter_by(subscription_id=str(subscription_id), environment=_bachs_environment()).first() if subscription_id else None
+        # Invoice payloads can identify the subscription through the customer
+        # object rather than exposing subscription_id at the top level. Resolve
+        # that relationship before treating the invoice as an unknown event.
+        if sub is None and event_type == "invoice.paid":
+            invoice_customer_id = (data.get("customer") or {}).get("customer_id")
+            invoice_product_id = data.get("product_id")
+            if invoice_customer_id:
+                invoice_query = BachsSubscription.query.filter_by(
+                    customer_id=str(invoice_customer_id),
+                    environment=_bachs_environment(),
+                )
+                if invoice_product_id:
+                    invoice_query = invoice_query.filter_by(product_id=str(invoice_product_id))
+                sub = invoice_query.order_by(BachsSubscription.updated_at.desc()).first()
         if sub is None and user_id and subscription_id:
             plan = metadata.get("plan")
             interval = metadata.get("interval")
