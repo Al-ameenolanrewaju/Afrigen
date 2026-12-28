@@ -31,6 +31,9 @@
 .af-usd-price{font-size:1.85rem;color:#fff;font-weight:800;letter-spacing:-.04em;margin:20px 0 2px}
 .af-usd-price small{font-size:.82rem;color:#9eafc4;font-weight:500;letter-spacing:0}
 .af-usd-annual{font-size:.9rem;color:#b9c7d8;margin:0 0 14px}
+.af-usd-features{list-style:none;padding:0;margin:12px 0 18px;display:grid;gap:11px}
+.af-usd-features li{display:flex;align-items:flex-start;gap:9px;color:#d4dfec;font-size:.88rem;line-height:1.45}
+.af-usd-features li i{color:#e3bd67;margin-top:3px;font-size:.78rem;flex:none}
 .af-usd-card form{margin-top:10px}
 .af-usd-card .btn{min-height:46px;border-radius:12px;font-weight:700}
 .af-usd-card .af-usd-primary{background:linear-gradient(135deg,#e6c16c,#c99a3e);border:0;color:#172033}
@@ -273,10 +276,10 @@
                     <h4 class="h4 text-white mb-0">Pay in US dollars</h4>
                 </div>
             </div>
-            {% if current_user.is_authenticated %}
+            {% if has_bachs_billing %}
             <form method="POST" action="{{ url_for('main.bachs_portal') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" class="btn btn-outline-light btn-sm rounded-pill px-3"><i class="fa-solid fa-gear me-1"></i> Manage billing</button>
+                <button type="submit" class="btn btn-outline-light btn-sm rounded-pill px-3"><i class="fa-solid fa-gear me-1"></i> Manage existing USD subscription</button>
             </form>
             {% endif %}
         </div>
@@ -290,6 +293,31 @@
                 </div>
                 <div class="af-usd-price">${{ '%.2f'|format(usd_subscription_prices[plan ~ '_monthly_usd']) }} <small>/ month</small></div>
                 <p class="af-usd-annual">or ${{ '%.2f'|format(usd_subscription_prices[plan ~ '_annual_usd']) }} / year</p>
+                <ul class="af-usd-features">
+                    {% if plan == 'creator' %}
+                    <li><i class="fa-solid fa-check"></i> 100 monthly AI credits</li>
+                    <li><i class="fa-solid fa-check"></i> Cinematic video generation</li>
+                    <li><i class="fa-solid fa-check"></i> Afrigen Premium Image Engine</li>
+                    <li><i class="fa-solid fa-check"></i> Free Nigerian AI voiceovers</li>
+                    <li><i class="fa-solid fa-check"></i> Full commercial-use license</li>
+                    <li><i class="fa-solid fa-check"></i> Telegram bot integration</li>
+                    {% elif plan == 'studio' %}
+                    <li><i class="fa-solid fa-check"></i> 300 monthly AI credits</li>
+                    <li><i class="fa-solid fa-check"></i> Everything in Creator</li>
+                    <li><i class="fa-solid fa-check"></i> Image-to-video generation</li>
+                    <li><i class="fa-solid fa-check"></i> Marketing campaign automation</li>
+                    <li><i class="fa-solid fa-check"></i> Brand Kit integration</li>
+                    <li><i class="fa-solid fa-check"></i> Priority GPU queue</li>
+                    {% else %}
+                    <li><i class="fa-solid fa-check"></i> 1,000 monthly AI credits</li>
+                    <li><i class="fa-solid fa-check"></i> Full AI Movie Studio access</li>
+                    <li><i class="fa-solid fa-check"></i> AI Drama Studio — series &amp; episodes</li>
+                    <li><i class="fa-solid fa-check"></i> Recurring characters &amp; visual continuity</li>
+                    <li><i class="fa-solid fa-check"></i> Automated screenplay-to-film workflow</li>
+                    <li><i class="fa-solid fa-check"></i> Premium cinematic engine</li>
+                    <li><i class="fa-solid fa-check"></i> Multi-track audio &amp; priority support</li>
+                    {% endif %}
+                </ul>
                 <form method="POST" action="{{ url_for('main.bachs_checkout', plan=plan, interval='monthly') }}" target="_blank">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn af-usd-primary w-100">Subscribe monthly <i class="fa-solid fa-arrow-right ms-1"></i></button>
