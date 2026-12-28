@@ -2989,7 +2989,13 @@ def bachs_webhook():
         data = event.get("data") or {}
         if not event_id or not event_type:
             return jsonify({"error": "invalid event"}), 400
-        if BachsWebhookEvent.query.filter_by(event_id=event_id).first():
+        duplicate_event = BachsWebhookEvent.query.filter_by(event_id=event_id).first()
+        # A previously recorded invoice.paid event may have been acknowledged
+        # before its credit grant was committed by an older handler. Re-run
+        # invoice reconciliation for that event; the invoice grant key below
+        # remains the authoritative idempotency guard. Other duplicate events
+        # are acknowledged without reprocessing.
+        if duplicate_event and event_type != "invoice.paid":
             return jsonify({"received": True, "duplicate": True}), 200
         metadata = data.get("metadata") or {}
         user_id = metadata.get("user_id")
@@ -3086,7 +3092,8 @@ def bachs_webhook():
                             user.credits = min(user.credits or 0, 10)
                     elif sub.status in ("active", "trialing", "past_due"):
                         user.plan = sub.plan
-        db.session.add(BachsWebhookEvent(event_id=event_id, event_type=event_type))
+        if not duplicate_event:
+            db.session.add(BachsWebhookEvent(event_id=event_id, event_type=event_type))
         db.session.commit()
         return jsonify({"received": True}), 200
     except Exception:
