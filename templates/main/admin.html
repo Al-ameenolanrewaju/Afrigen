@@ -1016,6 +1016,34 @@
       </table></div>
       <p class="small mt-2 mb-0 text-secondary">*Current configured tier price, not historical invoice value. Latest 50 subscriptions shown.</p>
     </div>
+    <!-- Bachs invoice history: actual paid amounts, not current plan prices -->
+    <div class="admin-chart-container mb-4" id="bachs-usd-invoices">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <div>
+          <h5 class="admin-chart-title mb-1">Bachs USD Invoice & Payment History</h5>
+          <p class="small mb-0" style="color:#94A3B8;">Recorded invoice amounts and payment references. Separate from NGN Paystack revenue.</p>
+        </div>
+        <a href="{{ url_for('main.export_bachs_invoices_csv') }}" class="small text-info text-decoration-none">Export USD Invoices</a>
+      </div>
+      <div class="row g-2 mb-3">
+        <div class="col-6 col-md-3"><div class="p-3 rounded" style="background:#111C2E;"><div class="small text-secondary">Recorded paid USD</div><strong class="text-white">${{ '%.2f'|format(bachs_usd_paid_total|float) }}</strong></div></div>
+        <div class="col-6 col-md-3"><div class="p-3 rounded" style="background:#111C2E;"><div class="small text-secondary">Invoices recorded</div><strong class="text-white">{{ recent_bachs_invoice_payments|length }} shown</strong></div></div>
+      </div>
+      <div class="table-responsive"><table class="admin-table" style="font-size:13px;min-width:850px;">
+        <thead><tr><th>Customer</th><th>Paid amount</th><th>Plan</th><th>Environment</th><th>Invoice ID</th><th>Payment ID</th><th>Paid at</th></tr></thead>
+        <tbody>{% for invoice in recent_bachs_invoice_payments %}
+          <tr>
+            <td style="color:#F8FAFC;">{{ invoice.user.email if invoice.user else ('User #' ~ invoice.user_id) }}</td>
+            <td style="color:#34D399;font-weight:700;">{{ invoice.currency }} {{ '%.2f'|format(invoice.amount|float) if invoice.amount is not none else 'Amount unavailable' }}</td>
+            <td>{{ invoice.plan|upper if invoice.plan else '—' }} {{ invoice.interval|title if invoice.interval else '' }}</td>
+            <td>{{ invoice.environment|upper }}</td>
+            <td>{{ invoice.invoice_id }}</td><td>{{ invoice.payment_id or '—' }}</td>
+            <td>{{ invoice.paid_at.strftime('%b %d, %Y %H:%M') if invoice.paid_at else '—' }}</td>
+          </tr>
+        {% else %}<tr><td colspan="7" class="text-center text-muted py-3">No Bachs invoice payments have been recorded yet. New verified invoice.paid webhooks will appear here.</td></tr>{% endfor %}</tbody>
+      </table></div>
+      <p class="small mt-2 mb-0 text-secondary">Latest 100 invoices shown. The total includes all recorded paid USD invoices across sandbox and live environments.</p>
+    </div>
     <!-- AI Provider Health Table -->
     <div class="admin-chart-container mb-0">
         <h5 class="admin-chart-title mb-3"><i class="fa-solid fa-heart-pulse me-2 text-danger"></i>Provider Latency & Reliability Diagnostics</h5>
