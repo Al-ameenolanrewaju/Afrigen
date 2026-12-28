@@ -1,6 +1,15 @@
 name: Bachs USD subscription checks
 
 on:
+  push:
+    branches: [feature/bachs-usd-subscriptions]
+    paths:
+      - "app.py"
+      - "models.py"
+      - "routes/main.py"
+      - "services/pricing.py"
+      - "tests/test_bachs_subscriptions.py"
+      - ".github/workflows/bachs-subscriptions.yml"
   pull_request:
     branches: [main]
     paths:
