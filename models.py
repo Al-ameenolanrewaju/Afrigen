@@ -2003,3 +2003,31 @@ class FacelessYoutubeRenderJob(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), index=True)
 
     user = db.relationship("User", backref=db.backref("faceless_youtube_render_jobs", lazy=True))
+
+
+class BachsSubscription(db.Model):
+    """Current Bachs subscription state; separate from one-time Paystack payments."""
+    __tablename__ = "bachs_subscriptions"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    subscription_id = db.Column(db.String(160), unique=True, nullable=False)
+    customer_id = db.Column(db.String(160), nullable=True)
+    product_id = db.Column(db.String(160), nullable=True)
+    plan = db.Column(db.String(20), nullable=False)
+    interval = db.Column(db.String(10), nullable=False)
+    status = db.Column(db.String(30), nullable=False, default="incomplete")
+    current_period_end = db.Column(db.DateTime(timezone=True), nullable=True)
+    cancel_at_period_end = db.Column(db.Boolean, nullable=False, default=False)
+    provider_updated_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    user = db.relationship("User", backref=db.backref("bachs_subscriptions", lazy=True))
+
+
+class BachsWebhookEvent(db.Model):
+    """Unique provider event ledger for webhook idempotency."""
+    __tablename__ = "bachs_webhook_events"
+    id = db.Column(db.Integer, primary_key=True)
+    event_id = db.Column(db.String(160), unique=True, nullable=False)
+    event_type = db.Column(db.String(100), nullable=False)
+    received_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
