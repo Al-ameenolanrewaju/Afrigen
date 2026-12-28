@@ -2724,6 +2724,10 @@ def _bachs_api_url():
     return (os.environ.get("BACHS_API_URL") or "https://sandbox-api.bachs.io").rstrip("/")
 
 
+def _bachs_environment():
+    return "sandbox" if "sandbox" in _bachs_api_url().lower() else "live"
+
+
 def _bachs_headers():
     key = os.environ.get("BACHS_API_KEY") or os.environ.get("BACHS_SECRET_KEY")
     if not key:
@@ -2738,6 +2742,7 @@ def bachs_checkout(plan, interval):
         abort(404)
     existing = BachsSubscription.query.filter(
         BachsSubscription.user_id == current_user.id,
+        BachsSubscription.environment == _bachs_environment(),
         BachsSubscription.status.in_(("active", "trialing", "past_due")),
     ).order_by(BachsSubscription.updated_at.desc()).first()
     if existing and existing.customer_id:
@@ -2759,7 +2764,7 @@ def bachs_checkout(plan, interval):
     prices = get_usd_subscription_pricing()
     price_key = f"{plan}_{'monthly' if interval == 'monthly' else 'annual'}_usd"
     amount = float(prices[price_key])
-    product_key = f"bachs_product_{plan}_{interval}_usd"
+    product_key = f"bachs_{_bachs_environment()}_product_{plan}_{interval}_usd"
     product_cache = BachsProductCache.query.filter_by(cache_key=product_key).first()
     product_id = product_cache.product_id if product_cache and float(product_cache.price_usd) == amount else None
     try:
@@ -2815,6 +2820,7 @@ def bachs_checkout(plan, interval):
 def bachs_portal():
     subscription = BachsSubscription.query.filter(
         BachsSubscription.user_id == current_user.id,
+        BachsSubscription.environment == _bachs_environment(),
         BachsSubscription.status.in_(("active", "trialing", "past_due")),
     ).order_by(BachsSubscription.updated_at.desc()).first()
     if not subscription or not subscription.customer_id:
@@ -2880,7 +2886,7 @@ def bachs_webhook():
             if not user:
                 return jsonify({"error": "unknown user"}), 400
             sub = BachsSubscription(
-                user_id=user.id, subscription_id=str(subscription_id),
+                user_id=user.id, environment=_bachs_environment(), subscription_id=str(subscription_id),
                 customer_id=(data.get("customer") or {}).get("customer_id"),
                 product_id=data.get("product_id"), plan=plan, interval=interval,
                 status=str(data.get("status") or "incomplete"),
@@ -2917,6 +2923,7 @@ def bachs_webhook():
                 ):
                     active_other = BachsSubscription.query.filter(
                         BachsSubscription.user_id == sub.user_id,
+                        BachsSubscription.environment == sub.environment,
                         BachsSubscription.id != sub.id,
                         BachsSubscription.status.in_(("active", "trialing", "past_due")),
                     ).first()
