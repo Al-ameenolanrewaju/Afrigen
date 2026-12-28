@@ -2019,6 +2019,7 @@ class BachsSubscription(db.Model):
     status = db.Column(db.String(30), nullable=False, default="incomplete")
     current_period_end = db.Column(db.DateTime(timezone=True), nullable=True)
     cancel_at_period_end = db.Column(db.Boolean, nullable=False, default=False)
+    next_credit_grant_at = db.Column(db.DateTime(timezone=True), nullable=True)
     provider_updated_at = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
@@ -2042,3 +2043,15 @@ class BachsProductCache(db.Model):
     product_id = db.Column(db.String(160), nullable=False)
     price_usd = db.Column(db.Numeric(12, 2), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class BachsCreditGrant(db.Model):
+    """Idempotency ledger for invoice and scheduled monthly subscription credits."""
+    __tablename__ = "bachs_credit_grants"
+    id = db.Column(db.Integer, primary_key=True)
+    subscription_id = db.Column(db.String(160), db.ForeignKey("bachs_subscriptions.subscription_id"), nullable=False, index=True)
+    grant_key = db.Column(db.String(200), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    amount = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    __table_args__ = (db.UniqueConstraint("subscription_id", "grant_key", name="uq_bachs_credit_grant_subscription_key"),)
