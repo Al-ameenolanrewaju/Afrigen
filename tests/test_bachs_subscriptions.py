@@ -37,3 +37,124 @@ def test_bachs_webhook_rejects_missing_signature_secret(monkeypatch):
         content_type="application/json",
     )
     assert response.status_code == 401
+
+
+def _make_user():
+    user = User(
+        username="bachs-test-user",
+        email="bachs-test@example.com",
+        password="test-password",
+        plan="free",
+        credits=10,
+    )
+    db.session.add(user)
+    db.session.commit()
+    return user
+
+
+def _signed_webhook(client, payload, secret="test-webhook-secret"):
+    import hashlib
+    import hmac
+    import json
+    import time
+
+    raw = json.dumps(payload, separators=(",", ":")).encode()
+    timestamp = int(time.time())
+    digest = hmac.new(
+        secret.encode(),
+        str(timestamp).encode() + b"." + raw,
+        hashlib.sha256,
+    ).hexdigest()
+    return client.post(
+        "/payment/bachs/webhook",
+        data=raw,
+        content_type="application/json",
+        headers={"X-Bachs-Signature-V2": f"t={timestamp},v1={digest}"},
+    )
+
+
+def test_bachs_paid_invoice_grants_credits_once_in_sqlite(monkeypatch):
+    from models import User, BachsSubscription, CreditLedger
+
+    monkeypatch.setenv("BACHS_WEBHOOK_SECRET", "test-webhook-secret")
+    monkeypatch.setenv("BACHS_API_URL", "https://sandbox-api.bachs.io")
+    with app.app_context():
+        user = _make_user()
+        subscription = BachsSubscription(
+            user_id=user.id,
+            environment="sandbox",
+            subscription_id="sub_sqlite_test",
+            plan="creator",
+            interval="monthly",
+            status="active",
+        )
+        db.session.add(subscription)
+        db.session.commit()
+        user_id = user.id
+
+    client = app.test_client()
+    payload = {
+        "id": "evt_sqlite_invoice_paid",
+        "type": "invoice.paid",
+        "data": {
+            "subscription_id": "sub_sqlite_test",
+            "customer": {"customer_id": "cus_sqlite_test"},
+        },
+    }
+    first = _signed_webhook(client, payload)
+    second = _signed_webhook(client, payload)
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert second.get_json().get("duplicate") is True
+
+    with app.app_context():
+        user = db.session.get(User, user_id)
+        assert user.plan == "creator"
+        assert user.credits == 110
+        assert CreditLedger.query.filter_by(user_id=user_id).count() == 1
+
+
+def test_bachs_checkout_uses_server_price_and_sandbox_api(monkeypatch):
+    from models import User, BachsProductCache
+
+    class FakeResponse:
+        def __init__(self, body):
+            self.body = body
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self.body
+
+    calls = []
+
+    def fake_post(url, **kwargs):
+        calls.append((url, kwargs))
+        if url.endswith("/v1/products"):
+            return FakeResponse({"id": "prod_sqlite_test"})
+        if url.endswith("/v1/checkout-sessions"):
+            return FakeResponse({"checkout_url": "https://checkout.bachs.io/session-test"})
+        raise AssertionError(f"Unexpected Bachs URL: {url}")
+
+    monkeypatch.setattr("routes.main.http_requests.post", fake_post)
+    monkeypatch.setenv("BACHS_SECRET_KEY", "sk_sandbox_test")
+    monkeypatch.setenv("BACHS_API_URL", "https://sandbox-api.bachs.io")
+    with app.app_context():
+        user = _make_user()
+        user_id = user.id
+
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session["_user_id"] = str(user_id)
+        session["_fresh"] = True
+    response = client.post("/payment/bachs/checkout/creator/monthly")
+    assert response.status_code == 302
+    assert response.headers["Location"] == "https://checkout.bachs.io/session-test"
+    assert calls[0][0] == "https://sandbox-api.bachs.io/v1/products"
+    assert calls[0][1]["json"]["price"] == {"currency": "USD", "amount": "10.00"}
+    assert calls[1][0] == "https://sandbox-api.bachs.io/v1/checkout-sessions"
+    with app.app_context():
+        assert BachsProductCache.query.filter_by(
+            cache_key="bachs_sandbox_product_creator_monthly_usd"
+        ).count() == 1
