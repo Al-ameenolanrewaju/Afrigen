@@ -2010,6 +2010,7 @@ class BachsSubscription(db.Model):
     __tablename__ = "bachs_subscriptions"
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    environment = db.Column(db.String(20), nullable=False, default="sandbox", index=True)
     subscription_id = db.Column(db.String(160), unique=True, nullable=False)
     customer_id = db.Column(db.String(160), nullable=True)
     product_id = db.Column(db.String(160), nullable=True)
