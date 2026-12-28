@@ -2055,3 +2055,27 @@ class BachsCreditGrant(db.Model):
     amount = db.Column(db.Integer, nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     __table_args__ = (db.UniqueConstraint("subscription_id", "grant_key", name="uq_bachs_credit_grant_subscription_key"),)
+
+class BachsInvoicePayment(db.Model):
+    """Immutable financial record for a Bachs invoice; kept separate from NGN Paystack payments."""
+    __tablename__ = "bachs_invoice_payments"
+    __table_args__ = (
+        db.UniqueConstraint("environment", "invoice_id", name="uq_bachs_invoice_environment_invoice"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    subscription_id = db.Column(db.String(160), nullable=True, index=True)
+    environment = db.Column(db.String(20), nullable=False, default="sandbox", index=True)
+    invoice_id = db.Column(db.String(160), nullable=False)
+    payment_id = db.Column(db.String(160), nullable=True, index=True)
+    event_id = db.Column(db.String(160), nullable=True, index=True)
+    customer_id = db.Column(db.String(160), nullable=True)
+    plan = db.Column(db.String(20), nullable=True)
+    interval = db.Column(db.String(10), nullable=True)
+    currency = db.Column(db.String(3), nullable=False, default="USD")
+    amount = db.Column(db.Numeric(12, 2), nullable=True)
+    status = db.Column(db.String(30), nullable=False, default="paid")
+    paid_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    user = db.relationship("User", backref=db.backref("bachs_invoice_payments", lazy=True))
