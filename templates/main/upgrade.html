@@ -216,10 +216,34 @@
         </div>
     </div>
 
+    <section class="card-surface p-4 mt-4">
+        <h4 class="h5 text-white mb-2">Pay internationally in USD</h4>
+        <p class="text-secondary small">International recurring subscriptions are securely processed by Bachs. Nigerian customers can continue using Paystack in Naira above.</p>
+        <div class="row g-3">
+            {% for plan, label in [('creator', 'Creator'), ('studio', 'Studio'), ('director', 'Director')] %}
+            <div class="col-md-4">
+                <div class="p-3 h-100 rounded border border-secondary">
+                    <h5 class="text-white">{{ label }}</h5>
+                    <p class="text-secondary mb-2">${{ '%.2f'|format(usd_subscription_prices[plan ~ '_monthly_usd']) }} / month</p>
+                    <form method="POST" action="{{ url_for('main.bachs_checkout', plan=plan, interval='monthly') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-surface w-100 mb-2">Subscribe monthly</button>
+                    </form>
+                    <p class="text-secondary small mb-2">${{ '%.2f'|format(usd_subscription_prices[plan ~ '_annual_usd']) }} / year</p>
+                    <form method="POST" action="{{ url_for('main.bachs_checkout', plan=plan, interval='annual') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-ghost w-100">Subscribe yearly</button>
+                    </form>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+
     <!-- Security Guarantee -->
     <div class="card-surface text-center p-3 mt-5">
         <p class="small text-secondary mb-0">
-            🔒 <strong>Bank-Grade Security</strong> · Processed by Paystack · Accepts Debit/Credit Cards, Bank Transfers &amp; USSD · Cancel Anytime
+            🔒 <strong>Bank-Grade Security</strong> · NGN payments by Paystack · USD subscriptions by Bachs · Cancel Anytime
         </p>
     </div>
 </div>
