@@ -59,3 +59,22 @@ def get_subscription_payment_details(amount):
     if 11_000_000 not in details:
         details[11_000_000] = ("creator", 1200, True)
     return details.get(amount)
+
+
+DEFAULT_USD_SUBSCRIPTION_PRICING = {
+    "creator_monthly_usd": 10.0, "creator_annual_usd": 100.0,
+    "studio_monthly_usd": 15.0, "studio_annual_usd": 150.0,
+    "director_monthly_usd": 25.0, "director_annual_usd": 250.0,
+}
+
+
+def get_usd_subscription_pricing():
+    """Return editable USD prices for new Bachs subscriptions."""
+    if not has_app_context():
+        return dict(DEFAULT_USD_SUBSCRIPTION_PRICING)
+    values = dict(DEFAULT_USD_SUBSCRIPTION_PRICING)
+    for key in values:
+        row = PricingConfig.query.filter_by(key=key).first()
+        if row is not None:
+            values[key] = float(row.value)
+    return values
