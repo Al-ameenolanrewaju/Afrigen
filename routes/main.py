@@ -2893,15 +2893,38 @@ def bachs_checkout(plan, interval):
         checkout_url = checkout_data.get("checkout_url") or checkout_data.get("url")
         if not checkout_url or not checkout_url.startswith("https://"):
             raise RuntimeError("Bachs did not return a valid hosted checkout URL")
-        # Use 303 after POST so browsers explicitly perform a GET against
-        # the hosted checkout URL. Log only the destination hostname.
+        # Return a tiny navigation handoff page instead of relying on the
+        # browser to follow a cross-site POST redirect. Some embedded/mobile
+        # browsers leave a blank tab on the POST endpoint despite a 303.
         from urllib.parse import urlsplit
-        checkout_host = urlsplit(checkout_url).hostname or "unknown"
+        from html import escape
+        parsed_checkout_url = urlsplit(checkout_url)
+        checkout_host = (parsed_checkout_url.hostname or "").lower()
+        if (
+            parsed_checkout_url.scheme != "https"
+            or not checkout_host.endswith(".bachs.io")
+        ):
+            raise RuntimeError("Bachs returned an untrusted checkout destination")
+        safe_checkout_url = escape(checkout_url, quote=True)
         current_app.logger.warning(
-            "BACHS_FLOW stage=checkout_redirect status=303 host=%s",
+            "BACHS_FLOW stage=checkout_handoff status=200 host=%s",
             checkout_host,
         )
-        return redirect(checkout_url, code=303)
+        handoff_html = (
+            "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+            "<meta http-equiv='refresh' content='0;url=" + safe_checkout_url + "'>"
+            "<title>Opening secure checkout</title></head><body>"
+            "<p>Opening secure Bachs checkout…</p>"
+            "<p><a href='" + safe_checkout_url + "' rel='noreferrer'>"
+            "Continue to secure checkout</a></p></body></html>"
+        )
+        handoff_response = current_app.response_class(
+            handoff_html, status=200, mimetype="text/html"
+        )
+        handoff_response.headers["Cache-Control"] = "no-store"
+        handoff_response.headers["Referrer-Policy"] = "no-referrer"
+        return handoff_response
     except Exception:
         db.session.rollback()
         current_app.logger.exception("BACHS_FLOW stage=initialization_exception")
