@@ -1942,6 +1942,12 @@ def admin():
     recent_bachs_subscriptions = BachsSubscription.query.options(
         joinedload(BachsSubscription.user)
     ).order_by(BachsSubscription.updated_at.desc()).limit(50).all()
+    recent_bachs_invoice_payments = BachsInvoicePayment.query.options(
+        joinedload(BachsInvoicePayment.user)
+    ).order_by(BachsInvoicePayment.paid_at.desc(), BachsInvoicePayment.id.desc()).limit(100).all()
+    bachs_usd_paid_total = db.session.query(func.coalesce(func.sum(BachsInvoicePayment.amount), 0)).filter(
+        BachsInvoicePayment.status == "paid", BachsInvoicePayment.currency == "USD"
+    ).scalar() or 0
     bachs_usd_prices = {}
     try:
         from services.pricing import get_usd_subscription_pricing
@@ -2065,6 +2071,8 @@ def admin():
         provider_health=provider_health,
         recent_payments=recent_payments,
         recent_bachs_subscriptions=recent_bachs_subscriptions,
+        recent_bachs_invoice_payments=recent_bachs_invoice_payments,
+        bachs_usd_paid_total=bachs_usd_paid_total,
         bachs_usd_prices=bachs_usd_prices,
         bachs_subscription_counts=bachs_subscription_counts,
         total_revenue=total_revenue,
@@ -2473,6 +2481,25 @@ def export_payments_csv():
         (payment.id, payment.user_id, payment.reference, payment.amount, payment.plan, payment.created_at.isoformat() if payment.created_at else '')
         for payment in Payment.query.order_by(Payment.id).yield_per(500)
     ))
+
+
+@main.route('/admin/export/bachs-invoices.csv')
+@admin_required
+def export_bachs_invoices_csv():
+    from sqlalchemy.orm import joinedload
+    invoices = BachsInvoicePayment.query.options(
+        joinedload(BachsInvoicePayment.user)
+    ).order_by(BachsInvoicePayment.paid_at.desc(), BachsInvoicePayment.id.desc()).yield_per(500)
+    return _admin_csv(
+        'bachs-usd-invoices.csv',
+        ['user_id', 'email', 'environment', 'invoice_id', 'payment_id', 'subscription_id',
+         'plan', 'interval', 'currency', 'amount', 'status', 'paid_at', 'event_id'],
+        ((row.user_id, row.user.email if row.user else '', row.environment, row.invoice_id,
+          row.payment_id or '', row.subscription_id or '', row.plan or '', row.interval or '',
+          row.currency, str(row.amount) if row.amount is not None else '', row.status,
+          row.paid_at.isoformat() if row.paid_at else '', row.event_id or '')
+         for row in invoices),
+    )
 
 
 @main.route('/admin/export/bachs-customers.csv')
