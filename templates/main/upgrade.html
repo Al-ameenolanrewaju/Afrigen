@@ -3,18 +3,49 @@
 {% block title %}Subscription Plans &amp; Upgrades | Afrigen{% endblock %}
 
 {% block content %}
-<div class="page-container py-4">
-    <!-- Header -->
-    <div class="text-center mb-5">
-        <span class="badge-gold mb-2"><i class="fa-solid fa-crown text-warning me-1"></i> MEMBERSHIP TIERS</span>
-        <h1 class="display-5 fw-bold text-white mb-2">Upgrade Your Creative Production</h1>
-        <p class="lead text-secondary max-w-600 mx-auto">
-            Choose the plan that fits your scale. From individual creators to production studios directing complete AI feature films.
-        </p>
-    </div>
+<style>
+.af-upgrade{max-width:1240px;margin:0 auto;padding:clamp(14px,3vw,34px)}
+.af-hero{padding:clamp(24px,5vw,54px) 18px;text-align:center;border:1px solid rgba(212,175,90,.22);border-radius:24px;background:radial-gradient(circle at top,rgba(212,175,90,.13),transparent 58%),linear-gradient(145deg,#111827,#090d17);margin-bottom:28px}
+.af-hero h1{font-size:clamp(2rem,5vw,3.3rem);line-height:1.08;color:#fff;font-weight:800}
+.af-switch{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:22px auto 0}
+.af-switch button{border:1px solid #475569;border-radius:999px;background:#111827;color:#cbd5e1;padding:10px 22px;font-weight:700;min-width:112px}
+.af-switch button.active{background:#d6ad55;color:#101522;border-color:#d6ad55}
+.af-pricing-panel{margin:0 0 30px}
+.af-pricing-panel .pricing-grid{gap:18px}
+.af-pricing-panel .pricing-card{border:1px solid rgba(148,163,184,.24);border-radius:20px;padding:24px;background:linear-gradient(160deg,#172033,#0d1422);box-shadow:0 18px 42px rgba(0,0,0,.2);display:flex;flex-direction:column;min-width:0}
+.af-pricing-panel .pricing-card.featured{border-color:#d6ad55;box-shadow:0 0 0 1px rgba(214,173,85,.25),0 18px 42px rgba(0,0,0,.25)}
+.af-pricing-panel .pricing-price{font-size:clamp(1.8rem,4vw,2.5rem);font-weight:800;color:#fff;margin:18px 0}
+.af-pricing-panel .pricing-features-list{padding-left:0;list-style:none;line-height:1.65;margin-bottom:24px}
+.af-pricing-panel .pricing-features-list li{margin:8px 0;color:#dbe3ef}
+.af-usd-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.af-usd-card{height:100%;padding:24px;border-radius:20px;border:1px solid rgba(214,173,85,.28);background:linear-gradient(155deg,#1a2435,#0c1320);display:flex;flex-direction:column}
+.af-usd-card h5{font-size:1.35rem;color:#fff;font-weight:800}
+.af-usd-price{font-size:1.7rem;color:#fff;font-weight:800;margin:12px 0 4px}
+.af-usd-card form{margin-top:10px}
+.af-usd-card .btn{min-height:44px}
+.af-comparison{border:1px solid rgba(148,163,184,.2);border-radius:18px;overflow:hidden;background:#101827}
+.af-comparison summary{cursor:pointer;padding:18px 20px;color:#f8fafc;font-weight:700}
+.af-comparison .table-responsive{padding:0 16px 16px}
+.af-comparison .table-custom{min-width:700px}
+@media(max-width:800px){.af-usd-grid{grid-template-columns:1fr}.af-pricing-panel .pricing-grid{grid-template-columns:1fr}.af-pricing-panel .pricing-card{padding:20px}.af-comparison .table-responsive{padding-left:10px;padding-right:10px}}
+</style>
+<div class="page-container py-4 af-upgrade">
+    <!-- Responsive pricing hero and currency selector -->
+    <header class="af-hero">
+        <span class="badge-gold mb-3"><i class="fa-solid fa-crown text-warning me-1"></i> MEMBERSHIP TIERS</span>
+        <h1>Make more. Create bigger.</h1>
+        <p class="lead text-secondary mx-auto" style="max-width:680px">Choose the Afrigen plan that matches your creative ambition. Compare features and pay in the currency that works for you.</p>
+        <div class="af-switch" role="group" aria-label="Choose payment currency">
+            <button type="button" class="active" data-af-currency="ngn" aria-pressed="true">₦ NGN</button>
+            <button type="button" data-af-currency="usd" aria-pressed="false">$ USD</button>
+        </div>
+        <p class="small text-secondary mt-2 mb-0" id="af-currency-note">Naira payments are processed securely by Paystack.</p>
+    </header>
 
     <!-- Free vs Paid Quick Comparison Table -->
-    <div class="card-surface mb-5 p-4">
+    <details class="af-comparison mb-4">
+      <summary>Compare all plan features</summary>
+      <div class="card-surface p-3">
         <h4 class="h5 text-warning mb-3"><i class="fa-solid fa-list-check me-2"></i> Tier Capabilities Matrix</h4>
         <div class="table-responsive">
             <table class="table-custom">
@@ -122,9 +153,11 @@
                 </tbody>
             </table>
         </div>
-    </div>
+      </div>
+    </details>
 
-    <!-- Pricing Cards Grid -->
+    <!-- NGN checkout cards -->
+    <section class="af-pricing-panel" id="af-ngn-panel">
     <div class="pricing-grid">
         <!-- Creator Plan -->
         <div class="pricing-card">
@@ -215,8 +248,9 @@
             </div>
         </div>
     </div>
+    </section>
 
-    <section class="card-surface p-4 mt-4">
+    <section class="card-surface p-4 mt-4" id="af-usd-panel" hidden>
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <h4 class="h5 text-white mb-0">Pay internationally in USD</h4>
             {% if current_user.is_authenticated %}
@@ -227,7 +261,7 @@
             {% endif %}
         </div>
         <p class="text-secondary small">International recurring subscriptions are securely processed by Bachs. Nigerian customers can continue using Paystack in Naira above.</p>
-        <div class="row g-3">
+        <div class="af-usd-grid">
             {% for plan, label in [('creator', 'Creator'), ('studio', 'Studio'), ('director', 'Director')] %}
             <div class="col-md-4">
                 <div class="p-3 h-100 rounded border border-secondary">
