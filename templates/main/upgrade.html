@@ -233,12 +233,12 @@
                 <div class="p-3 h-100 rounded border border-secondary">
                     <h5 class="text-white">{{ label }}</h5>
                     <p class="text-secondary mb-2">${{ '%.2f'|format(usd_subscription_prices[plan ~ '_monthly_usd']) }} / month</p>
-                    <form method="POST" action="{{ url_for('main.bachs_checkout', plan=plan, interval='monthly') }}">
+                    <form method="POST" action="{{ url_for('main.bachs_checkout', plan=plan, interval='monthly') }}" target="_blank">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="btn btn-surface w-100 mb-2">Subscribe monthly</button>
                     </form>
                     <p class="text-secondary small mb-2">${{ '%.2f'|format(usd_subscription_prices[plan ~ '_annual_usd']) }} / year</p>
-                    <form method="POST" action="{{ url_for('main.bachs_checkout', plan=plan, interval='annual') }}">
+                    <form method="POST" action="{{ url_for('main.bachs_checkout', plan=plan, interval='annual') }}" target="_blank">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="btn btn-ghost w-100">Subscribe yearly</button>
                     </form>
