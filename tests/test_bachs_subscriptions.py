@@ -116,6 +116,56 @@ def test_bachs_paid_invoice_grants_credits_once_in_sqlite(monkeypatch):
         assert CreditLedger.query.filter_by(user_id=user_id).count() == 1
 
 
+def test_bachs_paid_invoice_records_actual_usd_payment_once(monkeypatch):
+    from models import User, BachsSubscription, BachsInvoicePayment, BachsCreditGrant
+
+    monkeypatch.setenv("BACHS_WEBHOOK_SECRET", "test-webhook-secret")
+    monkeypatch.setenv("BACHS_API_URL", "https://sandbox-api.bachs.io")
+    with app.app_context():
+        user = _make_user()
+        db.session.add(BachsSubscription(
+            user_id=user.id, environment="sandbox", subscription_id="sub_invoice_ledger",
+            customer_id="cus_invoice_ledger", plan="creator", interval="monthly", status="active",
+        ))
+        db.session.commit()
+        user_id = user.id
+
+    client = app.test_client()
+    payload = {
+        "id": "evt_invoice_ledger_1",
+        "type": "invoice.paid",
+        "data": {
+            "id": "inv_invoice_ledger_1",
+            "subscription_id": "sub_invoice_ledger",
+            "customer": {"customer_id": "cus_invoice_ledger"},
+            "amount_paid": "10.00",
+            "currency": "USD",
+            "payment": {"id": "ch_invoice_ledger_1"},
+            "paid_at": "2026-12-28T12:30:00Z",
+        },
+    }
+    assert _signed_webhook(client, payload).status_code == 200
+    # A distinct webhook event for the same invoice must not create a second payment
+    # or a second credit grant.
+    replay = dict(payload)
+    replay["id"] = "evt_invoice_ledger_replay"
+    assert _signed_webhook(client, replay).status_code == 200
+
+    with app.app_context():
+        rows = BachsInvoicePayment.query.filter_by(
+            environment="sandbox", invoice_id="inv_invoice_ledger_1"
+        ).all()
+        assert len(rows) == 1
+        assert rows[0].user_id == user_id
+        assert rows[0].payment_id == "ch_invoice_ledger_1"
+        assert rows[0].currency == "USD"
+        assert str(rows[0].amount) == "10.00"
+        assert rows[0].status == "paid"
+        assert BachsCreditGrant.query.filter_by(
+            subscription_id="sub_invoice_ledger", grant_key="invoice:inv_invoice_ledger_1"
+        ).count() == 1
+
+
 def test_bachs_checkout_uses_server_price_and_sandbox_api(monkeypatch):
     from models import User, BachsProductCache
 
