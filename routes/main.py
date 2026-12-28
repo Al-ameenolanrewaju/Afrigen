@@ -2736,6 +2736,25 @@ def _bachs_headers():
 def bachs_checkout(plan, interval):
     if plan not in _BACHS_PLAN_CREDITS or interval not in ("monthly", "annual"):
         abort(404)
+    existing = BachsSubscription.query.filter(
+        BachsSubscription.user_id == current_user.id,
+        BachsSubscription.status.in_(("active", "trialing", "past_due")),
+    ).order_by(BachsSubscription.updated_at.desc()).first()
+    if existing and existing.customer_id:
+        try:
+            portal = http_requests.post(
+                f"{_bachs_api_url()}/v1/customers/{existing.customer_id}/portal-sessions",
+                headers=_bachs_headers(), timeout=20,
+            )
+            portal.raise_for_status()
+            portal_data = portal.json().get("data", portal.json())
+            portal_url = portal_data.get("url")
+            if portal_url and portal_url.startswith("https://"):
+                return redirect(portal_url)
+        except Exception:
+            logger.exception("Could not open existing Bachs customer portal")
+        flash("You already have an active international subscription. Please use Manage billing.", "info")
+        return redirect(url_for("main.upgrade"))
     from services.pricing import get_usd_subscription_pricing
     prices = get_usd_subscription_pricing()
     price_key = f"{plan}_{'monthly' if interval == 'monthly' else 'annual'}_usd"
@@ -2787,6 +2806,34 @@ def bachs_checkout(plan, interval):
         db.session.rollback()
         logger.exception("Bachs checkout initialization failed")
         flash("USD checkout is temporarily unavailable. Please try again or use the NGN option.", "danger")
+        return redirect(url_for("main.upgrade"))
+
+
+
+@main.route("/payment/bachs/portal", methods=["POST"])
+@login_required
+def bachs_portal():
+    subscription = BachsSubscription.query.filter(
+        BachsSubscription.user_id == current_user.id,
+        BachsSubscription.status.in_(("active", "trialing", "past_due")),
+    ).order_by(BachsSubscription.updated_at.desc()).first()
+    if not subscription or not subscription.customer_id:
+        flash("No active international subscription was found.", "info")
+        return redirect(url_for("main.upgrade"))
+    try:
+        response = http_requests.post(
+            f"{_bachs_api_url()}/v1/customers/{subscription.customer_id}/portal-sessions",
+            headers=_bachs_headers(), timeout=20,
+        )
+        response.raise_for_status()
+        data = response.json().get("data", response.json())
+        portal_url = data.get("url")
+        if not portal_url or not portal_url.startswith("https://"):
+            raise RuntimeError("Bachs did not return a valid billing portal URL")
+        return redirect(portal_url)
+    except Exception:
+        logger.exception("Bachs customer portal session failed")
+        flash("Billing management is temporarily unavailable.", "danger")
         return redirect(url_for("main.upgrade"))
 
 
