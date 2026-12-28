@@ -2893,45 +2893,53 @@ def bachs_webhook():
             )
             db.session.add(sub)
         if sub is not None:
-            updated = data.get("updated_at") or event.get("created_at")
-            try:
-                incoming_at = datetime.fromisoformat(str(updated).replace("Z", "+00:00")) if updated else datetime.now(timezone.utc)
-            except ValueError:
-                incoming_at = datetime.now(timezone.utc)
-            if sub.provider_updated_at is None or incoming_at >= sub.provider_updated_at:
-                if event_type.startswith("customer.subscription."):
-                    sub.status = str(data.get("status") or sub.status)
-                    sub.cancel_at_period_end = bool(data.get("cancel_at_period_end", sub.cancel_at_period_end))
+            user = db.session.get(User, sub.user_id)
+            if user is None:
+                return jsonify({"error": "unknown user"}), 400
+
+            # Invoice payments are financial events, not subscription-state snapshots.
+            # Never discard a paid invoice because a newer subscription.updated event
+            # was already processed; doing so can silently lose a credit grant.
+            if event_type == "invoice.paid":
                 sub.customer_id = (data.get("customer") or {}).get("customer_id") or sub.customer_id
                 sub.product_id = data.get("product_id") or sub.product_id
-                period_end = data.get("current_period_end")
-                if period_end:
-                    try:
-                        sub.current_period_end = datetime.fromisoformat(str(period_end).replace("Z", "+00:00"))
-                    except ValueError:
-                        pass
-                sub.provider_updated_at = incoming_at
-                user = db.session.get(User, sub.user_id)
-                if event_type == "invoice.paid":
-                    user.plan = sub.plan
-                    grant = _BACHS_PLAN_CREDITS[sub.plan] * (12 if sub.interval == "annual" else 1)
-                    user.credits = (user.credits or 0) + grant
-                    db.session.add(CreditLedger(user_id=user.id, delta=grant, reason=f"Bachs USD {sub.plan} {sub.interval} subscription invoice"))
-                elif event_type in ("customer.subscription.deleted",) or (
-                    event_type == "customer.subscription.updated"
-                    and sub.status in ("canceled", "cancelled", "unpaid", "incomplete_expired")
-                ):
-                    active_other = BachsSubscription.query.filter(
-                        BachsSubscription.user_id == sub.user_id,
-                        BachsSubscription.environment == sub.environment,
-                        BachsSubscription.id != sub.id,
-                        BachsSubscription.status.in_(("active", "trialing", "past_due")),
-                    ).first()
-                    if not active_other:
-                        user.plan = "free"
-                        user.credits = min(user.credits or 0, 10)
-                elif sub.status in ("active", "trialing", "past_due"):
-                    user.plan = sub.plan
+                user.plan = sub.plan
+                grant = _BACHS_PLAN_CREDITS[sub.plan] * (12 if sub.interval == "annual" else 1)
+                user.credits = (user.credits or 0) + grant
+                db.session.add(CreditLedger(user_id=user.id, delta=grant, reason=f"Bachs USD {sub.plan} {sub.interval} subscription invoice"))
+            elif event_type.startswith("customer.subscription."):
+                updated = data.get("updated_at") or event.get("created_at")
+                try:
+                    incoming_at = datetime.fromisoformat(str(updated).replace("Z", "+00:00")) if updated else datetime.now(timezone.utc)
+                except ValueError:
+                    incoming_at = datetime.now(timezone.utc)
+                if sub.provider_updated_at is None or incoming_at >= sub.provider_updated_at:
+                    sub.status = str(data.get("status") or sub.status)
+                    sub.cancel_at_period_end = bool(data.get("cancel_at_period_end", sub.cancel_at_period_end))
+                    sub.customer_id = (data.get("customer") or {}).get("customer_id") or sub.customer_id
+                    sub.product_id = data.get("product_id") or sub.product_id
+                    period_end = data.get("current_period_end")
+                    if period_end:
+                        try:
+                            sub.current_period_end = datetime.fromisoformat(str(period_end).replace("Z", "+00:00"))
+                        except ValueError:
+                            pass
+                    sub.provider_updated_at = incoming_at
+                    if event_type == "customer.subscription.deleted" or (
+                        event_type == "customer.subscription.updated"
+                        and sub.status in ("canceled", "cancelled", "unpaid", "incomplete_expired")
+                    ):
+                        active_other = BachsSubscription.query.filter(
+                            BachsSubscription.user_id == sub.user_id,
+                            BachsSubscription.environment == sub.environment,
+                            BachsSubscription.id != sub.id,
+                            BachsSubscription.status.in_(("active", "trialing", "past_due")),
+                        ).first()
+                        if not active_other:
+                            user.plan = "free"
+                            user.credits = min(user.credits or 0, 10)
+                    elif sub.status in ("active", "trialing", "past_due"):
+                        user.plan = sub.plan
         db.session.add(BachsWebhookEvent(event_id=event_id, event_type=event_type))
         db.session.commit()
         return jsonify({"received": True}), 200
