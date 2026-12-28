@@ -5,7 +5,7 @@ from flask import (
 )
 from flask_login import login_required, current_user
 from extensions import csrf, limiter
-from models import db, Generation, User, SavedPrompt, Referral, Payment, CreditLedger, TelegramUser, Notification, BachsSubscription, BachsWebhookEvent
+from models import db, Generation, User, SavedPrompt, Referral, Payment, CreditLedger, TelegramUser, Notification, BachsSubscription, BachsWebhookEvent, BachsProductCache, PricingConfig
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from services.claude import (
     refine_prompt,
@@ -2741,8 +2741,8 @@ def bachs_checkout(plan, interval):
     price_key = f"{plan}_{'monthly' if interval == 'monthly' else 'annual'}_usd"
     amount = float(prices[price_key])
     product_key = f"bachs_product_{plan}_{interval}_usd"
-    product_row = PricingConfig.query.filter_by(key=product_key).first()
-    product_id = str(product_row.value) if product_row else None
+    product_cache = BachsProductCache.query.filter_by(cache_key=product_key).first()
+    product_id = product_cache.product_id if product_cache and float(product_cache.price_usd) == amount else None
     try:
         if not product_id:
             product_payload = {
@@ -2757,15 +2757,12 @@ def bachs_checkout(plan, interval):
             product_id = product_data.get("product_id") or product_data.get("id")
             if not product_id:
                 raise RuntimeError("Bachs product response did not include a product ID")
-            db.session.add(PricingConfig(key=product_key, value=float(hashlib.sha256(str(product_id).encode()).hexdigest()[:12], 16)))
-            # Store the provider ID in a dedicated string-valued config row (legacy PricingConfig is numeric).
-            db.session.flush()
-            product_cache = BachsProductCache.query.filter_by(cache_key=product_key).first()
             if product_cache is None:
-                product_cache = BachsProductCache(cache_key=product_key, product_id=product_id)
+                product_cache = BachsProductCache(cache_key=product_key, product_id=product_id, price_usd=amount)
                 db.session.add(product_cache)
             else:
                 product_cache.product_id = product_id
+                product_cache.price_usd = amount
             db.session.commit()
         response = http_requests.post(
             f"{_bachs_api_url()}/v1/checkout-sessions",
