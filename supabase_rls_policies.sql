@@ -108,7 +108,11 @@ DECLARE
         'v2_job_outbox',
         'admin_telegram_outbox',
         'faceless_youtube_render_jobs',
-        'founding_users_offer'
+        'founding_users_offer',
+        'bachs_subscriptions',
+        'bachs_webhook_events',
+        'bachs_product_cache',
+        'bachs_credit_grants'
     ];
     has_service_role BOOLEAN;
     has_anon_role BOOLEAN;
