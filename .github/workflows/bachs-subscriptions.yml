@@ -1,0 +1,36 @@
+name: Bachs USD subscription checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app.py"
+      - "models.py"
+      - "routes/main.py"
+      - "services/pricing.py"
+      - "tests/test_bachs_subscriptions.py"
+      - ".github/workflows/bachs-subscriptions.yml"
+  workflow_dispatch:
+
+jobs:
+  bachs-subscription-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FLASK_ENV: testing
+      SECRET_KEY: bachs-ci-test-secret
+      DATABASE_URL: sqlite:///bachs-ci.db
+      ENABLE_SCHEDULER: "false"
+      BACHS_API_URL: https://sandbox-api.bachs.io
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install project dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Compile changed Python modules
+        run: python -m py_compile app.py models.py routes/main.py services/pricing.py tests/test_bachs_subscriptions.py
+      - name: Run Bachs subscription tests
+        run: python -m pytest -q tests/test_bachs_subscriptions.py
