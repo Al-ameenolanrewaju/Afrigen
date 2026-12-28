@@ -17,12 +17,26 @@
 .af-pricing-panel .pricing-price{font-size:clamp(1.8rem,4vw,2.5rem);font-weight:800;color:#fff;margin:18px 0}
 .af-pricing-panel .pricing-features-list{padding-left:0;list-style:none;line-height:1.65;margin-bottom:24px}
 .af-pricing-panel .pricing-features-list li{margin:8px 0;color:#dbe3ef}
-.af-usd-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
-.af-usd-card{height:100%;padding:24px;border-radius:20px;border:1px solid rgba(214,173,85,.28);background:linear-gradient(155deg,#1a2435,#0c1320);display:flex;flex-direction:column}
-.af-usd-card h5{font-size:1.35rem;color:#fff;font-weight:800}
-.af-usd-price{font-size:1.7rem;color:#fff;font-weight:800;margin:12px 0 4px}
+.af-usd-panel{position:relative;overflow:hidden;border:1px solid rgba(214,173,85,.24);border-radius:26px;background:radial-gradient(ellipse at 90% 0%,rgba(214,173,85,.12),transparent 38%),linear-gradient(145deg,#142238,#0b1423 72%);padding:clamp(20px,3vw,34px)!important;box-shadow:0 22px 60px rgba(0,0,0,.24)}
+.af-usd-heading{display:flex;align-items:center;gap:12px}
+.af-usd-heading-icon{width:46px;height:46px;display:grid;place-items:center;border-radius:15px;background:rgba(214,173,85,.14);color:#e8c36e;font-size:1.25rem;flex:none}
+.af-usd-intro{max-width:690px;color:#aebed1;font-size:.96rem;line-height:1.65}
+.af-usd-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:24px}
+.af-usd-card{position:relative;min-width:0;padding:22px;border-radius:20px;border:1px solid rgba(148,163,184,.24);background:linear-gradient(155deg,rgba(31,46,67,.94),rgba(13,24,40,.98));display:flex;flex-direction:column;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+.af-usd-card:hover{transform:translateY(-3px);border-color:rgba(226,190,105,.65);box-shadow:0 16px 35px rgba(0,0,0,.2)}
+.af-usd-card.af-usd-featured{border-color:rgba(226,190,105,.68);background:linear-gradient(155deg,#26364b,#101d30)}
+.af-usd-plan-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.af-usd-card h5{font-size:1.2rem;color:#fff;font-weight:800;margin:0}
+.af-usd-tag{font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;color:#e9c879;background:rgba(214,173,85,.12);border:1px solid rgba(214,173,85,.25);padding:5px 9px;border-radius:999px}
+.af-usd-price{font-size:1.85rem;color:#fff;font-weight:800;letter-spacing:-.04em;margin:20px 0 2px}
+.af-usd-price small{font-size:.82rem;color:#9eafc4;font-weight:500;letter-spacing:0}
+.af-usd-annual{font-size:.9rem;color:#b9c7d8;margin:0 0 14px}
 .af-usd-card form{margin-top:10px}
-.af-usd-card .btn{min-height:44px}
+.af-usd-card .btn{min-height:46px;border-radius:12px;font-weight:700}
+.af-usd-card .af-usd-primary{background:linear-gradient(135deg,#e6c16c,#c99a3e);border:0;color:#172033}
+.af-usd-card .af-usd-secondary{border:1px solid rgba(190,204,222,.28);color:#e5edf7;background:rgba(255,255,255,.035)}
+.af-usd-footnote{font-size:.78rem;color:#8295ad;margin-top:20px}
+@media(max-width:800px){.af-usd-grid{grid-template-columns:1fr;gap:12px}.af-usd-card{padding:19px}.af-usd-card:hover{transform:none}.af-usd-price{margin-top:14px}.af-usd-panel{border-radius:20px}}
 .af-comparison{border:1px solid rgba(148,163,184,.2);border-radius:18px;overflow:hidden;background:#101827}
 .af-comparison summary{cursor:pointer;padding:18px 20px;color:#f8fafc;font-weight:700}
 .af-comparison .table-responsive{padding:0 16px 16px}
@@ -250,36 +264,44 @@
     </div>
     </section>
 
-    <section class="card-surface p-4 mt-4" id="af-usd-panel" hidden>
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-            <h4 class="h5 text-white mb-0">Pay internationally in USD</h4>
+    <section class="af-usd-panel mt-4" id="af-usd-panel" hidden>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-2">
+            <div class="af-usd-heading">
+                <div class="af-usd-heading-icon"><i class="fa-solid fa-globe"></i></div>
+                <div>
+                    <div class="small text-warning fw-bold text-uppercase" style="letter-spacing:.12em">International checkout</div>
+                    <h4 class="h4 text-white mb-0">Pay in US dollars</h4>
+                </div>
+            </div>
             {% if current_user.is_authenticated %}
             <form method="POST" action="{{ url_for('main.bachs_portal') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" class="btn btn-outline-light btn-sm">Manage Bachs billing</button>
+                <button type="submit" class="btn btn-outline-light btn-sm rounded-pill px-3"><i class="fa-solid fa-gear me-1"></i> Manage billing</button>
             </form>
             {% endif %}
         </div>
-        <p class="text-secondary small">International recurring subscriptions are securely processed by Bachs. Nigerian customers can continue using Paystack in Naira above.</p>
+        <p class="af-usd-intro mb-0">Choose a plan and billing cycle. International recurring payments are securely handled by Bachs. Nigerian customers can switch to Naira and pay with Paystack.</p>
         <div class="af-usd-grid">
             {% for plan, label in [('creator', 'Creator'), ('studio', 'Studio'), ('director', 'Director')] %}
-            <div class="col-md-4">
-                <div class="p-3 h-100 rounded border border-secondary">
-                    <h5 class="text-white">{{ label }}</h5>
-                    <p class="text-secondary mb-2">${{ '%.2f'|format(usd_subscription_prices[plan ~ '_monthly_usd']) }} / month</p>
-                    <form method="POST" action="{{ url_for('main.bachs_checkout', plan=plan, interval='monthly') }}" target="_blank">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button type="submit" class="btn btn-surface w-100 mb-2">Subscribe monthly</button>
-                    </form>
-                    <p class="text-secondary small mb-2">${{ '%.2f'|format(usd_subscription_prices[plan ~ '_annual_usd']) }} / year</p>
-                    <form method="POST" action="{{ url_for('main.bachs_checkout', plan=plan, interval='annual') }}" target="_blank">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button type="submit" class="btn btn-ghost w-100">Subscribe yearly</button>
-                    </form>
+            <article class="af-usd-card {% if plan == 'studio' %}af-usd-featured{% endif %}">
+                <div class="af-usd-plan-top">
+                    <h5>{{ label }}</h5>
+                    {% if plan == 'studio' %}<span class="af-usd-tag">Popular</span>{% elif plan == 'director' %}<span class="af-usd-tag">Pro suite</span>{% endif %}
                 </div>
-            </div>
+                <div class="af-usd-price">${{ '%.2f'|format(usd_subscription_prices[plan ~ '_monthly_usd']) }} <small>/ month</small></div>
+                <p class="af-usd-annual">or ${{ '%.2f'|format(usd_subscription_prices[plan ~ '_annual_usd']) }} / year</p>
+                <form method="POST" action="{{ url_for('main.bachs_checkout', plan=plan, interval='monthly') }}" target="_blank">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn af-usd-primary w-100">Subscribe monthly <i class="fa-solid fa-arrow-right ms-1"></i></button>
+                </form>
+                <form method="POST" action="{{ url_for('main.bachs_checkout', plan=plan, interval='annual') }}" target="_blank">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn af-usd-secondary w-100">Choose yearly</button>
+                </form>
+            </article>
             {% endfor %}
         </div>
+        <p class="af-usd-footnote mb-0"><i class="fa-solid fa-lock me-1"></i> Secure recurring billing · Prices are configurable by Afrigen administrators.</p>
     </section>
 
     <!-- Security Guarantee -->
