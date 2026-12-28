@@ -5,7 +5,7 @@ from flask import (
 )
 from flask_login import login_required, current_user
 from extensions import csrf, limiter
-from models import db, Generation, User, SavedPrompt, Referral, Payment, CreditLedger, TelegramUser, Notification, BachsSubscription, BachsWebhookEvent, BachsProductCache, BachsCreditGrant, PricingConfig
+from models import db, Generation, User, SavedPrompt, Referral, Payment, CreditLedger, TelegramUser, Notification, BachsSubscription, BachsWebhookEvent, BachsProductCache, BachsCreditGrant, BachsInvoicePayment, PricingConfig
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from services.claude import (
     refine_prompt,
@@ -3087,6 +3087,63 @@ def bachs_webhook():
                 sub.product_id = data.get("product_id") or sub.product_id
                 user.plan = sub.plan
                 invoice_id = str(data.get("invoice_id") or data.get("id") or event_id)
+
+                # Persist the provider's actual invoice value and identifiers. Bachs
+                # may expose amount as a scalar or as a currency/value object.
+                amount_raw = data.get("amount_paid")
+                if amount_raw is None:
+                    amount_raw = data.get("amount") or data.get("total") or data.get("total_amount")
+                amount_obj = amount_raw if isinstance(amount_raw, dict) else {}
+                if isinstance(amount_raw, dict):
+                    amount_raw = amount_obj.get("value") or amount_obj.get("amount")
+                currency = str(
+                    data.get("currency") or amount_obj.get("currency") or "USD"
+                ).upper()[:3]
+                from decimal import Decimal, InvalidOperation
+                invoice_amount = None
+                if amount_raw is not None and currency == "USD":
+                    try:
+                        invoice_amount = Decimal(str(amount_raw)).quantize(Decimal("0.01"))
+                        if invoice_amount < 0:
+                            invoice_amount = None
+                    except (InvalidOperation, TypeError, ValueError):
+                        invoice_amount = None
+                payment_obj = data.get("payment") or data.get("charge") or {}
+                payment_id = (
+                    data.get("payment_id") or data.get("charge_id")
+                    or (payment_obj.get("payment_id") if isinstance(payment_obj, dict) else None)
+                    or (payment_obj.get("id") if isinstance(payment_obj, dict) else None)
+                )
+                paid_at_raw = data.get("paid_at") or data.get("created_at") or event.get("created_at")
+                try:
+                    paid_at = datetime.fromisoformat(str(paid_at_raw).replace("Z", "+00:00")) if paid_at_raw else datetime.now(timezone.utc)
+                except (TypeError, ValueError):
+                    paid_at = datetime.now(timezone.utc)
+                invoice_row = BachsInvoicePayment.query.filter_by(
+                    environment=sub.environment, invoice_id=invoice_id
+                ).first()
+                if invoice_row is None:
+                    db.session.add(BachsInvoicePayment(
+                        user_id=user.id,
+                        subscription_id=sub.subscription_id,
+                        environment=sub.environment,
+                        invoice_id=invoice_id,
+                        payment_id=str(payment_id) if payment_id else None,
+                        event_id=event_id,
+                        customer_id=(data.get("customer") or {}).get("customer_id") or sub.customer_id,
+                        plan=sub.plan,
+                        interval=sub.interval,
+                        currency=currency,
+                        amount=invoice_amount,
+                        status="paid",
+                        paid_at=paid_at,
+                    ))
+                else:
+                    # A replay may enrich an earlier partial record, never duplicate it.
+                    invoice_row.payment_id = invoice_row.payment_id or (str(payment_id) if payment_id else None)
+                    invoice_row.amount = invoice_row.amount if invoice_row.amount is not None else invoice_amount
+                    invoice_row.paid_at = invoice_row.paid_at or paid_at
+                    invoice_row.event_id = invoice_row.event_id or event_id
                 grant_key = "invoice:" + invoice_id
                 already_granted = BachsCreditGrant.query.filter_by(subscription_id=sub.subscription_id, grant_key=grant_key).first()
                 if not already_granted:
@@ -3144,88 +3201,6 @@ def bachs_webhook():
         db.session.rollback()
         logger.exception("Bachs webhook processing failed")
         return jsonify({"error": "processing failed"}), 500
-
-
-@main.route("/admin/bachs/recover-creator-invoice", methods=["GET", "POST"])
-@admin_required
-def admin_bachs_recover_creator_invoice():
-    """Replay the known sandbox invoice event whose initial credit grant was missed."""
-    from flask import render_template_string
-
-    event_id = "evt_47438b2f1fd2d43725156a662420346a"
-    invoice_id = "inv_8559a14c435f4a2bbc7a"
-    subscription_id = "sub_2c183698afba4e968c10"
-
-    if _bachs_environment() != "sandbox":
-        abort(404)
-
-    event_row = BachsWebhookEvent.query.filter_by(
-        event_id=event_id, event_type="invoice.paid"
-    ).first()
-    subscription = BachsSubscription.query.filter_by(
-        subscription_id=subscription_id, environment="sandbox",
-        user_id=1, plan="creator", interval="monthly",
-    ).first()
-    grant_key = "invoice:" + invoice_id
-    existing_grant = BachsCreditGrant.query.filter_by(
-        subscription_id=subscription_id, grant_key=grant_key
-    ).first()
-
-    if not event_row or not subscription:
-        abort(404)
-
-    if request.method == "POST":
-        if existing_grant:
-            flash("This invoice has already granted its Creator credits. No replay was sent.", "info")
-            return redirect(url_for("main.admin_bachs_recover_creator_invoice"))
-        try:
-            response = http_requests.post(
-                f"{_bachs_api_url()}/v1/webhooks/replay",
-                headers=_bachs_headers(),
-                json={"event_id": event_id},
-                timeout=20,
-            )
-            if not response.ok:
-                current_app.logger.error(
-                    "BACHS_RECOVERY replay_rejected status=%s body=%s",
-                    response.status_code, redact_sensitive_data(response.text[:1000]),
-                )
-                flash(
-                    "Bachs did not accept the replay request. Check that the sandbox API key has webhooks:write permission.",
-                    "danger",
-                )
-            else:
-                current_app.logger.warning(
-                    "BACHS_RECOVERY replay_queued event_id=%s", event_id
-                )
-                flash("Bachs accepted the invoice event replay. Check the credit grant shortly.", "success")
-        except Exception:
-            current_app.logger.exception("BACHS_RECOVERY replay_request_failed")
-            flash("Could not request the Bachs event replay. No credits were changed.", "danger")
-        return redirect(url_for("main.admin_bachs_recover_creator_invoice"))
-
-    granted_amount = existing_grant.amount if existing_grant else 0
-    page = """
-    <!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Bachs invoice recovery</title><style>
-    body{font:16px system-ui;max-width:640px;margin:32px auto;padding:0 18px;color:#222}
-    .panel{border:1px solid #ddd;border-radius:12px;padding:20px}
-    button{padding:12px 18px;border:0;border-radius:8px;background:#2455c5;color:white;font-weight:600}
-    button:disabled{opacity:.5}dt{color:#666;margin-top:12px}dd{margin:3px 0}
-    </style></head><body><h2>Bachs Sandbox invoice recovery</h2>
-    <div class="panel"><p>This action replays one already-paid sandbox invoice. It does not create a charge.</p>
-    <dl><dt>Invoice</dt><dd>{{ invoice_id }}</dd><dt>Subscription</dt><dd>{{ subscription_id }}</dd>
-    <dt>Plan</dt><dd>Creator Monthly</dd><dt>Credits already granted</dt><dd>{{ granted_amount }}</dd></dl>
-    {% if granted_amount %}<p>This invoice is already reconciled. No action is needed.</p>
-    {% else %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit">Replay paid invoice event</button></form>{% endif %}
-    </div></body></html>
-    """
-    return render_template_string(
-        page, invoice_id=invoice_id, subscription_id=subscription_id,
-        granted_amount=granted_amount,
-    )
-
 
 
 # ---------- Downloads with ad gate ----------
