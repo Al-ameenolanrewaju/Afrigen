@@ -189,7 +189,7 @@ def test_annual_invoice_grants_one_month_and_schedules_next_grant(monkeypatch):
         sub = BachsSubscription.query.filter_by(subscription_id="sub_annual_test").one()
         assert user.credits == 310
         assert sub.next_credit_grant_at is not None
-        assert sub.next_credit_grant_at > datetime.now(timezone.utc)
+        assert sub.next_credit_grant_at.replace(tzinfo=timezone.utc) > datetime.now(timezone.utc)
         assert CreditLedger.query.filter_by(user_id=user_id).count() == 1
 
 
