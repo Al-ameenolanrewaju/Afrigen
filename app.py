@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 from datetime import datetime, timezone
 from sqlalchemy import text
 
-from models import db, User, Generation, SavedPrompt, Referral, WebsiteVisit, TelegramUser, PushSubscription
+from models import db, User, Generation, SavedPrompt, Referral, WebsiteVisit, TelegramUser, PushSubscription, BachsSubscription, BachsWebhookEvent
 import marketing_engines  # Register isolated v2 marketing tables with SQLAlchemy metadata.
 # Register monitoring-query indexes before Flask-Migrate reads model metadata.
 import monitoring_indexes
@@ -356,6 +356,8 @@ def ensure_legacy_schema_columns():
                 EduProject, EduScene, EduSceneAsset, EduProjectVersion, EduProductionJob,
                 EduMediaGenerationJob, EduAIUsageLog
             )
+            BachsSubscription.__table__.create(bind=db.engine, checkfirst=True)
+            BachsWebhookEvent.__table__.create(bind=db.engine, checkfirst=True)
             if not inspector.has_table('notifications'):
                 Notification.__table__.create(bind=db.engine, checkfirst=True)
             if not inspector.has_table('push_subscriptions'):
