@@ -2876,7 +2876,7 @@ def bachs_webhook():
         metadata = data.get("metadata") or {}
         user_id = metadata.get("user_id")
         subscription_id = data.get("subscription_id") or data.get("id")
-        sub = BachsSubscription.query.filter_by(subscription_id=str(subscription_id)).first() if subscription_id else None
+        sub = BachsSubscription.query.filter_by(subscription_id=str(subscription_id), environment=_bachs_environment()).first() if subscription_id else None
         if sub is None and user_id and subscription_id:
             plan = metadata.get("plan")
             interval = metadata.get("interval")
