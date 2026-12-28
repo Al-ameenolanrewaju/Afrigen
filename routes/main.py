@@ -5,7 +5,7 @@ from flask import (
 )
 from flask_login import login_required, current_user
 from extensions import csrf, limiter
-from models import db, Generation, User, SavedPrompt, Referral, Payment, CreditLedger, TelegramUser, Notification
+from models import db, Generation, User, SavedPrompt, Referral, Payment, CreditLedger, TelegramUser, Notification, BachsSubscription, BachsWebhookEvent, BachsProductCache, BachsCreditGrant, BachsInvoicePayment, PricingConfig
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from services.claude import (
     refine_prompt,
@@ -44,6 +44,7 @@ import uuid
 import re
 import tempfile
 from datetime import date, datetime, timezone
+import calendar
 from functools import wraps
 import logging
 
@@ -265,13 +266,15 @@ def index():
                 _PUBLIC_STATS_CACHE_AT = now
 
     total_users, total_generations = _PUBLIC_STATS_CACHE
-    from services.pricing import get_subscription_pricing
+    from services.pricing import get_subscription_pricing, get_usd_subscription_pricing
     prices = get_subscription_pricing()
     subscription_prices = {key: value // 100 for key, value in prices.items()}
+    usd_subscription_prices = get_usd_subscription_pricing()
     return render_template("main/index.html",
         total_users=total_users,
         total_generations=total_generations,
         subscription_prices=subscription_prices,
+        usd_subscription_prices=usd_subscription_prices,
     )
 
 
@@ -1936,6 +1939,34 @@ def admin():
     
     # Payments
     recent_payments = Payment.query.options(joinedload(Payment.user)).order_by(Payment.created_at.desc()).limit(10).all()
+    # Bachs USD subscriptions are stored separately from Paystack Payment rows.
+    # Keep their reporting isolated so USD amounts are never summed with NGN.
+    recent_bachs_subscriptions = BachsSubscription.query.options(
+        joinedload(BachsSubscription.user)
+    ).order_by(BachsSubscription.updated_at.desc()).limit(50).all()
+    recent_bachs_invoice_payments = BachsInvoicePayment.query.options(
+        joinedload(BachsInvoicePayment.user)
+    ).order_by(BachsInvoicePayment.paid_at.desc(), BachsInvoicePayment.id.desc()).limit(100).all()
+    bachs_usd_paid_total = db.session.query(func.coalesce(func.sum(BachsInvoicePayment.amount), 0)).filter(
+        BachsInvoicePayment.status == "paid", BachsInvoicePayment.currency == "USD"
+    ).scalar() or 0
+    bachs_usd_prices = {}
+    try:
+        from services.pricing import get_usd_subscription_pricing
+        bachs_usd_prices = get_usd_subscription_pricing()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Bachs USD pricing could not be loaded for admin reporting")
+    for bachs_sub in recent_bachs_subscriptions:
+        price_key = f"{bachs_sub.plan}_{bachs_sub.interval}_usd"
+        configured_price = bachs_usd_prices.get(price_key)
+        bachs_sub.admin_usd_price = f"${float(configured_price):,.2f}" if configured_price is not None else "—"
+    bachs_subscription_counts = {
+        "total": BachsSubscription.query.count(),
+        "active": BachsSubscription.query.filter(BachsSubscription.status.in_(("active", "trialing"))).count(),
+        "sandbox": BachsSubscription.query.filter_by(environment="sandbox").count(),
+        "live": BachsSubscription.query.filter_by(environment="live").count(),
+    }
     total_revenue = db.session.query(
         func.coalesce(func.sum(Payment.amount), 0)
     ).scalar()
@@ -2041,6 +2072,11 @@ def admin():
         top_automated_campaigns=top_automated_campaigns,
         provider_health=provider_health,
         recent_payments=recent_payments,
+        recent_bachs_subscriptions=recent_bachs_subscriptions,
+        recent_bachs_invoice_payments=recent_bachs_invoice_payments,
+        bachs_usd_paid_total=bachs_usd_paid_total,
+        bachs_usd_prices=bachs_usd_prices,
+        bachs_subscription_counts=bachs_subscription_counts,
         total_revenue=total_revenue,
         monthly_revenue=monthly_revenue,
         monthly_fal_spend=monthly_fal_spend,
@@ -2292,6 +2328,35 @@ def admin_pricing():
     from services.video import estimate_fal_image_to_video_cost, estimate_fal_video_cost
     if request.method == 'POST':
         import math
+        if request.form.get('pricing_type') == 'usd_subscriptions':
+            from services.pricing import DEFAULT_USD_SUBSCRIPTION_PRICING
+            submitted = {}
+            for key in DEFAULT_USD_SUBSCRIPTION_PRICING:
+                try:
+                    value = float((request.form.get(key) or '').strip())
+                except (TypeError, ValueError):
+                    value = None
+                if value is None or not math.isfinite(value) or value < 1 or value > 100000:
+                    flash(f'{key.replace("_", " ").title()} must be between $1 and $100,000.', 'danger')
+                    return redirect(url_for('main.admin_pricing'))
+                submitted[key] = round(value, 2)
+            for tier in ('creator', 'studio', 'director'):
+                monthly, annual = submitted[f'{tier}_monthly_usd'], submitted[f'{tier}_annual_usd']
+                if annual <= monthly or annual >= monthly * 12:
+                    flash(f'{tier.title()} annual USD pricing must be higher than one month and lower than twelve monthly payments.', 'danger')
+                    return redirect(url_for('main.admin_pricing'))
+            if len(set(submitted.values())) != len(submitted):
+                flash('Each USD subscription price must be unique.', 'danger')
+                return redirect(url_for('main.admin_pricing'))
+            for key, value in submitted.items():
+                row = PricingConfig.query.filter_by(key=key).first()
+                if row is None:
+                    db.session.add(PricingConfig(key=key, value=value))
+                else:
+                    row.value = value
+            db.session.commit()
+            flash('USD prices saved. New Bachs checkouts will use these prices.', 'success')
+            return redirect(url_for('main.admin_pricing'))
         if request.form.get('pricing_type') == 'subscriptions':
             from services.pricing import DEFAULT_SUBSCRIPTION_PRICING
             submitted_subscriptions = {}
@@ -2363,7 +2428,8 @@ def admin_pricing():
         'kling_video': estimate_fal_video_cost('fal-ai/kling-video/v1/standard/text-to-video', '5') / pricing['kling_video_cost'],
         'image_to_video': estimate_fal_image_to_video_cost('5') / pricing['image_to_video_cost'],
     }
-    from services.pricing import get_subscription_pricing
+    from services.pricing import get_subscription_pricing, get_usd_subscription_pricing
+    usd_subscription_pricing = get_usd_subscription_pricing()
     subscription_pricing = {
         key: value // 100
         for key, value in get_subscription_pricing().items()
@@ -2373,6 +2439,7 @@ def admin_pricing():
         pricing=pricing,
         fal_cost_per_credit=fal_cost_per_credit,
         subscription_pricing=subscription_pricing,
+        usd_subscription_pricing=usd_subscription_pricing,
         founding_offer=FoundingUsersOffer.query.filter_by(id=1).first(),
     )
 
@@ -2416,6 +2483,44 @@ def export_payments_csv():
         (payment.id, payment.user_id, payment.reference, payment.amount, payment.plan, payment.created_at.isoformat() if payment.created_at else '')
         for payment in Payment.query.order_by(Payment.id).yield_per(500)
     ))
+
+
+@main.route('/admin/export/bachs-invoices.csv')
+@admin_required
+def export_bachs_invoices_csv():
+    from sqlalchemy.orm import joinedload
+    invoices = BachsInvoicePayment.query.options(
+        joinedload(BachsInvoicePayment.user)
+    ).order_by(BachsInvoicePayment.paid_at.desc(), BachsInvoicePayment.id.desc()).yield_per(500)
+    return _admin_csv(
+        'bachs-usd-invoices.csv',
+        ['user_id', 'email', 'environment', 'invoice_id', 'payment_id', 'subscription_id',
+         'plan', 'interval', 'currency', 'amount', 'status', 'paid_at', 'event_id'],
+        ((row.user_id, row.user.email if row.user else '', row.environment, row.invoice_id,
+          row.payment_id or '', row.subscription_id or '', row.plan or '', row.interval or '',
+          row.currency, str(row.amount) if row.amount is not None else '', row.status,
+          row.paid_at.isoformat() if row.paid_at else '', row.event_id or '')
+         for row in invoices),
+    )
+
+
+@main.route('/admin/export/bachs-customers.csv')
+@admin_required
+def export_bachs_customers_csv():
+    from sqlalchemy.orm import joinedload
+    subscriptions = BachsSubscription.query.options(
+        joinedload(BachsSubscription.user)
+    ).order_by(BachsSubscription.created_at.desc()).yield_per(500)
+    return _admin_csv(
+        'bachs-usd-customers.csv',
+        ['user_id', 'email', 'username', 'environment', 'customer_id', 'subscription_id', 'plan', 'interval', 'status', 'cancel_at_period_end', 'created_at', 'current_period_end'],
+        ((sub.user_id, sub.user.email if sub.user else '', sub.user.username if sub.user else '',
+          sub.environment, sub.customer_id or '', sub.subscription_id, sub.plan, sub.interval,
+          sub.status, sub.cancel_at_period_end,
+          sub.created_at.isoformat() if sub.created_at else '',
+          sub.current_period_end.isoformat() if sub.current_period_end else '')
+         for sub in subscriptions),
+    )
 
 
 @main.route('/admin/export/generations.csv')
@@ -2492,13 +2597,23 @@ import requests as http_requests
 def upgrade():
     # Public so logged-out visitors can see current prices. Checkout remains
     # login-gated and uses the same values shown on this page.
-    from services.pricing import get_subscription_pricing
+    from services.pricing import get_subscription_pricing, get_usd_subscription_pricing
     prices = get_subscription_pricing()
     subscription_prices = {key: value // 100 for key, value in prices.items()}
+    has_bachs_billing = False
+    if current_user.is_authenticated:
+        has_bachs_billing = BachsSubscription.query.filter(
+            BachsSubscription.user_id == current_user.id,
+            BachsSubscription.environment == _bachs_environment(),
+            BachsSubscription.status.in_(("active", "trialing", "past_due")),
+            BachsSubscription.customer_id.isnot(None),
+        ).first() is not None
     return render_template(
         'main/upgrade.html',
         paystack_public_key=os.environ.get('PAYSTACK_PUBLIC_KEY'),
         subscription_prices=subscription_prices,
+        usd_subscription_prices=get_usd_subscription_pricing(),
+        has_bachs_billing=has_bachs_billing,
     )
 
 
@@ -2681,6 +2796,449 @@ def payment_callback():
         print(f"Email error: {e}")
     flash(f'Payment successful! Welcome to {new_plan.title()}! ⭐', 'success')
     return redirect(url_for('main.dashboard'))
+
+
+
+# ---------- Bachs USD recurring subscriptions ----------
+_BACHS_PLAN_CREDITS = {"creator": 100, "studio": 300, "director": 1000}
+
+
+def _bachs_api_url():
+    return (os.environ.get("BACHS_API_URL") or "https://sandbox-api.bachs.io").rstrip("/")
+
+
+def _bachs_environment():
+    url = _bachs_api_url().lower()
+    if url == "https://sandbox-api.bachs.io":
+        return "sandbox"
+    if url == "https://api.bachs.io":
+        return "live"
+    raise RuntimeError("BACHS_API_URL must be the official Bachs sandbox or live API URL")
+
+
+def _bachs_add_month(value):
+    value = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    year = value.year + (value.month // 12)
+    month = (value.month % 12) + 1
+    return value.replace(year=year, month=month, day=min(value.day, calendar.monthrange(year, month)[1]))
+
+
+def grant_due_bachs_annual_credits(now=None):
+    """Grant monthly allowances for paid annual subscriptions; grant keys prevent repeats."""
+    now = now or datetime.now(timezone.utc)
+    granted = 0
+    subs = BachsSubscription.query.filter(
+        BachsSubscription.interval == "annual",
+        BachsSubscription.status.in_(("active", "trialing")),
+        BachsSubscription.next_credit_grant_at.isnot(None),
+    ).all()
+    for sub in subs:
+        if sub.next_credit_grant_at and sub.next_credit_grant_at.tzinfo is None:
+            sub.next_credit_grant_at = sub.next_credit_grant_at.replace(tzinfo=timezone.utc)
+        if not sub.next_credit_grant_at or sub.next_credit_grant_at > now:
+            continue
+        user = db.session.get(User, sub.user_id)
+        if user is None:
+            continue
+        while sub.next_credit_grant_at and sub.next_credit_grant_at <= now:
+            due = sub.next_credit_grant_at
+            end = sub.current_period_end
+            if end and end.tzinfo is None:
+                end = end.replace(tzinfo=timezone.utc)
+            if end and due > end:
+                sub.next_credit_grant_at = None
+                break
+            key = "cycle:" + due.astimezone(timezone.utc).strftime("%Y-%m-%d")
+            if not BachsCreditGrant.query.filter_by(subscription_id=sub.subscription_id, grant_key=key).first():
+                amount = _BACHS_PLAN_CREDITS.get(sub.plan)
+                if not amount:
+                    break
+                db.session.add(BachsCreditGrant(subscription_id=sub.subscription_id, grant_key=key, user_id=user.id, amount=amount))
+                user.credits = (user.credits or 0) + amount
+                db.session.add(CreditLedger(user_id=user.id, delta=amount, reason=f"Bachs USD {sub.plan} annual monthly credit"))
+                granted += 1
+            sub.next_credit_grant_at = _bachs_add_month(due)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+    return granted
+
+
+def _bachs_headers():
+    key = os.environ.get("BACHS_API_KEY") or os.environ.get("BACHS_SECRET_KEY")
+    if not key:
+        raise RuntimeError("BACHS_API_KEY is not configured")
+    return {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+
+
+@main.route("/payment/bachs/checkout/<plan>/<interval>", methods=["POST"])
+@login_required
+def bachs_checkout(plan, interval):
+    # Emit a compact breadcrumb at every decision point so redirects can be
+    # attributed even when a provider exception is not captured by log filters.
+    current_app.logger.warning("BACHS_FLOW stage=route_enter plan=%s interval=%s", plan, interval)
+    if plan not in _BACHS_PLAN_CREDITS or interval not in ("monthly", "annual"):
+        current_app.logger.warning("BACHS_FLOW stage=invalid_selection plan=%s interval=%s", plan, interval)
+        abort(404)
+    environment = _bachs_environment()
+    existing = BachsSubscription.query.filter(
+        BachsSubscription.user_id == current_user.id,
+        BachsSubscription.environment == environment,
+        BachsSubscription.status.in_(("active", "trialing", "past_due")),
+    ).order_by(BachsSubscription.updated_at.desc()).first()
+    current_app.logger.warning(
+        "BACHS_FLOW stage=subscription_lookup environment=%s existing=%s has_customer=%s",
+        environment, bool(existing), bool(existing and existing.customer_id),
+    )
+    if existing and existing.customer_id:
+        try:
+            portal = http_requests.post(
+                f"{_bachs_api_url()}/v1/customers/{existing.customer_id}/portal-sessions",
+                headers=_bachs_headers(), timeout=20,
+            )
+            current_app.logger.warning("BACHS_FLOW stage=portal_response status=%s", portal.status_code)
+            portal.raise_for_status()
+            portal_data = portal.json().get("data", portal.json())
+            portal_url = portal_data.get("url")
+            if portal_url and portal_url.startswith("https://"):
+                current_app.logger.warning("BACHS_FLOW stage=portal_redirect")
+                return redirect(portal_url)
+        except Exception:
+            current_app.logger.exception("BACHS_FLOW stage=portal_exception")
+        current_app.logger.warning("BACHS_FLOW stage=existing_subscription_redirect")
+        flash("You already have an active international subscription. Please use Manage billing.", "info")
+        return redirect(url_for("main.upgrade"))
+    try:
+        current_app.logger.warning("BACHS_FLOW stage=pricing_start")
+        from services.pricing import get_usd_subscription_pricing
+        prices = get_usd_subscription_pricing()
+        price_key = f"{plan}_{'monthly' if interval == 'monthly' else 'annual'}_usd"
+        amount = float(prices[price_key])
+        product_key = f"bachs_{environment}_product_{plan}_{interval}_usd"
+        product_cache = BachsProductCache.query.filter_by(cache_key=product_key).first()
+        product_id = product_cache.product_id if product_cache and float(product_cache.price_usd) == amount else None
+        current_app.logger.warning(
+            "BACHS_FLOW stage=product_cache cache_hit=%s", bool(product_id)
+        )
+        if not product_id:
+            product_payload = {
+                "name": f"Afrigen {plan.title()} {'Monthly' if interval == 'monthly' else 'Annual'}",
+                "price": {"currency": "USD", "amount": f"{amount:.2f}"},
+                "billing_cycle": {"interval": "month" if interval == "monthly" else "year", "frequency": 1},
+                "metadata": {"afrigen_plan": plan, "afrigen_interval": interval}
+            }
+            created = http_requests.post(f"{_bachs_api_url()}/v1/products", headers=_bachs_headers(), json=product_payload, timeout=20)
+            current_app.logger.warning("BACHS_FLOW stage=product_response status=%s", created.status_code)
+            created.raise_for_status()
+            product_data = created.json().get("data", created.json())
+            product_id = product_data.get("product_id") or product_data.get("id")
+            if not product_id:
+                raise RuntimeError("Bachs product response did not include a product ID")
+            if product_cache is None:
+                product_cache = BachsProductCache(cache_key=product_key, product_id=product_id, price_usd=amount)
+                db.session.add(product_cache)
+            else:
+                product_cache.product_id = product_id
+                product_cache.price_usd = amount
+            db.session.commit()
+        current_app.logger.warning("BACHS_FLOW stage=checkout_request_start")
+        response = http_requests.post(
+            f"{_bachs_api_url()}/v1/checkout-sessions",
+            headers=_bachs_headers(),
+            json={
+                "product_cart": [{"product_id": product_id, "quantity": 1}],
+                "customer": {"email": current_user.email, "name": current_user.username},
+                "billing_currency": "USD",
+                "metadata": {"user_id": str(current_user.id), "plan": plan, "interval": interval},
+                "success_url": url_for("main.upgrade", _external=True),
+                "cancel_url": url_for("main.upgrade", _external=True),
+            },
+            timeout=20,
+        )
+        current_app.logger.warning("BACHS_FLOW stage=checkout_response status=%s", response.status_code)
+        try:
+            checkout_response = response.json()
+        except ValueError:
+            checkout_response = {}
+        if not response.ok:
+            error_data = checkout_response.get("error", checkout_response)
+            if not isinstance(error_data, dict):
+                error_data = {}
+            current_app.logger.error(
+                "BACHS_FLOW stage=checkout_rejected status=%s code=%s message=%s detail=%s",
+                response.status_code, error_data.get("code"),
+                error_data.get("message"), error_data.get("detail"),
+            )
+            response.raise_for_status()
+        checkout_data = checkout_response.get("data", checkout_response)
+        checkout_url = checkout_data.get("checkout_url") or checkout_data.get("url")
+        if not checkout_url or not checkout_url.startswith("https://"):
+            raise RuntimeError("Bachs did not return a valid hosted checkout URL")
+        # Return a tiny navigation handoff page instead of relying on the
+        # browser to follow a cross-site POST redirect. Some embedded/mobile
+        # browsers leave a blank tab on the POST endpoint despite a 303.
+        from urllib.parse import urlsplit
+        from html import escape
+        parsed_checkout_url = urlsplit(checkout_url)
+        checkout_host = (parsed_checkout_url.hostname or "").lower()
+        if (
+            parsed_checkout_url.scheme != "https"
+            or not checkout_host.endswith(".bachs.io")
+        ):
+            raise RuntimeError("Bachs returned an untrusted checkout destination")
+        safe_checkout_url = escape(checkout_url, quote=True)
+        current_app.logger.warning(
+            "BACHS_FLOW stage=checkout_handoff status=200 host=%s",
+            checkout_host,
+        )
+        handoff_html = (
+            "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+            "<meta http-equiv='refresh' content='0;url=" + safe_checkout_url + "'>"
+            "<title>Opening secure checkout</title></head><body>"
+            "<p>Opening secure Bachs checkout…</p>"
+            "<p><a href='" + safe_checkout_url + "' rel='noreferrer'>"
+            "Continue to secure checkout</a></p></body></html>"
+        )
+        handoff_response = current_app.response_class(
+            handoff_html, status=200, mimetype="text/html"
+        )
+        handoff_response.headers["Cache-Control"] = "no-store"
+        handoff_response.headers["Referrer-Policy"] = "no-referrer"
+        return handoff_response
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("BACHS_FLOW stage=initialization_exception")
+        flash("USD checkout is temporarily unavailable. Please try again or use the NGN option.", "danger")
+        return redirect(url_for("main.upgrade"))
+
+
+
+@main.route("/payment/bachs/portal", methods=["POST"])
+@login_required
+def bachs_portal():
+    subscription = BachsSubscription.query.filter(
+        BachsSubscription.user_id == current_user.id,
+        BachsSubscription.environment == _bachs_environment(),
+        BachsSubscription.status.in_(("active", "trialing", "past_due")),
+    ).order_by(BachsSubscription.updated_at.desc()).first()
+    if not subscription or not subscription.customer_id:
+        flash("No active international subscription was found.", "info")
+        return redirect(url_for("main.upgrade"))
+    try:
+        response = http_requests.post(
+            f"{_bachs_api_url()}/v1/customers/{subscription.customer_id}/portal-sessions",
+            headers=_bachs_headers(), timeout=20,
+        )
+        response.raise_for_status()
+        data = response.json().get("data", response.json())
+        portal_url = data.get("url")
+        if not portal_url or not portal_url.startswith("https://"):
+            raise RuntimeError("Bachs did not return a valid billing portal URL")
+        return redirect(portal_url)
+    except Exception:
+        logger.exception("Bachs customer portal session failed")
+        flash("Billing management is temporarily unavailable.", "danger")
+        return redirect(url_for("main.upgrade"))
+
+
+@main.route("/payment/bachs/webhook", methods=["POST"])
+@csrf.exempt
+@limiter.exempt
+def bachs_webhook():
+    raw_body = request.get_data(cache=True)
+    signature = request.headers.get("X-Bachs-Signature-V2", "")
+    secret = os.environ.get("BACHS_WEBHOOK_SECRET")
+    if not secret or not signature:
+        return jsonify({"error": "signature unavailable"}), 401
+    try:
+        signature_parts = [item.split("=", 1) for item in signature.split(",") if "=" in item]
+        timestamp_values = [value for key, value in signature_parts if key == "t"]
+        signatures = [value for key, value in signature_parts if key == "v1"]
+        timestamp = int(timestamp_values[0]) if timestamp_values else 0
+        if not timestamp or abs(int(time.time()) - timestamp) > 300:
+            return jsonify({"error": "stale signature"}), 401
+        expected = hmac.new(secret.encode(), str(timestamp).encode() + b"." + raw_body, hashlib.sha256).hexdigest()
+        if not any(hmac.compare_digest(expected, supplied) for supplied in signatures):
+            return jsonify({"error": "invalid signature"}), 401
+    except (TypeError, ValueError):
+        return jsonify({"error": "invalid signature"}), 401
+    try:
+        event = request.get_json(force=True)
+        event_id = str(event.get("id") or "")
+        event_type = str(event.get("type") or "")
+        data = event.get("data") or {}
+        if not event_id or not event_type:
+            return jsonify({"error": "invalid event"}), 400
+        duplicate_event = BachsWebhookEvent.query.filter_by(event_id=event_id).first()
+        # A previously recorded invoice.paid event may have been acknowledged
+        # before its credit grant was committed by an older handler. Re-run
+        # invoice reconciliation for that event; the invoice grant key below
+        # remains the authoritative idempotency guard. Other duplicate events
+        # are acknowledged without reprocessing.
+        if duplicate_event and event_type != "invoice.paid":
+            return jsonify({"received": True, "duplicate": True}), 200
+        metadata = data.get("metadata") or {}
+        user_id = metadata.get("user_id")
+        subscription_id = data.get("subscription_id") or (data.get("subscription") or {}).get("subscription_id") or data.get("id")
+        sub = BachsSubscription.query.filter_by(subscription_id=str(subscription_id), environment=_bachs_environment()).first() if subscription_id else None
+        # Invoice payloads can identify the subscription through the customer
+        # object rather than exposing subscription_id at the top level. Resolve
+        # that relationship before treating the invoice as an unknown event.
+        if sub is None and event_type == "invoice.paid":
+            invoice_customer_id = (data.get("customer") or {}).get("customer_id")
+            invoice_product_id = data.get("product_id")
+            if invoice_customer_id:
+                invoice_query = BachsSubscription.query.filter_by(
+                    customer_id=str(invoice_customer_id),
+                    environment=_bachs_environment(),
+                )
+                if invoice_product_id:
+                    invoice_query = invoice_query.filter_by(product_id=str(invoice_product_id))
+                sub = invoice_query.order_by(BachsSubscription.updated_at.desc()).first()
+        if sub is None and user_id and subscription_id:
+            plan = metadata.get("plan")
+            interval = metadata.get("interval")
+            if plan not in _BACHS_PLAN_CREDITS or interval not in ("monthly", "annual"):
+                return jsonify({"received": True, "ignored": "unknown plan"}), 200
+            user = db.session.get(User, int(user_id))
+            if not user:
+                return jsonify({"error": "unknown user"}), 400
+            sub = BachsSubscription(
+                user_id=user.id, environment=_bachs_environment(), subscription_id=str(subscription_id),
+                customer_id=(data.get("customer") or {}).get("customer_id"),
+                product_id=data.get("product_id"), plan=plan, interval=interval,
+                status=str(data.get("status") or "incomplete"),
+            )
+            db.session.add(sub)
+        if sub is not None:
+            user = db.session.get(User, sub.user_id)
+            if user is None:
+                return jsonify({"error": "unknown user"}), 400
+
+            # Invoice payments are financial events, not subscription-state snapshots.
+            # Never discard a paid invoice because a newer subscription.updated event
+            # was already processed; doing so can silently lose a credit grant.
+            if event_type == "invoice.paid":
+                sub.customer_id = (data.get("customer") or {}).get("customer_id") or sub.customer_id
+                sub.product_id = data.get("product_id") or sub.product_id
+                user.plan = sub.plan
+                invoice_id = str(data.get("invoice_id") or data.get("id") or event_id)
+
+                # Persist the provider's actual invoice value and identifiers. Bachs
+                # may expose amount as a scalar or as a currency/value object.
+                amount_raw = data.get("amount_paid")
+                if amount_raw is None:
+                    amount_raw = data.get("amount") or data.get("total") or data.get("total_amount")
+                amount_obj = amount_raw if isinstance(amount_raw, dict) else {}
+                if isinstance(amount_raw, dict):
+                    amount_raw = amount_obj.get("value") or amount_obj.get("amount")
+                currency = str(
+                    data.get("currency") or amount_obj.get("currency") or "USD"
+                ).upper()[:3]
+                from decimal import Decimal, InvalidOperation
+                invoice_amount = None
+                if amount_raw is not None and currency == "USD":
+                    try:
+                        invoice_amount = Decimal(str(amount_raw)).quantize(Decimal("0.01"))
+                        if invoice_amount < 0:
+                            invoice_amount = None
+                    except (InvalidOperation, TypeError, ValueError):
+                        invoice_amount = None
+                payment_obj = data.get("payment") or data.get("charge") or {}
+                payment_id = (
+                    data.get("payment_id") or data.get("charge_id")
+                    or (payment_obj.get("payment_id") if isinstance(payment_obj, dict) else None)
+                    or (payment_obj.get("id") if isinstance(payment_obj, dict) else None)
+                )
+                paid_at_raw = data.get("paid_at") or data.get("created_at") or event.get("created_at")
+                try:
+                    paid_at = datetime.fromisoformat(str(paid_at_raw).replace("Z", "+00:00")) if paid_at_raw else datetime.now(timezone.utc)
+                except (TypeError, ValueError):
+                    paid_at = datetime.now(timezone.utc)
+                invoice_row = BachsInvoicePayment.query.filter_by(
+                    environment=sub.environment, invoice_id=invoice_id
+                ).first()
+                if invoice_row is None:
+                    db.session.add(BachsInvoicePayment(
+                        user_id=user.id,
+                        subscription_id=sub.subscription_id,
+                        environment=sub.environment,
+                        invoice_id=invoice_id,
+                        payment_id=str(payment_id) if payment_id else None,
+                        event_id=event_id,
+                        customer_id=(data.get("customer") or {}).get("customer_id") or sub.customer_id,
+                        plan=sub.plan,
+                        interval=sub.interval,
+                        currency=currency,
+                        amount=invoice_amount,
+                        status="paid",
+                        paid_at=paid_at,
+                    ))
+                else:
+                    # A replay may enrich an earlier partial record, never duplicate it.
+                    invoice_row.payment_id = invoice_row.payment_id or (str(payment_id) if payment_id else None)
+                    invoice_row.amount = invoice_row.amount if invoice_row.amount is not None else invoice_amount
+                    invoice_row.paid_at = invoice_row.paid_at or paid_at
+                    invoice_row.event_id = invoice_row.event_id or event_id
+                grant_key = "invoice:" + invoice_id
+                already_granted = BachsCreditGrant.query.filter_by(subscription_id=sub.subscription_id, grant_key=grant_key).first()
+                if not already_granted:
+                    grant = _BACHS_PLAN_CREDITS[sub.plan]
+                    user.credits = (user.credits or 0) + grant
+                    db.session.add(BachsCreditGrant(subscription_id=sub.subscription_id, grant_key=grant_key, user_id=user.id, amount=grant))
+                    db.session.add(CreditLedger(user_id=user.id, delta=grant, reason=f"Bachs USD {sub.plan} {sub.interval} subscription invoice"))
+                if sub.interval == "annual" and sub.next_credit_grant_at is None:
+                    sub.next_credit_grant_at = _bachs_add_month(datetime.now(timezone.utc))
+                if data.get("current_period_end"):
+                    try:
+                        sub.current_period_end = datetime.fromisoformat(str(data["current_period_end"]).replace("Z", "+00:00"))
+                    except (TypeError, ValueError):
+                        pass
+            elif event_type == "invoice.payment_failed":
+                sub.status = "past_due"
+            elif event_type.startswith("customer.subscription."):
+                updated = data.get("updated_at") or event.get("created_at")
+                try:
+                    incoming_at = datetime.fromisoformat(str(updated).replace("Z", "+00:00")) if updated else datetime.now(timezone.utc)
+                except ValueError:
+                    incoming_at = datetime.now(timezone.utc)
+                if sub.provider_updated_at is None or incoming_at >= sub.provider_updated_at:
+                    sub.status = str(data.get("status") or sub.status)
+                    sub.cancel_at_period_end = bool(data.get("cancel_at_period_end", sub.cancel_at_period_end))
+                    sub.customer_id = (data.get("customer") or {}).get("customer_id") or sub.customer_id
+                    sub.product_id = data.get("product_id") or sub.product_id
+                    period_end = data.get("current_period_end")
+                    if period_end:
+                        try:
+                            sub.current_period_end = datetime.fromisoformat(str(period_end).replace("Z", "+00:00"))
+                        except ValueError:
+                            pass
+                    sub.provider_updated_at = incoming_at
+                    if event_type == "customer.subscription.deleted" or (
+                        event_type == "customer.subscription.updated"
+                        and sub.status in ("canceled", "cancelled", "unpaid", "incomplete_expired")
+                    ):
+                        active_other = BachsSubscription.query.filter(
+                            BachsSubscription.user_id == sub.user_id,
+                            BachsSubscription.environment == sub.environment,
+                            BachsSubscription.id != sub.id,
+                            BachsSubscription.status.in_(("active", "trialing", "past_due")),
+                        ).first()
+                        if not active_other:
+                            user.plan = "free"
+                            user.credits = min(user.credits or 0, 10)
+                    elif sub.status in ("active", "trialing", "past_due"):
+                        user.plan = sub.plan
+        if not duplicate_event:
+            db.session.add(BachsWebhookEvent(event_id=event_id, event_type=event_type))
+        db.session.commit()
+        return jsonify({"received": True}), 200
+    except Exception:
+        db.session.rollback()
+        logger.exception("Bachs webhook processing failed")
+        return jsonify({"error": "processing failed"}), 500
 
 
 # ---------- Downloads with ad gate ----------

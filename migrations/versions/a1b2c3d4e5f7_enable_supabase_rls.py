@@ -95,6 +95,11 @@ ALL_TABLES = (
     "admin_telegram_outbox",
     "faceless_youtube_render_jobs",
     "founding_users_offer",
+    "bachs_subscriptions",
+    "bachs_webhook_events",
+    "bachs_product_cache",
+    "bachs_credit_grants",
+    "bachs_invoice_payments",
 )
 
 

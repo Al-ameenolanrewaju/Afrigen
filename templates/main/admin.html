@@ -102,6 +102,9 @@
     <button class="admin-tab-btn" data-tab="providers">
         <i class="fa-solid fa-server" style="color: #A78BFA;"></i> AI Providers & Health
     </button>
+    <button class="admin-tab-btn" data-tab="providers" type="button" aria-label="Open Bachs USD Customers">
+        <i class="fa-solid fa-dollar-sign" style="color: #34D399;"></i> Bachs USD Customers
+    </button>
     <button class="admin-tab-btn" data-tab="marketing">
         <i class="fa-solid fa-bullhorn" style="color: #F87171;"></i> Growth & Social CMS
     </button>
@@ -175,6 +178,21 @@
             </div>
         </div>
         
+        <!-- Bachs USD subscriptions quick card -->
+        <div class="col-12 col-sm-6 col-xl">
+            <a href="#bachs-usd-customers" class="admin-stat-card d-block text-decoration-none" data-admin-target-tab="providers" style="height:100%; cursor:pointer;">
+                <div class="admin-stat-header">
+                    <span>Bachs USD Customers</span>
+                    <i class="fa-solid fa-dollar-sign" style="color:#34D399;font-size:16px;"></i>
+                </div>
+                <h2 class="admin-stat-value">{{ bachs_subscription_counts.total }}</h2>
+                <div class="admin-stat-sub mt-2">
+                    <span class="badge" style="background:rgba(16,185,129,.15);color:#34D399;">Active: {{ bachs_subscription_counts.active }}</span>
+                    <span class="badge" style="background:rgba(96,165,250,.15);color:#60A5FA;">Live: {{ bachs_subscription_counts.live }}</span>
+                </div>
+            </a>
+        </div>
+
         <!-- Automation Runs -->
         <div class="col-12 col-sm-6 col-xl">
             <div class="admin-stat-card">
@@ -952,6 +970,80 @@
         </div>
     </div>
 
+<script>
+(() => {
+    const activateProviders = () => {
+        const button = document.querySelector('.admin-tab-btn[data-tab="providers"]');
+        if (button) button.click();
+        const target = document.getElementById('bachs-usd-customers');
+        if (target) target.scrollIntoView({behavior: 'smooth', block: 'start'});
+    };
+    document.querySelectorAll('[data-admin-target-tab="providers"]').forEach(link => {
+        link.addEventListener('click', event => {
+            event.preventDefault();
+            activateProviders();
+        });
+    });
+    document.querySelectorAll('.admin-tab-btn[aria-label="Open Bachs USD Customers"]').forEach(button => {
+        button.addEventListener('click', () => {
+            const target = document.getElementById('bachs-usd-customers');
+            if (target) target.scrollIntoView({behavior: 'smooth', block: 'start'});
+        });
+    });
+})();
+</script>
+
+    <!-- Bachs USD Customers: separate from NGN Paystack reporting -->
+    <div class="admin-chart-container mb-4" id="bachs-usd-customers">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <div><h5 class="admin-chart-title mb-1">Bachs USD Customers</h5><p class="small mb-0" style="color:#94A3B8;">International subscriptions recorded by Bachs. Kept separate from NGN Paystack payments.</p></div>
+        <a href="{{ url_for('main.export_bachs_customers_csv') }}" class="small text-info text-decoration-none">Export USD Customers</a>
+      </div>
+      <div class="row g-2 mb-3">
+        <div class="col-6 col-md-3"><div class="p-3 rounded" style="background:#111C2E;"><div class="small text-secondary">Total subscriptions</div><strong class="text-white">{{ bachs_subscription_counts.total }}</strong></div></div>
+        <div class="col-6 col-md-3"><div class="p-3 rounded" style="background:#111C2E;"><div class="small text-secondary">Active / trialing</div><strong class="text-white">{{ bachs_subscription_counts.active }}</strong></div></div>
+        <div class="col-6 col-md-3"><div class="p-3 rounded" style="background:#111C2E;"><div class="small text-secondary">Sandbox</div><strong class="text-white">{{ bachs_subscription_counts.sandbox }}</strong></div></div>
+        <div class="col-6 col-md-3"><div class="p-3 rounded" style="background:#111C2E;"><div class="small text-secondary">Live</div><strong class="text-white">{{ bachs_subscription_counts.live }}</strong></div></div>
+      </div>
+      <div class="table-responsive"><table class="admin-table" style="font-size:13px;min-width:900px;">
+        <thead><tr><th>Customer</th><th>Plan</th><th>Billing</th><th>Current price*</th><th>Status</th><th>Environment</th><th>Period end</th><th>Customer ID</th></tr></thead>
+        <tbody>{% for sub in recent_bachs_subscriptions %}
+          <tr><td style="color:#F8FAFC;">{{ sub.user.email if sub.user else ('User #' ~ sub.user_id) }}<div class="small text-secondary">{{ sub.user.username if sub.user else '' }}</div></td>
+          <td>{{ sub.plan|upper }}</td><td>{{ sub.interval|title }}</td><td style="color:#34D399;font-weight:700;">{{ sub.admin_usd_price }}</td>
+          <td>{{ sub.status|replace('_',' ')|title }}{% if sub.cancel_at_period_end %}<div class="small text-warning">Cancels at period end</div>{% endif %}</td>
+          <td>{{ sub.environment|upper }}</td><td>{{ sub.current_period_end.strftime('%b %d, %Y') if sub.current_period_end else '—' }}</td><td>{{ sub.customer_id or '—' }}</td></tr>
+        {% else %}<tr><td colspan="8" class="text-center text-muted py-3">No Bachs USD subscriptions have been recorded yet.</td></tr>{% endfor %}</tbody>
+      </table></div>
+      <p class="small mt-2 mb-0 text-secondary">*Current configured tier price, not historical invoice value. Latest 50 subscriptions shown.</p>
+    </div>
+    <!-- Bachs invoice history: actual paid amounts, not current plan prices -->
+    <div class="admin-chart-container mb-4" id="bachs-usd-invoices">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <div>
+          <h5 class="admin-chart-title mb-1">Bachs USD Invoice & Payment History</h5>
+          <p class="small mb-0" style="color:#94A3B8;">Recorded invoice amounts and payment references. Separate from NGN Paystack revenue.</p>
+        </div>
+        <a href="{{ url_for('main.export_bachs_invoices_csv') }}" class="small text-info text-decoration-none">Export USD Invoices</a>
+      </div>
+      <div class="row g-2 mb-3">
+        <div class="col-6 col-md-3"><div class="p-3 rounded" style="background:#111C2E;"><div class="small text-secondary">Recorded paid USD</div><strong class="text-white">${{ '%.2f'|format(bachs_usd_paid_total|float) }}</strong></div></div>
+        <div class="col-6 col-md-3"><div class="p-3 rounded" style="background:#111C2E;"><div class="small text-secondary">Invoices recorded</div><strong class="text-white">{{ recent_bachs_invoice_payments|length }} shown</strong></div></div>
+      </div>
+      <div class="table-responsive"><table class="admin-table" style="font-size:13px;min-width:850px;">
+        <thead><tr><th>Customer</th><th>Paid amount</th><th>Plan</th><th>Environment</th><th>Invoice ID</th><th>Payment ID</th><th>Paid at</th></tr></thead>
+        <tbody>{% for invoice in recent_bachs_invoice_payments %}
+          <tr>
+            <td style="color:#F8FAFC;">{{ invoice.user.email if invoice.user else ('User #' ~ invoice.user_id) }}</td>
+            <td style="color:#34D399;font-weight:700;">{{ invoice.currency }} {{ '%.2f'|format(invoice.amount|float) if invoice.amount is not none else 'Amount unavailable' }}</td>
+            <td>{{ invoice.plan|upper if invoice.plan else '—' }} {{ invoice.interval|title if invoice.interval else '' }}</td>
+            <td>{{ invoice.environment|upper }}</td>
+            <td>{{ invoice.invoice_id }}</td><td>{{ invoice.payment_id or '—' }}</td>
+            <td>{{ invoice.paid_at.strftime('%b %d, %Y %H:%M') if invoice.paid_at else '—' }}</td>
+          </tr>
+        {% else %}<tr><td colspan="7" class="text-center text-muted py-3">No Bachs invoice payments have been recorded yet. New verified invoice.paid webhooks will appear here.</td></tr>{% endfor %}</tbody>
+      </table></div>
+      <p class="small mt-2 mb-0 text-secondary">Latest 100 invoices shown. The total includes all recorded paid USD invoices across sandbox and live environments.</p>
+    </div>
     <!-- AI Provider Health Table -->
     <div class="admin-chart-container mb-0">
         <h5 class="admin-chart-title mb-3"><i class="fa-solid fa-heart-pulse me-2 text-danger"></i>Provider Latency & Reliability Diagnostics</h5>

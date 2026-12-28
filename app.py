@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 from datetime import datetime, timezone
 from sqlalchemy import text
 
-from models import db, User, Generation, SavedPrompt, Referral, WebsiteVisit, TelegramUser, PushSubscription
+from models import db, User, Generation, SavedPrompt, Referral, WebsiteVisit, TelegramUser, PushSubscription, BachsSubscription, BachsWebhookEvent, BachsProductCache, BachsCreditGrant
 import marketing_engines  # Register isolated v2 marketing tables with SQLAlchemy metadata.
 # Register monitoring-query indexes before Flask-Migrate reads model metadata.
 import monitoring_indexes
@@ -305,6 +305,21 @@ if enable_scheduler:
         max_instances=1,
     )
 
+    def grant_bachs_annual_credits_job():
+        with app.app_context():
+            from routes.main import grant_due_bachs_annual_credits
+            grant_due_bachs_annual_credits()
+
+    scheduler.add_job(
+        id="bachs_annual_monthly_credits",
+        func=grant_bachs_annual_credits_job,
+        trigger="interval",
+        hours=1,
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+
     scheduler.add_job(
         id="monitoring_daily_report",
         func=generate_daily_intelligence_report_job,
@@ -356,6 +371,9 @@ def ensure_legacy_schema_columns():
                 EduProject, EduScene, EduSceneAsset, EduProjectVersion, EduProductionJob,
                 EduMediaGenerationJob, EduAIUsageLog
             )
+            BachsSubscription.__table__.create(bind=db.engine, checkfirst=True)
+            BachsWebhookEvent.__table__.create(bind=db.engine, checkfirst=True)
+            BachsProductCache.__table__.create(bind=db.engine, checkfirst=True)
             if not inspector.has_table('notifications'):
                 Notification.__table__.create(bind=db.engine, checkfirst=True)
             if not inspector.has_table('push_subscriptions'):
@@ -392,6 +410,10 @@ def ensure_legacy_schema_columns():
                     ('last_quota_reset_at', 'TIMESTAMPTZ', None),
                 ],
                 # Additive compatibility repairs only; no records or tables are removed.
+                'bachs_subscriptions': [
+                    ('environment', "VARCHAR(20) DEFAULT 'sandbox'", "UPDATE bachs_subscriptions SET environment = 'sandbox' WHERE environment IS NULL"),
+                    ('next_credit_grant_at', 'TIMESTAMPTZ', None),
+                ],
                 'website_visits': [
                     ('country', 'VARCHAR(100)', None),
                 ],
