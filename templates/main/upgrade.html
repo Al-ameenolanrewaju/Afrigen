@@ -10,6 +10,8 @@
 .af-switch{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:22px auto 0}
 .af-switch button{border:1px solid #475569;border-radius:999px;background:#111827;color:#cbd5e1;padding:10px 22px;font-weight:700;min-width:112px}
 .af-switch button.active{background:#d6ad55;color:#101522;border-color:#d6ad55}
+/* Keep the inactive currency panel truly hidden even when theme styles set display. */
+#af-ngn-panel[hidden],#af-usd-panel[hidden]{display:none!important}
 .af-pricing-panel{margin:0 0 30px}
 .af-pricing-panel .pricing-grid{gap:18px}
 .af-pricing-panel .pricing-card{border:1px solid rgba(148,163,184,.24);border-radius:20px;padding:24px;background:linear-gradient(160deg,#172033,#0d1422);box-shadow:0 18px 42px rgba(0,0,0,.2);display:flex;flex-direction:column;min-width:0}
@@ -21,6 +23,13 @@
 .af-usd-heading{display:flex;align-items:center;gap:12px}
 .af-usd-heading-icon{width:46px;height:46px;display:grid;place-items:center;border-radius:15px;background:rgba(214,173,85,.14);color:#e8c36e;font-size:1.25rem;flex:none}
 .af-usd-intro{max-width:690px;color:#aebed1;font-size:.96rem;line-height:1.65}
+.af-usd-portal-note{display:flex;align-items:flex-start;gap:8px;margin:14px 0 0;padding:11px 13px;border:1px solid rgba(148,163,184,.16);border-radius:12px;background:rgba(255,255,255,.035);color:#aebed1;font-size:.8rem;line-height:1.5}
+.af-usd-portal-note i{color:#e3bd67;margin-top:3px;flex:none}
+.af-usd-card{min-height:100%}
+.af-usd-card .af-usd-primary{box-shadow:0 8px 20px rgba(201,154,62,.16)}
+.af-usd-card .af-usd-secondary{margin-top:2px}
+.af-usd-card .af-usd-features li{padding-bottom:2px}
+@media(min-width:801px){.af-usd-card{padding:24px}.af-usd-card .af-usd-features{min-height:208px}}
 .af-usd-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:24px}
 .af-usd-card{position:relative;min-width:0;padding:22px;border-radius:20px;border:1px solid rgba(148,163,184,.24);background:linear-gradient(155deg,rgba(31,46,67,.94),rgba(13,24,40,.98));display:flex;flex-direction:column;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
 .af-usd-card:hover{transform:translateY(-3px);border-color:rgba(226,190,105,.65);box-shadow:0 16px 35px rgba(0,0,0,.2)}
@@ -283,7 +292,10 @@
             </form>
             {% endif %}
         </div>
-        <p class="af-usd-intro mb-0">Choose a plan and billing cycle. International recurring payments are securely handled by Bachs. Nigerian customers can switch to Naira and pay with Paystack.</p>
+        <p class="af-usd-intro mb-0">Choose the creative plan that fits your work. Each plan clearly lists what is included, with monthly and annual billing through Bachs. Nigerian customers can switch to Naira and pay with Paystack.</p>
+        {% if has_bachs_billing %}
+        <div class="af-usd-portal-note"><i class="fa-solid fa-circle-info"></i><span><strong class="text-white">Already subscribed?</strong> “Manage existing USD subscription” opens your Bachs customer portal to manage your current international subscription and billing. It is not the button for starting a new plan.</span></div>
+        {% endif %}
         <div class="af-usd-grid">
             {% for plan, label in [('creator', 'Creator'), ('studio', 'Studio'), ('director', 'Director')] %}
             <article class="af-usd-card {% if plan == 'studio' %}af-usd-featured{% endif %}">
