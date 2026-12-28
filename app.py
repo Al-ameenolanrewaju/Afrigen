@@ -395,6 +395,9 @@ def ensure_legacy_schema_columns():
                     ('last_quota_reset_at', 'TIMESTAMPTZ', None),
                 ],
                 # Additive compatibility repairs only; no records or tables are removed.
+                'bachs_subscriptions': [
+                    ('environment', "VARCHAR(20) DEFAULT 'sandbox'", "UPDATE bachs_subscriptions SET environment = 'sandbox' WHERE environment IS NULL"),
+                ],
                 'website_visits': [
                     ('country', 'VARCHAR(100)', None),
                 ],
