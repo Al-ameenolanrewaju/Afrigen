@@ -102,6 +102,9 @@
     <button class="admin-tab-btn" data-tab="providers">
         <i class="fa-solid fa-server" style="color: #A78BFA;"></i> AI Providers & Health
     </button>
+    <button class="admin-tab-btn" data-tab="providers" type="button" aria-label="Open Bachs USD Customers">
+        <i class="fa-solid fa-dollar-sign" style="color: #34D399;"></i> Bachs USD Customers
+    </button>
     <button class="admin-tab-btn" data-tab="marketing">
         <i class="fa-solid fa-bullhorn" style="color: #F87171;"></i> Growth & Social CMS
     </button>
@@ -175,6 +178,21 @@
             </div>
         </div>
         
+        <!-- Bachs USD subscriptions quick card -->
+        <div class="col-12 col-sm-6 col-xl">
+            <a href="#bachs-usd-customers" class="admin-stat-card d-block text-decoration-none" data-admin-target-tab="providers" style="height:100%; cursor:pointer;">
+                <div class="admin-stat-header">
+                    <span>Bachs USD Customers</span>
+                    <i class="fa-solid fa-dollar-sign" style="color:#34D399;font-size:16px;"></i>
+                </div>
+                <h2 class="admin-stat-value">{{ bachs_subscription_counts.total }}</h2>
+                <div class="admin-stat-sub mt-2">
+                    <span class="badge" style="background:rgba(16,185,129,.15);color:#34D399;">Active: {{ bachs_subscription_counts.active }}</span>
+                    <span class="badge" style="background:rgba(96,165,250,.15);color:#60A5FA;">Live: {{ bachs_subscription_counts.live }}</span>
+                </div>
+            </a>
+        </div>
+
         <!-- Automation Runs -->
         <div class="col-12 col-sm-6 col-xl">
             <div class="admin-stat-card">
@@ -951,6 +969,29 @@
             </div>
         </div>
     </div>
+
+<script>
+(() => {
+    const activateProviders = () => {
+        const button = document.querySelector('.admin-tab-btn[data-tab="providers"]');
+        if (button) button.click();
+        const target = document.getElementById('bachs-usd-customers');
+        if (target) target.scrollIntoView({behavior: 'smooth', block: 'start'});
+    };
+    document.querySelectorAll('[data-admin-target-tab="providers"]').forEach(link => {
+        link.addEventListener('click', event => {
+            event.preventDefault();
+            activateProviders();
+        });
+    });
+    document.querySelectorAll('.admin-tab-btn[aria-label="Open Bachs USD Customers"]').forEach(button => {
+        button.addEventListener('click', () => {
+            const target = document.getElementById('bachs-usd-customers');
+            if (target) target.scrollIntoView({behavior: 'smooth', block: 'start'});
+        });
+    });
+})();
+</script>
 
     <!-- Bachs USD Customers: separate from NGN Paystack reporting -->
     <div class="admin-chart-container mb-4" id="bachs-usd-customers">
