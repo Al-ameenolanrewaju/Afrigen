@@ -1949,6 +1949,10 @@ def admin():
     except Exception:
         db.session.rollback()
         current_app.logger.exception("Bachs USD pricing could not be loaded for admin reporting")
+    for bachs_sub in recent_bachs_subscriptions:
+        price_key = f"{bachs_sub.plan}_{bachs_sub.interval}_usd"
+        configured_price = bachs_usd_prices.get(price_key)
+        bachs_sub.admin_usd_price = f"${float(configured_price):,.2f}" if configured_price is not None else "—"
     bachs_subscription_counts = {
         "total": BachsSubscription.query.count(),
         "active": BachsSubscription.query.filter(BachsSubscription.status.in_(("active", "trialing"))).count(),
