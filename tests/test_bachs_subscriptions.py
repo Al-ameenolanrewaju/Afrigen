@@ -162,3 +162,57 @@ def test_bachs_checkout_uses_server_price_and_sandbox_api(monkeypatch):
         assert BachsProductCache.query.filter_by(
             cache_key="bachs_sandbox_product_creator_monthly_usd"
         ).count() == 1
+
+
+
+def test_annual_invoice_grants_one_month_and_schedules_next_grant(monkeypatch):
+    from datetime import datetime, timezone
+    from models import User, BachsSubscription, CreditLedger
+    monkeypatch.setenv("BACHS_WEBHOOK_SECRET", "test-webhook-secret")
+    monkeypatch.setenv("BACHS_API_URL", "https://sandbox-api.bachs.io")
+    with app.app_context():
+        user = _make_user()
+        sub = BachsSubscription(
+            user_id=user.id, environment="sandbox", subscription_id="sub_annual_test",
+            plan="studio", interval="annual", status="active",
+        )
+        db.session.add(sub)
+        db.session.commit()
+        user_id = user.id
+    response = _signed_webhook(app.test_client(), {
+        "id": "evt_annual_invoice", "type": "invoice.paid",
+        "data": {"id": "inv_annual_1", "subscription_id": "sub_annual_test"},
+    })
+    assert response.status_code == 200
+    with app.app_context():
+        user = db.session.get(User, user_id)
+        sub = BachsSubscription.query.filter_by(subscription_id="sub_annual_test").one()
+        assert user.credits == 310
+        assert sub.next_credit_grant_at is not None
+        assert sub.next_credit_grant_at > datetime.now(timezone.utc)
+        assert CreditLedger.query.filter_by(user_id=user_id).count() == 1
+
+
+def test_annual_monthly_grant_job_is_idempotent_and_stops_at_period_end():
+    from datetime import datetime, timezone, timedelta
+    from models import User, BachsSubscription, CreditLedger
+    from routes.main import grant_due_bachs_annual_credits
+    with app.app_context():
+        user = _make_user()
+        now = datetime.now(timezone.utc)
+        sub = BachsSubscription(
+            user_id=user.id, environment="sandbox", subscription_id="sub_annual_cycle",
+            plan="creator", interval="annual", status="active",
+            next_credit_grant_at=now - timedelta(days=2),
+            current_period_end=now + timedelta(days=180),
+        )
+        db.session.add(sub)
+        db.session.commit()
+        user_id = user.id
+        assert grant_due_bachs_annual_credits(now=now) == 1
+        assert grant_due_bachs_annual_credits(now=now) == 0
+        user = db.session.get(User, user_id)
+        sub = BachsSubscription.query.filter_by(subscription_id="sub_annual_cycle").one()
+        assert user.credits == 110
+        assert sub.next_credit_grant_at > now
+        assert CreditLedger.query.filter_by(user_id=user_id).count() == 1
