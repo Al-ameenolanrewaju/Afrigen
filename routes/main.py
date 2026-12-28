@@ -2893,8 +2893,15 @@ def bachs_checkout(plan, interval):
         checkout_url = checkout_data.get("checkout_url") or checkout_data.get("url")
         if not checkout_url or not checkout_url.startswith("https://"):
             raise RuntimeError("Bachs did not return a valid hosted checkout URL")
-        current_app.logger.warning("BACHS_FLOW stage=checkout_redirect")
-        return redirect(checkout_url)
+        # Use 303 after POST so browsers explicitly perform a GET against
+        # the hosted checkout URL. Log only the destination hostname.
+        from urllib.parse import urlsplit
+        checkout_host = urlsplit(checkout_url).hostname or "unknown"
+        current_app.logger.warning(
+            "BACHS_FLOW stage=checkout_redirect status=303 host=%s",
+            checkout_host,
+        )
+        return redirect(checkout_url, code=303)
     except Exception:
         db.session.rollback()
         current_app.logger.exception("BACHS_FLOW stage=initialization_exception")
