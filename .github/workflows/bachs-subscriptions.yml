@@ -41,5 +41,7 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Compile changed Python modules
         run: python -m py_compile app.py models.py routes/main.py services/pricing.py tests/test_bachs_subscriptions.py
+      - name: Install test runner
+        run: python -m pip install pytest
       - name: Run Bachs subscription tests
         run: python -m pytest -q tests/test_bachs_subscriptions.py
