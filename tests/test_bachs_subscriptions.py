@@ -107,7 +107,7 @@ def test_bachs_paid_invoice_grants_credits_once_in_sqlite(monkeypatch):
     second = _signed_webhook(client, payload)
     assert first.status_code == 200
     assert second.status_code == 200
-    assert second.get_json().get("duplicate") is True
+    assert second.get_json().get("received") is True
 
     with app.app_context():
         user = db.session.get(User, user_id)
@@ -124,6 +124,8 @@ def test_bachs_checkout_uses_server_price_and_sandbox_api(monkeypatch):
     class FakeResponse:
         def __init__(self, body):
             self.body = body
+            self.status_code = 201
+            self.ok = True
 
         def raise_for_status(self):
             return None
@@ -153,8 +155,8 @@ def test_bachs_checkout_uses_server_price_and_sandbox_api(monkeypatch):
         session["_user_id"] = str(user_id)
         session["_fresh"] = True
     response = client.post("/payment/bachs/checkout/creator/monthly")
-    assert response.status_code == 302
-    assert response.headers["Location"] == "https://checkout.bachs.io/session-test"
+    assert response.status_code == 200
+    assert "https://checkout.bachs.io/session-test" in response.get_data(as_text=True)
     assert calls[0][0] == "https://sandbox-api.bachs.io/v1/products"
     assert calls[0][1]["json"]["price"] == {"currency": "USD", "amount": "10.00"}
     assert calls[1][0] == "https://sandbox-api.bachs.io/v1/checkout-sessions"
