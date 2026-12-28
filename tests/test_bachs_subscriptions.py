@@ -40,6 +40,8 @@ def test_bachs_webhook_rejects_missing_signature_secret(monkeypatch):
 
 
 def _make_user():
+    from models import User
+
     user = User(
         username="bachs-test-user",
         email="bachs-test@example.com",
