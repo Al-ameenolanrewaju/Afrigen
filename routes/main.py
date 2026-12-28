@@ -2856,8 +2856,25 @@ def bachs_checkout(plan, interval):
             },
             timeout=20,
         )
-        response.raise_for_status()
-        checkout_data = response.json().get("data", response.json())
+        try:
+            checkout_response = response.json()
+        except ValueError:
+            checkout_response = {}
+        if not response.ok:
+            # Log only the structured error fields returned by Bachs. Never log
+            # request headers, API keys, customer details, or the full payload.
+            error_data = checkout_response.get("error", checkout_response)
+            if not isinstance(error_data, dict):
+                error_data = {}
+            logger.error(
+                "Bachs checkout API rejected request: status=%s code=%s message=%s detail=%s",
+                response.status_code,
+                error_data.get("code"),
+                error_data.get("message"),
+                error_data.get("detail"),
+            )
+            response.raise_for_status()
+        checkout_data = checkout_response.get("data", checkout_response)
         checkout_url = checkout_data.get("checkout_url") or checkout_data.get("url")
         if not checkout_url or not checkout_url.startswith("https://"):
             raise RuntimeError("Bachs did not return a valid hosted checkout URL")
