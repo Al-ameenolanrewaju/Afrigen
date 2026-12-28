@@ -5,7 +5,7 @@ from flask import (
 )
 from flask_login import login_required, current_user
 from extensions import csrf, limiter
-from models import db, Generation, User, SavedPrompt, Referral, Payment, CreditLedger, TelegramUser, Notification, BachsSubscription, BachsWebhookEvent, BachsProductCache, PricingConfig
+from models import db, Generation, User, SavedPrompt, Referral, Payment, CreditLedger, TelegramUser, Notification, BachsSubscription, BachsWebhookEvent, BachsProductCache, BachsCreditGrant, PricingConfig
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from services.claude import (
     refine_prompt,
@@ -44,6 +44,7 @@ import uuid
 import re
 import tempfile
 from datetime import date, datetime, timezone
+import calendar
 from functools import wraps
 import logging
 
@@ -2725,7 +2726,58 @@ def _bachs_api_url():
 
 
 def _bachs_environment():
-    return "sandbox" if "sandbox" in _bachs_api_url().lower() else "live"
+    url = _bachs_api_url().lower()
+    if url == "https://sandbox-api.bachs.io":
+        return "sandbox"
+    if url == "https://api.bachs.io":
+        return "live"
+    raise RuntimeError("BACHS_API_URL must be the official Bachs sandbox or live API URL")
+
+
+def _bachs_add_month(value):
+    value = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    year = value.year + (value.month // 12)
+    month = (value.month % 12) + 1
+    return value.replace(year=year, month=month, day=min(value.day, calendar.monthrange(year, month)[1]))
+
+
+def grant_due_bachs_annual_credits(now=None):
+    """Grant monthly allowances for paid annual subscriptions; grant keys prevent repeats."""
+    now = now or datetime.now(timezone.utc)
+    granted = 0
+    subs = BachsSubscription.query.filter(
+        BachsSubscription.interval == "annual",
+        BachsSubscription.status.in_(("active", "trialing")),
+        BachsSubscription.next_credit_grant_at.isnot(None),
+        BachsSubscription.next_credit_grant_at <= now,
+    ).all()
+    for sub in subs:
+        user = db.session.get(User, sub.user_id)
+        if user is None:
+            continue
+        while sub.next_credit_grant_at and sub.next_credit_grant_at <= now:
+            due = sub.next_credit_grant_at
+            end = sub.current_period_end
+            if end and end.tzinfo is None:
+                end = end.replace(tzinfo=timezone.utc)
+            if end and due > end:
+                sub.next_credit_grant_at = None
+                break
+            key = "cycle:" + due.astimezone(timezone.utc).strftime("%Y-%m-%d")
+            if not BachsCreditGrant.query.filter_by(subscription_id=sub.subscription_id, grant_key=key).first():
+                amount = _BACHS_PLAN_CREDITS.get(sub.plan)
+                if not amount:
+                    break
+                db.session.add(BachsCreditGrant(subscription_id=sub.subscription_id, grant_key=key, user_id=user.id, amount=amount))
+                user.credits = (user.credits or 0) + amount
+                db.session.add(CreditLedger(user_id=user.id, delta=amount, reason=f"Bachs USD {sub.plan} annual monthly credit"))
+                granted += 1
+            sub.next_credit_grant_at = _bachs_add_month(due)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+    return granted
 
 
 def _bachs_headers():
@@ -2904,9 +2956,23 @@ def bachs_webhook():
                 sub.customer_id = (data.get("customer") or {}).get("customer_id") or sub.customer_id
                 sub.product_id = data.get("product_id") or sub.product_id
                 user.plan = sub.plan
-                grant = _BACHS_PLAN_CREDITS[sub.plan] * (12 if sub.interval == "annual" else 1)
-                user.credits = (user.credits or 0) + grant
-                db.session.add(CreditLedger(user_id=user.id, delta=grant, reason=f"Bachs USD {sub.plan} {sub.interval} subscription invoice"))
+                invoice_id = str(data.get("invoice_id") or data.get("id") or event_id)
+                grant_key = "invoice:" + invoice_id
+                already_granted = BachsCreditGrant.query.filter_by(subscription_id=sub.subscription_id, grant_key=grant_key).first()
+                if not already_granted:
+                    grant = _BACHS_PLAN_CREDITS[sub.plan]
+                    user.credits = (user.credits or 0) + grant
+                    db.session.add(BachsCreditGrant(subscription_id=sub.subscription_id, grant_key=grant_key, user_id=user.id, amount=grant))
+                    db.session.add(CreditLedger(user_id=user.id, delta=grant, reason=f"Bachs USD {sub.plan} {sub.interval} subscription invoice"))
+                if sub.interval == "annual" and sub.next_credit_grant_at is None:
+                    sub.next_credit_grant_at = _bachs_add_month(datetime.now(timezone.utc))
+                if data.get("current_period_end"):
+                    try:
+                        sub.current_period_end = datetime.fromisoformat(str(data["current_period_end"]).replace("Z", "+00:00"))
+                    except (TypeError, ValueError):
+                        pass
+            elif event_type == "invoice.payment_failed":
+                sub.status = "past_due"
             elif event_type.startswith("customer.subscription."):
                 updated = data.get("updated_at") or event.get("created_at")
                 try:
