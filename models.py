@@ -2031,3 +2031,13 @@ class BachsWebhookEvent(db.Model):
     event_id = db.Column(db.String(160), unique=True, nullable=False)
     event_type = db.Column(db.String(100), nullable=False)
     received_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class BachsProductCache(db.Model):
+    """Provider product IDs keyed by tier/cadence and exact configured price."""
+    __tablename__ = "bachs_product_cache"
+    id = db.Column(db.Integer, primary_key=True)
+    cache_key = db.Column(db.String(100), unique=True, nullable=False)
+    product_id = db.Column(db.String(160), nullable=False)
+    price_usd = db.Column(db.Numeric(12, 2), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
