@@ -1937,6 +1937,24 @@ def admin():
     
     # Payments
     recent_payments = Payment.query.options(joinedload(Payment.user)).order_by(Payment.created_at.desc()).limit(10).all()
+    # Bachs USD subscriptions are stored separately from Paystack Payment rows.
+    # Keep their reporting isolated so USD amounts are never summed with NGN.
+    recent_bachs_subscriptions = BachsSubscription.query.options(
+        joinedload(BachsSubscription.user)
+    ).order_by(BachsSubscription.updated_at.desc()).limit(50).all()
+    bachs_usd_prices = {}
+    try:
+        from services.pricing import get_usd_subscription_pricing
+        bachs_usd_prices = get_usd_subscription_pricing()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Bachs USD pricing could not be loaded for admin reporting")
+    bachs_subscription_counts = {
+        "total": BachsSubscription.query.count(),
+        "active": BachsSubscription.query.filter(BachsSubscription.status.in_(("active", "trialing"))).count(),
+        "sandbox": BachsSubscription.query.filter_by(environment="sandbox").count(),
+        "live": BachsSubscription.query.filter_by(environment="live").count(),
+    }
     total_revenue = db.session.query(
         func.coalesce(func.sum(Payment.amount), 0)
     ).scalar()
@@ -2042,6 +2060,9 @@ def admin():
         top_automated_campaigns=top_automated_campaigns,
         provider_health=provider_health,
         recent_payments=recent_payments,
+        recent_bachs_subscriptions=recent_bachs_subscriptions,
+        bachs_usd_prices=bachs_usd_prices,
+        bachs_subscription_counts=bachs_subscription_counts,
         total_revenue=total_revenue,
         monthly_revenue=monthly_revenue,
         monthly_fal_spend=monthly_fal_spend,
@@ -2448,6 +2469,25 @@ def export_payments_csv():
         (payment.id, payment.user_id, payment.reference, payment.amount, payment.plan, payment.created_at.isoformat() if payment.created_at else '')
         for payment in Payment.query.order_by(Payment.id).yield_per(500)
     ))
+
+
+@main.route('/admin/export/bachs-customers.csv')
+@admin_required
+def export_bachs_customers_csv():
+    from sqlalchemy.orm import joinedload
+    subscriptions = BachsSubscription.query.options(
+        joinedload(BachsSubscription.user)
+    ).order_by(BachsSubscription.created_at.desc()).yield_per(500)
+    return _admin_csv(
+        'bachs-usd-customers.csv',
+        ['user_id', 'email', 'username', 'environment', 'customer_id', 'subscription_id', 'plan', 'interval', 'status', 'cancel_at_period_end', 'created_at', 'current_period_end'],
+        ((sub.user_id, sub.user.email if sub.user else '', sub.user.username if sub.user else '',
+          sub.environment, sub.customer_id or '', sub.subscription_id, sub.plan, sub.interval,
+          sub.status, sub.cancel_at_period_end,
+          sub.created_at.isoformat() if sub.created_at else '',
+          sub.current_period_end.isoformat() if sub.current_period_end else '')
+         for sub in subscriptions),
+    )
 
 
 @main.route('/admin/export/generations.csv')
