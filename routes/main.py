@@ -2793,36 +2793,52 @@ def _bachs_headers():
 @main.route("/payment/bachs/checkout/<plan>/<interval>", methods=["POST"])
 @login_required
 def bachs_checkout(plan, interval):
+    # Emit a compact breadcrumb at every decision point so redirects can be
+    # attributed even when a provider exception is not captured by log filters.
+    current_app.logger.warning("BACHS_FLOW stage=route_enter plan=%s interval=%s", plan, interval)
     if plan not in _BACHS_PLAN_CREDITS or interval not in ("monthly", "annual"):
+        current_app.logger.warning("BACHS_FLOW stage=invalid_selection plan=%s interval=%s", plan, interval)
         abort(404)
+    environment = _bachs_environment()
     existing = BachsSubscription.query.filter(
         BachsSubscription.user_id == current_user.id,
-        BachsSubscription.environment == _bachs_environment(),
+        BachsSubscription.environment == environment,
         BachsSubscription.status.in_(("active", "trialing", "past_due")),
     ).order_by(BachsSubscription.updated_at.desc()).first()
+    current_app.logger.warning(
+        "BACHS_FLOW stage=subscription_lookup environment=%s existing=%s has_customer=%s",
+        environment, bool(existing), bool(existing and existing.customer_id),
+    )
     if existing and existing.customer_id:
         try:
             portal = http_requests.post(
                 f"{_bachs_api_url()}/v1/customers/{existing.customer_id}/portal-sessions",
                 headers=_bachs_headers(), timeout=20,
             )
+            current_app.logger.warning("BACHS_FLOW stage=portal_response status=%s", portal.status_code)
             portal.raise_for_status()
             portal_data = portal.json().get("data", portal.json())
             portal_url = portal_data.get("url")
             if portal_url and portal_url.startswith("https://"):
+                current_app.logger.warning("BACHS_FLOW stage=portal_redirect")
                 return redirect(portal_url)
         except Exception:
-            logger.exception("Could not open existing Bachs customer portal")
+            current_app.logger.exception("BACHS_FLOW stage=portal_exception")
+        current_app.logger.warning("BACHS_FLOW stage=existing_subscription_redirect")
         flash("You already have an active international subscription. Please use Manage billing.", "info")
         return redirect(url_for("main.upgrade"))
-    from services.pricing import get_usd_subscription_pricing
-    prices = get_usd_subscription_pricing()
-    price_key = f"{plan}_{'monthly' if interval == 'monthly' else 'annual'}_usd"
-    amount = float(prices[price_key])
-    product_key = f"bachs_{_bachs_environment()}_product_{plan}_{interval}_usd"
-    product_cache = BachsProductCache.query.filter_by(cache_key=product_key).first()
-    product_id = product_cache.product_id if product_cache and float(product_cache.price_usd) == amount else None
     try:
+        current_app.logger.warning("BACHS_FLOW stage=pricing_start")
+        from services.pricing import get_usd_subscription_pricing
+        prices = get_usd_subscription_pricing()
+        price_key = f"{plan}_{'monthly' if interval == 'monthly' else 'annual'}_usd"
+        amount = float(prices[price_key])
+        product_key = f"bachs_{environment}_product_{plan}_{interval}_usd"
+        product_cache = BachsProductCache.query.filter_by(cache_key=product_key).first()
+        product_id = product_cache.product_id if product_cache and float(product_cache.price_usd) == amount else None
+        current_app.logger.warning(
+            "BACHS_FLOW stage=product_cache cache_hit=%s", bool(product_id)
+        )
         if not product_id:
             product_payload = {
                 "name": f"Afrigen {plan.title()} {'Monthly' if interval == 'monthly' else 'Annual'}",
@@ -2831,6 +2847,7 @@ def bachs_checkout(plan, interval):
                 "metadata": {"afrigen_plan": plan, "afrigen_interval": interval}
             }
             created = http_requests.post(f"{_bachs_api_url()}/v1/products", headers=_bachs_headers(), json=product_payload, timeout=20)
+            current_app.logger.warning("BACHS_FLOW stage=product_response status=%s", created.status_code)
             created.raise_for_status()
             product_data = created.json().get("data", created.json())
             product_id = product_data.get("product_id") or product_data.get("id")
@@ -2843,6 +2860,7 @@ def bachs_checkout(plan, interval):
                 product_cache.product_id = product_id
                 product_cache.price_usd = amount
             db.session.commit()
+        current_app.logger.warning("BACHS_FLOW stage=checkout_request_start")
         response = http_requests.post(
             f"{_bachs_api_url()}/v1/checkout-sessions",
             headers=_bachs_headers(),
@@ -2856,32 +2874,30 @@ def bachs_checkout(plan, interval):
             },
             timeout=20,
         )
+        current_app.logger.warning("BACHS_FLOW stage=checkout_response status=%s", response.status_code)
         try:
             checkout_response = response.json()
         except ValueError:
             checkout_response = {}
         if not response.ok:
-            # Log only the structured error fields returned by Bachs. Never log
-            # request headers, API keys, customer details, or the full payload.
             error_data = checkout_response.get("error", checkout_response)
             if not isinstance(error_data, dict):
                 error_data = {}
-            logger.error(
-                "Bachs checkout API rejected request: status=%s code=%s message=%s detail=%s",
-                response.status_code,
-                error_data.get("code"),
-                error_data.get("message"),
-                error_data.get("detail"),
+            current_app.logger.error(
+                "BACHS_FLOW stage=checkout_rejected status=%s code=%s message=%s detail=%s",
+                response.status_code, error_data.get("code"),
+                error_data.get("message"), error_data.get("detail"),
             )
             response.raise_for_status()
         checkout_data = checkout_response.get("data", checkout_response)
         checkout_url = checkout_data.get("checkout_url") or checkout_data.get("url")
         if not checkout_url or not checkout_url.startswith("https://"):
             raise RuntimeError("Bachs did not return a valid hosted checkout URL")
+        current_app.logger.warning("BACHS_FLOW stage=checkout_redirect")
         return redirect(checkout_url)
     except Exception:
         db.session.rollback()
-        logger.exception("Bachs checkout initialization failed")
+        current_app.logger.exception("BACHS_FLOW stage=initialization_exception")
         flash("USD checkout is temporarily unavailable. Please try again or use the NGN option.", "danger")
         return redirect(url_for("main.upgrade"))
 
