@@ -2749,9 +2749,12 @@ def grant_due_bachs_annual_credits(now=None):
         BachsSubscription.interval == "annual",
         BachsSubscription.status.in_(("active", "trialing")),
         BachsSubscription.next_credit_grant_at.isnot(None),
-        BachsSubscription.next_credit_grant_at <= now,
     ).all()
     for sub in subs:
+        if sub.next_credit_grant_at and sub.next_credit_grant_at.tzinfo is None:
+            sub.next_credit_grant_at = sub.next_credit_grant_at.replace(tzinfo=timezone.utc)
+        if not sub.next_credit_grant_at or sub.next_credit_grant_at > now:
+            continue
         user = db.session.get(User, sub.user_id)
         if user is None:
             continue
