@@ -217,7 +217,15 @@
     </div>
 
     <section class="card-surface p-4 mt-4">
-        <h4 class="h5 text-white mb-2">Pay internationally in USD</h4>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h4 class="h5 text-white mb-0">Pay internationally in USD</h4>
+            {% if current_user.is_authenticated %}
+            <form method="POST" action="{{ url_for('main.bachs_portal') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-outline-light btn-sm">Manage Bachs billing</button>
+            </form>
+            {% endif %}
+        </div>
         <p class="text-secondary small">International recurring subscriptions are securely processed by Bachs. Nigerian customers can continue using Paystack in Naira above.</p>
         <div class="row g-3">
             {% for plan, label in [('creator', 'Creator'), ('studio', 'Studio'), ('director', 'Director')] %}
