@@ -269,10 +269,12 @@ def index():
     from services.pricing import get_subscription_pricing, get_usd_subscription_pricing
     prices = get_subscription_pricing()
     subscription_prices = {key: value // 100 for key, value in prices.items()}
+    usd_subscription_prices = get_usd_subscription_pricing()
     return render_template("main/index.html",
         total_users=total_users,
         total_generations=total_generations,
         subscription_prices=subscription_prices,
+        usd_subscription_prices=usd_subscription_prices,
     )
 
 
