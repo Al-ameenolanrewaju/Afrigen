@@ -1,6 +1,30 @@
 {% extends "base.html" %}
 
-{% block title %}Subscription Plans &amp; Upgrades | Afrigen{% endblock %}
+{% block title %}Subscription Plans &amp; Upgrades | Afrigen<script>
+(function () {
+  const buttons = document.querySelectorAll('[data-af-currency]');
+  const ngnPanel = document.getElementById('af-ngn-panel');
+  const usdPanel = document.getElementById('af-usd-panel');
+  const note = document.getElementById('af-currency-note');
+  if (!buttons.length || !ngnPanel || !usdPanel) return;
+  buttons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      const useUsd = button.dataset.afCurrency === 'usd';
+      ngnPanel.hidden = useUsd;
+      usdPanel.hidden = !useUsd;
+      buttons.forEach(function (item) {
+        const active = item === button;
+        item.classList.toggle('active', active);
+        item.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      if (note) note.textContent = useUsd
+        ? 'International subscriptions are billed in US dollars through Bachs.'
+        : 'Naira payments are processed securely by Paystack.';
+    });
+  });
+})();
+</script>
+{% endblock %}
 
 {% block content %}
 <style>
