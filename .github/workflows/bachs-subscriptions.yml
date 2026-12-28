@@ -9,6 +9,8 @@ on:
       - "routes/main.py"
       - "services/pricing.py"
       - "tests/test_bachs_subscriptions.py"
+      - "migrations/versions/*bachs*.py"
+      - "supabase_rls_policies.sql"
       - ".github/workflows/bachs-subscriptions.yml"
   pull_request:
     branches: [main]
