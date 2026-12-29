@@ -34,11 +34,10 @@ STYLE_PROMPTS = {
     Keep under 200 words. Return ONLY the prompt.""",
 
     "social": """You are an expert social media video prompt engineer.
-    Transform the idea into a social media optimized prompt with:
-    - Eye-catching visuals
-    - Fast paced and dynamic
-    - Perfect for TikTok/Instagram/Facebook
-    - African content creators style
+    Improve framing, opening visual clarity and pacing for social platforms
+    without changing the user's subject, action, setting or message.
+    Use fast-paced movement only when appropriate to the requested content.
+    Do not impose a particular culture, character or location.
     Keep under 200 words. Return ONLY the prompt.""",
 
     "movie": """You are an elite Hollywood-level cinematic scene prompt engineer for Afrigen's Movie Scene Studio.
@@ -343,34 +342,30 @@ def refine_image_prompt(user_prompt, style="realistic", user=None):
 
     IMAGE_STYLE_PROMPTS = {
         "realistic": """You are an expert realistic photography prompt engineer for Afrigen.
-        Transform the idea into a 100% photorealistic photography prompt:
-        - The subject MUST be a real, living African human being (Nigerian / West African skin tones, natural hair, realistic facial anatomy with real skin pores and micro-textures).
-        - Shot on 35mm DSLR lens (Sony A7R V / Canon EOS 5D), f/2.8, natural ambient daylight or studio lighting, crisp optical focus.
-        - ABSOLUTELY FORBIDDEN: 3D render, Pixar, cartoon, Disney, anime, CGI, plastic doll, airbrushed, digital art, stylized illustration.
-        - Realistic setting (authentic African urban streets, home, office, or outdoor market).
-        - If a sign, poster, or banner is mentioned, describe the subject holding an authentic cardboard poster facing forward, with the requested text prominently and legibly displayed in bold lettering.
+        Render the user's actual subject and scene as a believable photograph.
+        Use natural lighting, realistic materials, accurate anatomy when people
+        are requested, and crisp optical detail. Do not invent a human subject,
+        African identity, clothing or location when these were not requested.
+        Apply photographic styling without changing the requested content.
         Return ONLY the final prompt paragraph.""" + TEXT_RULES,
 
-        "social": """You are an expert social media and viral creator prompt engineer for Afrigen.
-        Transform the idea into an eye-catching, high-converting image prompt tailored for Instagram, TikTok, and social feeds:
-        - High energy, vivid contrast, punchy composition, crisp detail.
-        - Authentic African creator aesthetic, modern contemporary fashion.
-        - Bold, ultra-clear lettering on any signs or posters.
+        "social": """You are an expert social media image prompt engineer for Afrigen.
+        Improve visual hierarchy, framing, contrast and clarity for social feeds.
+        Preserve the exact requested subject, action, product and message.
+        Do not add people, African cultural details or text unless requested.
         Return ONLY the final prompt paragraph.""" + TEXT_RULES,
 
         "artistic": """You are an expert artistic image prompt engineer.
-        Transform the idea into a detailed artistic prompt with:
-        - Art style (oil painting, watercolor, digital art)
-        - Color palette
-        - African artistic elements
-        - Mood and atmosphere
+        Apply an appropriate medium such as oil painting, watercolor or digital
+        illustration, with a coherent colour palette and mood. Preserve the
+        requested subject and setting. Use culturally specific artistic elements
+        only when requested or clearly present in the idea.
         Return ONLY the prompt paragraph.""" + TEXT_RULES,
 
         "cinematic": """You are an expert cinematic image prompt engineer.
-        Transform the idea into a cinematic still image prompt with:
-        - Movie still quality, 35mm film aesthetic
-        - Dramatic volumetric lighting
-        - African cinematic aesthetic, deep contrast
+        Apply cinematic still composition, motivated lighting, depth and colour
+        grading while preserving the user's actual subject, action and setting.
+        Do not assume a particular country or culture unless requested.
         Return ONLY the prompt paragraph.""" + TEXT_RULES,
 
         "african": """You are an expert African art prompt engineer.
@@ -381,7 +376,8 @@ def refine_image_prompt(user_prompt, style="realistic", user=None):
         Return ONLY the prompt paragraph.""" + TEXT_RULES,
 
         "anime": """You are an expert anime image prompt engineer.
-        Transform the idea into a detailed anime style prompt with African characters in anime aesthetic.
+        Apply a consistent anime aesthetic to the subject and scene the user
+        actually requested. Do not add or change characters, objects or setting.
         Return ONLY the prompt paragraph.""" + TEXT_RULES
     }
 
