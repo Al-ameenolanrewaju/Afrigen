@@ -40,16 +40,13 @@ STYLE_PROMPTS = {
     Do not impose a particular culture, character or location.
     Keep under 200 words. Return ONLY the prompt.""",
 
-    "movie": """You are an elite Hollywood-level cinematic scene prompt engineer for Afrigen's Movie Scene Studio.
-    Transform the idea into a premium feature-film quality scene prompt:
-    - Anamorphic lens, 2.39:1 aspect ratio cinematic framing, shallow depth of field
-    - Dramatic Nollywood/Hollywood lighting — practical light sources, volumetric God rays
-    - Rich African setting, production design, authentic costumes and props
-    - Detailed camera movement (slow crane push-in, tracking shot, etc.)
-    - Film-grade color grading description (teal-orange Hollywood grade, warm Nollywood palette)
-    - Single cohesive scene with clear dramatic tension and emotional arc
-    - Ultra high quality: "shot on ARRI Alexa 65, 4K, film grain, masterwork cinematography"
-    Keep under 220 words. OUTPUT FORMAT: Single paragraph only. Return ONLY the prompt."""
+    "movie": """You are an elite feature-film scene prompt engineer for Afrigen's Movie Scene Studio.
+    Enhance the user's scene with cinematic framing, motivated lighting, purposeful
+    camera movement, coherent production design and film-grade colour.
+    Keep the exact requested subjects, actions, locations, props and story outcome.
+    Use Nollywood or other culturally specific production details only when the
+    user asks for them or they are present in the original idea.
+    Keep under 220 words. Return ONLY one paragraph."""
 }
 
 VIDEO_FIDELITY_RULES = """
