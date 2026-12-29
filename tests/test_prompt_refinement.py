@@ -81,3 +81,16 @@ def test_image_prompt_fallback_does_not_invent_african_portrait():
     assert "red apple on a white table" in refined
     assert "African woman" not in refined
     assert "African environment" not in refined
+
+
+def test_refinement_preserves_requested_quantities():
+    from services.claude import _preserves_prompt_intent
+
+    assert _preserves_prompt_intent(
+        "Three red apples on a table",
+        "Three red apples are arranged neatly on a wooden table in soft light.",
+    )
+    assert not _preserves_prompt_intent(
+        "Three red apples on a table",
+        "Two red apples are arranged neatly on a wooden table in soft light.",
+    )
