@@ -211,8 +211,12 @@ def test_bachs_checkout_uses_server_price_and_sandbox_api(monkeypatch):
     assert calls[0][1]["json"]["price"] == {"currency": "USD", "amount": "10.00"}
     assert calls[1][0] == "https://sandbox-api.bachs.io/v1/checkout-sessions"
     with app.app_context():
+        import hashlib
+        credential_fingerprint = hashlib.sha256(
+            "Bearer sk_sandbox_test".encode("utf-8")
+        ).hexdigest()[:16]
         assert BachsProductCache.query.filter_by(
-            cache_key="bachs_sandbox_product_creator_monthly_usd"
+            cache_key=f"bachs_sandbox_{credential_fingerprint}_product_creator_monthly_usd"
         ).count() == 1
 
 
