@@ -41,7 +41,8 @@ def test_voiceover_text_does_not_block_visual_prompt_refinement():
     refined = (
         "A golden retriever in a blue raincoat runs through a quiet park in London "
         "during heavy rain and jumps over a puddle. Autumn leaves cover the wet pathway. "
-        "A smooth low-angle tracking shot follows the dog in realistic natural lighting."
+        "A smooth low-angle tracking shot follows the dog with realistic natural lighting "
+        "and a warm cinematic mood."
     )
 
     assert _refinement_is_usable(original, refined)
