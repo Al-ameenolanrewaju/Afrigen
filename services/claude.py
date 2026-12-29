@@ -96,9 +96,33 @@ PROMPT_INTENT_STOPWORDS = {
 }
 
 
+def _visual_intent_text(prompt):
+    """Exclude narration instructions and generic quality requests from visual checks.
+
+    Spoken copy is handled by the voiceover pipeline, not by the visual prompt
+    refiner. Requiring every spoken word in the visual description makes valid
+    refinements fail and silently triggers the generic fallback.
+    """
+    text = (prompt or "").strip()
+    # Remove explicitly labelled spoken/narration sections, including quoted copy.
+    text = re.sub(
+        r"(?im)^\\s*(?:voiceover|narration|spoken words?|dialogue)\\s*:\\s*.*$",
+        "",
+        text,
+    )
+    # Ignore generic instructions appended to an otherwise complete scene idea.
+    text = re.split(
+        r"(?i)\\.\\s*(?:create|make|use) a detailed (?:cinematic |realistic )?video",
+        text,
+        maxsplit=1,
+    )[0]
+    return text
+
+
 def _prompt_intent_terms(prompt):
-    """Return meaningful literal terms that a refinement must preserve."""
-    terms = re.findall(r"[a-zA-Z]+|[0-9]+", (prompt or "").lower())
+    """Return visual-scene terms that a refinement must preserve."""
+    visual_text = _visual_intent_text(prompt)
+    terms = re.findall(r"[a-zA-Z]+|[0-9]+", visual_text.lower())
     return {
         term for term in terms
         if (len(term) >= 3 or term.isdigit())
@@ -283,11 +307,12 @@ def refine_prompt(
             response = ""
 
     if not _refinement_is_usable(user_prompt, response):
-        response = (
-            f"{(user_prompt or '').strip()}. Create a detailed {style} video with one "
-            "clear main subject and action, a coherent setting, purposeful camera "
-            "movement, natural lighting, rich visual detail, and a consistent mood."
-        )
+        # Do not disguise a failed refinement as a successful one by appending
+        # generic boilerplate. Preserve the user's original prompt unchanged;
+        # callers can distinguish this from a genuinely improved result.
+        print("VIDEO PROMPT REFINEMENT FALLBACK: returning original prompt unchanged")
+
+        return (user_prompt or "").strip()
 
     return _clean_refined_prompt(response)
 
