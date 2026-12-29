@@ -39,9 +39,9 @@ def test_voiceover_text_does_not_block_visual_prompt_refinement():
         "Create a detailed cinematic video with one clear main subject and action."
     )
     refined = (
-        "A golden retriever wearing a blue raincoat bounds through a London park "
-        "in a downpour, leaping over a puddle as autumn leaves scatter across the "
-        "wet path. A low tracking camera follows the dog in soft overcast light."
+        "A golden retriever in a blue raincoat runs through a quiet park in London "
+        "during heavy rain and jumps over a puddle. Autumn leaves cover the wet pathway. "
+        "A smooth low-angle tracking shot follows the dog in realistic natural lighting."
     )
 
     assert _refinement_is_usable(original, refined)
