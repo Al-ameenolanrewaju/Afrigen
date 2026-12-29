@@ -104,9 +104,11 @@ def _visual_intent_text(prompt):
     refinements fail and silently triggers the generic fallback.
     """
     text = (prompt or "").strip()
-    # Remove explicitly labelled spoken/narration sections, including quoted copy.
+    # Remove explicitly labelled spoken/narration sections even when the label
+    # appears inline after the visual description. Spoken copy is not visual
+    # intent, and may be followed by generic prompt boilerplate.
     text = re.sub(
-        r"(?im)^\s*(?:voiceover|narration|spoken words?|dialogue)\s*:\s*.*$",
+        r"(?is)\b(?:voiceover|narration|spoken words?|dialogue)\s*:\s*.*$",
         "",
         text,
     )
