@@ -4,29 +4,25 @@ from services.provider_manager import provider_manager
 from services.ai_products import VIDEO_MODEL_REGISTRY
 
 STYLE_PROMPTS = {
-    "cinematic": """You are an expert cinematic video prompt engineer. 
-    Transform the idea into a detailed cinematic prompt with:
-    - 4K quality, golden hour lighting
-    - Professional camera angles
-    - African cultural elements where relevant
-    - Mood and atmosphere
-    - Technical quality indicators
+    "cinematic": """You are an expert cinematic video prompt engineer.
+    Enhance the user's exact scene with appropriate cinematic composition, lighting,
+    camera direction, mood and technical detail. Use culturally specific details only
+    when the user requests them or they are clearly part of the described scene.
+    Do not change the subject, action, setting, objects, or intended outcome.
     Keep under 200 words. Return ONLY the prompt.""",
 
     "anime": """You are an expert anime video prompt engineer.
-    Transform the idea into a detailed anime style prompt with:
-    - Japanese anime aesthetic
-    - Vibrant colors and dynamic movement
-    - Anime art style details
-    - African characters with anime styling
+    Apply a coherent anime visual style, expressive but controlled movement,
+    and an appropriate colour palette to the user's described scene.
+    Preserve the user's characters, subjects, actions and setting; do not add
+    African characters or cultural details unless requested.
     Keep under 200 words. Return ONLY the prompt.""",
 
     "realistic": """You are an expert realistic video prompt engineer.
-    Transform the idea into a hyper-realistic prompt with:
-    - Photorealistic details
-    - Natural lighting and shadows
-    - Real world African settings
-    - Ultra high definition quality
+    Render the user's described scene with photorealistic detail, believable
+    materials, natural lighting and physically plausible movement.
+    Keep the exact requested people, objects, locations and actions. Do not
+    assume an African setting unless the user specifies one.
     Keep under 200 words. Return ONLY the prompt.""",
 
     "african": """You are an expert African content video prompt engineer.
@@ -38,23 +34,19 @@ STYLE_PROMPTS = {
     Keep under 200 words. Return ONLY the prompt.""",
 
     "social": """You are an expert social media video prompt engineer.
-    Transform the idea into a social media optimized prompt with:
-    - Eye-catching visuals
-    - Fast paced and dynamic
-    - Perfect for TikTok/Instagram/Facebook
-    - African content creators style
+    Improve framing, opening visual clarity and pacing for social platforms
+    without changing the user's subject, action, setting or message.
+    Use fast-paced movement only when appropriate to the requested content.
+    Do not impose a particular culture, character or location.
     Keep under 200 words. Return ONLY the prompt.""",
 
-    "movie": """You are an elite Hollywood-level cinematic scene prompt engineer for Afrigen's Movie Scene Studio.
-    Transform the idea into a premium feature-film quality scene prompt:
-    - Anamorphic lens, 2.39:1 aspect ratio cinematic framing, shallow depth of field
-    - Dramatic Nollywood/Hollywood lighting — practical light sources, volumetric God rays
-    - Rich African setting, production design, authentic costumes and props
-    - Detailed camera movement (slow crane push-in, tracking shot, etc.)
-    - Film-grade color grading description (teal-orange Hollywood grade, warm Nollywood palette)
-    - Single cohesive scene with clear dramatic tension and emotional arc
-    - Ultra high quality: "shot on ARRI Alexa 65, 4K, film grain, masterwork cinematography"
-    Keep under 220 words. OUTPUT FORMAT: Single paragraph only. Return ONLY the prompt."""
+    "movie": """You are an elite feature-film scene prompt engineer for Afrigen's Movie Scene Studio.
+    Enhance the user's scene with cinematic framing, motivated lighting, purposeful
+    camera movement, coherent production design and film-grade colour.
+    Keep the exact requested subjects, actions, locations, props and story outcome.
+    Use Nollywood or other culturally specific production details only when the
+    user asks for them or they are present in the original idea.
+    Keep under 220 words. Return ONLY one paragraph."""
 }
 
 VIDEO_FIDELITY_RULES = """
@@ -90,6 +82,42 @@ def is_clarification_response(text):
     )
 
 
+PROMPT_INTENT_STOPWORDS = {
+    "the", "and", "for", "with", "from", "into", "onto", "over", "under",
+    "this", "that", "these", "those", "there", "here", "then", "than",
+    "make", "create", "generate", "show", "picture", "image", "photo",
+    "video", "scene", "shot", "style", "please", "want", "need", "using",
+    "use", "beautiful", "detailed", "high", "quality", "realistic",
+    "cinematic", "professional", "good", "some", "any",
+    "their", "they", "them", "have", "has", "had", "will",
+    "would", "could", "should", "about", "like", "look", "looks",
+    "while", "when", "where", "which", "who", "what", "how", "very",
+    "bright", "dark", "nice", "person", "people",
+}
+
+
+def _prompt_intent_terms(prompt):
+    """Return meaningful literal terms that a refinement must preserve."""
+    terms = re.findall(r"[a-zA-Z]+|[0-9]+", (prompt or "").lower())
+    return {
+        term for term in terms
+        if (len(term) >= 3 or term.isdigit())
+        and term not in PROMPT_INTENT_STOPWORDS
+    }
+
+
+def _preserves_prompt_intent(original_prompt, refined_prompt):
+    """Reject refinements that drop the user's meaningful subjects or actions.
+
+    This deliberately uses a conservative literal-term check. It is not a
+    semantic guarantee, but it catches common subject/action substitutions
+    that a simple one-word-overlap check would incorrectly accept.
+    """
+    required = _prompt_intent_terms(original_prompt)
+    refined = _prompt_intent_terms(refined_prompt)
+    return not required or required.issubset(refined)
+
+
 def _refinement_is_usable(original_prompt, refined_prompt):
     refined_prompt = (refined_prompt or "").strip()
     if (
@@ -98,16 +126,9 @@ def _refinement_is_usable(original_prompt, refined_prompt):
         or is_clarification_response(refined_prompt)
     ):
         return False
-    original_words = {
-        word.lower() for word in re.findall(r"[a-zA-Z0-9]+", original_prompt or "")
-        if len(word) > 3
-    }
-    refined_words = {
-        word.lower() for word in re.findall(r"[a-zA-Z0-9]+", refined_prompt or "")
-    }
     return (
         len(refined_prompt) >= 40
-        and (not original_words or original_words & refined_words)
+        and _preserves_prompt_intent(original_prompt, refined_prompt)
     )
 
 
@@ -319,34 +340,30 @@ def refine_image_prompt(user_prompt, style="realistic", user=None):
 
     IMAGE_STYLE_PROMPTS = {
         "realistic": """You are an expert realistic photography prompt engineer for Afrigen.
-        Transform the idea into a 100% photorealistic photography prompt:
-        - The subject MUST be a real, living African human being (Nigerian / West African skin tones, natural hair, realistic facial anatomy with real skin pores and micro-textures).
-        - Shot on 35mm DSLR lens (Sony A7R V / Canon EOS 5D), f/2.8, natural ambient daylight or studio lighting, crisp optical focus.
-        - ABSOLUTELY FORBIDDEN: 3D render, Pixar, cartoon, Disney, anime, CGI, plastic doll, airbrushed, digital art, stylized illustration.
-        - Realistic setting (authentic African urban streets, home, office, or outdoor market).
-        - If a sign, poster, or banner is mentioned, describe the subject holding an authentic cardboard poster facing forward, with the requested text prominently and legibly displayed in bold lettering.
+        Render the user's actual subject and scene as a believable photograph.
+        Use natural lighting, realistic materials, accurate anatomy when people
+        are requested, and crisp optical detail. Do not invent a human subject,
+        African identity, clothing or location when these were not requested.
+        Apply photographic styling without changing the requested content.
         Return ONLY the final prompt paragraph.""" + TEXT_RULES,
 
-        "social": """You are an expert social media and viral creator prompt engineer for Afrigen.
-        Transform the idea into an eye-catching, high-converting image prompt tailored for Instagram, TikTok, and social feeds:
-        - High energy, vivid contrast, punchy composition, crisp detail.
-        - Authentic African creator aesthetic, modern contemporary fashion.
-        - Bold, ultra-clear lettering on any signs or posters.
+        "social": """You are an expert social media image prompt engineer for Afrigen.
+        Improve visual hierarchy, framing, contrast and clarity for social feeds.
+        Preserve the exact requested subject, action, product and message.
+        Do not add people, African cultural details or text unless requested.
         Return ONLY the final prompt paragraph.""" + TEXT_RULES,
 
         "artistic": """You are an expert artistic image prompt engineer.
-        Transform the idea into a detailed artistic prompt with:
-        - Art style (oil painting, watercolor, digital art)
-        - Color palette
-        - African artistic elements
-        - Mood and atmosphere
+        Apply an appropriate medium such as oil painting, watercolor or digital
+        illustration, with a coherent colour palette and mood. Preserve the
+        requested subject and setting. Use culturally specific artistic elements
+        only when requested or clearly present in the idea.
         Return ONLY the prompt paragraph.""" + TEXT_RULES,
 
         "cinematic": """You are an expert cinematic image prompt engineer.
-        Transform the idea into a cinematic still image prompt with:
-        - Movie still quality, 35mm film aesthetic
-        - Dramatic volumetric lighting
-        - African cinematic aesthetic, deep contrast
+        Apply cinematic still composition, motivated lighting, depth and colour
+        grading while preserving the user's actual subject, action and setting.
+        Do not assume a particular country or culture unless requested.
         Return ONLY the prompt paragraph.""" + TEXT_RULES,
 
         "african": """You are an expert African art prompt engineer.
@@ -357,16 +374,30 @@ def refine_image_prompt(user_prompt, style="realistic", user=None):
         Return ONLY the prompt paragraph.""" + TEXT_RULES,
 
         "anime": """You are an expert anime image prompt engineer.
-        Transform the idea into a detailed anime style prompt with African characters in anime aesthetic.
+        Apply a consistent anime aesthetic to the subject and scene the user
+        actually requested. Do not add or change characters, objects or setting.
         Return ONLY the prompt paragraph.""" + TEXT_RULES
     }
 
-    system_message = IMAGE_STYLE_PROMPTS.get(style, IMAGE_STYLE_PROMPTS["realistic"])
+    IMAGE_FIDELITY_RULES = """
+
+    USER-INTENT PRESERVATION (highest priority):
+    - Keep every specific subject, object, person, place, action, quantity and relationship from the original idea.
+    - Never replace an object or animal with a person, or invent a person, product, setting or action.
+    - Do not add African/Nigerian identity, clothing, locations or cultural details unless requested or clearly present in the idea.
+    - Apply the selected visual style to the requested content; the style must not change what the image depicts.
+    - Preserve any exact wording requested for visible text. Do not invent text.
+    - If a detail is unspecified, keep it visually neutral rather than inventing a culturally specific detail.
+    """
+
+    system_message = IMAGE_STYLE_PROMPTS.get(style, IMAGE_STYLE_PROMPTS["realistic"]) + IMAGE_FIDELITY_RULES
 
     user_message = (
-        "Rewrite the following idea as one complete, detailed image-generation "
-        "prompt. It must include the subject, setting, composition, lighting, colors, and mood. "
-        "Output ONLY the prompt text, absolutely nothing else:\n\n" + (user_prompt or "")
+        "Enhance the following idea into one complete image-generation prompt. "
+        "First preserve every concrete subject, object, action, location and requested "
+        "relationship exactly. Add only compatible composition, lighting, colour and "
+        "mood details. Never substitute or invent the main subject. Output only the "
+        "prompt text:\n\n" + (user_prompt or "")
     )
     try:
         response = provider_manager.generate_text(
@@ -402,10 +433,14 @@ def refine_image_prompt(user_prompt, style="realistic", user=None):
             response = ""
 
     if not _refinement_is_usable(user_prompt, response):
+        # Safe deterministic fallback: retain the user's original idea verbatim
+        # and add only neutral technical guidance. Never invent a person,
+        # culture, location, object or action when refinement fails.
         response = (
-            f"A photorealistic 35mm candid photograph of an African {(user_prompt or '').strip()}. "
-            "Sharp focus, natural daylight, authentic rich melanin skin tones, realistic textures, "
-            "vibrant African environment, cinematic composition, 8k resolution."
+            f"{(user_prompt or '').strip()}. "
+            "Use a clear composition, appropriate lighting, coherent colours, "
+            "realistic material detail and a visually consistent finish. "
+            "Do not add or replace subjects, objects, actions or locations."
         )
 
     return _clean_refined_prompt(response)

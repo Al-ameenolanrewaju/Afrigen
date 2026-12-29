@@ -44,3 +44,53 @@ def test_free_prompt_refinement_returns_homepage_response_key_and_style():
     assert response.get_json()["refined"] == "A refined video prompt."
     refine.assert_called_once()
     assert refine.call_args.args == ("A woman walking through Lagos", "realistic")
+
+
+def test_refinement_rejects_subject_substitution_even_with_shared_words():
+    from services.claude import _preserves_prompt_intent
+
+    original = "A red apple on a white table"
+    substituted = "A beautiful portrait of a woman beside a red background"
+
+    assert not _preserves_prompt_intent(original, substituted)
+    assert not _refinement_is_usable(original, substituted)
+
+
+def test_refinement_accepts_enriched_prompt_that_preserves_all_key_details():
+    from services.claude import _preserves_prompt_intent
+
+    original = "A red apple on a white table"
+    refined = (
+        "A red apple rests on a white table, photographed in soft natural "
+        "window light with a clean composition and crisp detail."
+    )
+
+    assert _preserves_prompt_intent(original, refined)
+    assert _refinement_is_usable(original, refined)
+
+
+def test_image_prompt_fallback_does_not_invent_african_portrait():
+    with patch(
+        "services.claude.provider_manager.generate_text",
+        side_effect=RuntimeError("provider unavailable"),
+    ):
+        refined = __import__(
+            "services.claude", fromlist=["refine_image_prompt"]
+        ).refine_image_prompt("A red apple on a white table", style="realistic")
+
+    assert "red apple on a white table" in refined
+    assert "African woman" not in refined
+    assert "African environment" not in refined
+
+
+def test_refinement_preserves_requested_quantities():
+    from services.claude import _preserves_prompt_intent
+
+    assert _preserves_prompt_intent(
+        "Three red apples on a table",
+        "Three red apples are arranged neatly on a wooden table in soft light.",
+    )
+    assert not _preserves_prompt_intent(
+        "Three red apples on a table",
+        "Two red apples are arranged neatly on a wooden table in soft light.",
+    )
