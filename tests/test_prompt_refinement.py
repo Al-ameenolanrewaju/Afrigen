@@ -27,9 +27,38 @@ def test_video_refinement_falls_back_to_usable_prompt():
     ):
         refined = refine_prompt("Animate this", style="cinematic")
 
-    assert refined.startswith("Animate this.")
-    assert "clear main subject and action" in refined
+    assert refined == "Animate this"
 
+
+
+def test_voiceover_text_does_not_block_visual_prompt_refinement():
+    original = (
+        "A golden retriever in a blue raincoat runs through a quiet park in London "
+        "during heavy rain and jumps over a puddle. Autumn leaves cover the wet pathway. "
+        'Voiceover: "Even on the rainiest days, every little adventure is worth the journey." '
+        "Create a detailed cinematic video with one clear main subject and action."
+    )
+    refined = (
+        "A golden retriever in a blue raincoat runs through a quiet park in London "
+        "during heavy rain and jumps over a puddle. Autumn leaves cover the wet pathway. "
+        "A smooth low-angle tracking shot follows the dog with realistic natural lighting "
+        "and a warm cinematic mood."
+    )
+
+    assert _refinement_is_usable(original, refined)
+
+
+def test_failed_video_refinement_returns_original_without_generic_boilerplate():
+    original = "A golden retriever running through a rainy London park."
+
+    with patch(
+        "services.claude.provider_manager.generate_text",
+        side_effect=RuntimeError("provider unavailable"),
+    ):
+        refined = refine_prompt(original, style="cinematic")
+
+    assert refined == original
+    assert "Create a detailed" not in refined
 
 def test_free_prompt_refinement_returns_homepage_response_key_and_style():
     with app.test_request_context(
