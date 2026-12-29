@@ -28,7 +28,7 @@ from monitoring_models import (
 
 INCIDENT_STATUSES = {"open", "investigating", "identified", "resolving", "resolved", "closed"}
 ACTIVE_INCIDENT_STATUSES = {"open", "investigating", "identified", "resolving"}
-SNAPSHOT_RETENTION_DAYS = 90
+SNAPSHOT_RETENTION_DAYS = 30
 
 
 def _utcnow():
