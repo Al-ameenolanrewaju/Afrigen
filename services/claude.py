@@ -88,8 +88,8 @@ PROMPT_INTENT_STOPWORDS = {
     "make", "create", "generate", "show", "picture", "image", "photo",
     "video", "scene", "shot", "style", "please", "want", "need", "using",
     "use", "beautiful", "detailed", "high", "quality", "realistic",
-    "cinematic", "professional", "good", "some", "any", "one", "two",
-    "three", "their", "they", "them", "have", "has", "had", "will",
+    "cinematic", "professional", "good", "some", "any",
+    "their", "they", "them", "have", "has", "had", "will",
     "would", "could", "should", "about", "like", "look", "looks",
     "while", "when", "where", "which", "who", "what", "how", "very",
     "bright", "dark", "nice", "person", "people",
@@ -98,10 +98,11 @@ PROMPT_INTENT_STOPWORDS = {
 
 def _prompt_intent_terms(prompt):
     """Return meaningful literal terms that a refinement must preserve."""
-    terms = re.findall(r"[a-zA-Z0-9]+", (prompt or "").lower())
+    terms = re.findall(r"[a-zA-Z]+|[0-9]+", (prompt or "").lower())
     return {
         term for term in terms
-        if len(term) >= 3 and term not in PROMPT_INTENT_STOPWORDS
+        if (len(term) >= 3 or term.isdigit())
+        and term not in PROMPT_INTENT_STOPWORDS
     }
 
 
