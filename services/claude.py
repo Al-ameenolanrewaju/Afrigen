@@ -106,18 +106,17 @@ def _visual_intent_text(prompt):
     text = (prompt or "").strip()
     # Remove explicitly labelled spoken/narration sections, including quoted copy.
     text = re.sub(
-        r"(?im)^\\s*(?:voiceover|narration|spoken words?|dialogue)\\s*:\\s*.*$",
+        r"(?im)^\s*(?:voiceover|narration|spoken words?|dialogue)\s*:\s*.*$",
         "",
         text,
     )
     # Ignore generic instructions appended to an otherwise complete scene idea.
     text = re.split(
-        r"(?i)\\.\\s*(?:create|make|use) a detailed (?:cinematic |realistic )?video",
+        r"(?i)\.\s*(?:create|make|use) a detailed (?:cinematic |realistic )?video",
         text,
         maxsplit=1,
     )[0]
     return text
-
 
 def _prompt_intent_terms(prompt):
     """Return visual-scene terms that a refinement must preserve."""
