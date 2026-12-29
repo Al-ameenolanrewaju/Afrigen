@@ -1088,8 +1088,14 @@ class TelegramBotService:
                             chat_id, status_msg_id,
                             "🔊 <b>Generating Nigerian AI voiceover...</b>\n<i>Almost there!</i>"
                         )
-                    from services.audio import generate_video_script, generate_voiceover
-                    script = generate_video_script(user_prompt, style)
+                    from services.audio import (
+                        extract_explicit_voiceover_text, generate_video_script, generate_voiceover
+                    )
+                    script = extract_explicit_voiceover_text(user_prompt)
+                    if not script:
+                        script = generate_video_script(
+                            user_prompt, style, visual_prompt=refined_prompt
+                        )
                     if script:
                         audio_url = generate_voiceover(script)
                         if audio_url:

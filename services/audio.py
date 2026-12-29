@@ -137,6 +137,24 @@ def transcribe_voice_note(audio_file_path):
     return str(transcription).strip()
 
 
+def extract_explicit_voiceover_text(prompt):
+    """Return user-authored spoken text when explicitly labelled in a prompt."""
+    import re
+
+    source = (prompt or "").strip()
+    if not source:
+        return None
+    match = re.search(
+        r"""\b(?:voice[- ]?over|narration|spoken words|say)\s*[:=]\s*(["'])(.+?)\1""",
+        source,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if not match:
+        return None
+    script = match.group(2).strip()
+    return script or None
+
+
 def generate_video_script(prompt, style="cinematic", visual_prompt=None):
     """Create narration that follows the visual sequence described for a video.
 
