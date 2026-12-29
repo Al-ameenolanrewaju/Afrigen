@@ -2915,11 +2915,24 @@ def bachs_checkout(plan, interval):
         prices = get_usd_subscription_pricing()
         price_key = f"{plan}_{'monthly' if interval == 'monthly' else 'annual'}_usd"
         amount = float(prices[price_key])
-        product_key = f"bachs_{environment}_product_{plan}_{interval}_usd"
+        # Scope cached product IDs to the active merchant credential. Bachs product
+        # IDs belong to the account that created them, so a credential/account
+        # change must never reuse the previous merchant's cached ID.
+        credential_fingerprint = hashlib.sha256(
+            _bachs_headers()["Authorization"].encode("utf-8")
+        ).hexdigest()[:16]
+        product_key = f"bachs_{environment}_{credential_fingerprint}_product_{plan}_{interval}_usd"
         product_cache = BachsProductCache.query.filter_by(cache_key=product_key).first()
-        product_id = product_cache.product_id if product_cache and float(product_cache.price_usd) == amount else None
+        configured_product_id = (
+            os.environ.get(f"BACHS_PRODUCT_{plan.upper()}_{interval.upper()}_USD") or ""
+        ).strip()
+        product_id = configured_product_id or (
+            product_cache.product_id
+            if product_cache and float(product_cache.price_usd) == amount else None
+        )
         current_app.logger.warning(
-            "BACHS_FLOW stage=product_cache cache_hit=%s", bool(product_id)
+            "BACHS_FLOW stage=product_cache cache_hit=%s configured_product=%s",
+            bool(product_id), bool(configured_product_id),
         )
         if not product_id:
             product_payload = {
