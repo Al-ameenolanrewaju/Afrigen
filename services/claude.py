@@ -4,29 +4,25 @@ from services.provider_manager import provider_manager
 from services.ai_products import VIDEO_MODEL_REGISTRY
 
 STYLE_PROMPTS = {
-    "cinematic": """You are an expert cinematic video prompt engineer. 
-    Transform the idea into a detailed cinematic prompt with:
-    - 4K quality, golden hour lighting
-    - Professional camera angles
-    - African cultural elements where relevant
-    - Mood and atmosphere
-    - Technical quality indicators
+    "cinematic": """You are an expert cinematic video prompt engineer.
+    Enhance the user's exact scene with appropriate cinematic composition, lighting,
+    camera direction, mood and technical detail. Use culturally specific details only
+    when the user requests them or they are clearly part of the described scene.
+    Do not change the subject, action, setting, objects, or intended outcome.
     Keep under 200 words. Return ONLY the prompt.""",
 
     "anime": """You are an expert anime video prompt engineer.
-    Transform the idea into a detailed anime style prompt with:
-    - Japanese anime aesthetic
-    - Vibrant colors and dynamic movement
-    - Anime art style details
-    - African characters with anime styling
+    Apply a coherent anime visual style, expressive but controlled movement,
+    and an appropriate colour palette to the user's described scene.
+    Preserve the user's characters, subjects, actions and setting; do not add
+    African characters or cultural details unless requested.
     Keep under 200 words. Return ONLY the prompt.""",
 
     "realistic": """You are an expert realistic video prompt engineer.
-    Transform the idea into a hyper-realistic prompt with:
-    - Photorealistic details
-    - Natural lighting and shadows
-    - Real world African settings
-    - Ultra high definition quality
+    Render the user's described scene with photorealistic detail, believable
+    materials, natural lighting and physically plausible movement.
+    Keep the exact requested people, objects, locations and actions. Do not
+    assume an African setting unless the user specifies one.
     Keep under 200 words. Return ONLY the prompt.""",
 
     "african": """You are an expert African content video prompt engineer.
@@ -90,6 +86,41 @@ def is_clarification_response(text):
     )
 
 
+PROMPT_INTENT_STOPWORDS = {
+    "the", "and", "for", "with", "from", "into", "onto", "over", "under",
+    "this", "that", "these", "those", "there", "here", "then", "than",
+    "make", "create", "generate", "show", "picture", "image", "photo",
+    "video", "scene", "shot", "style", "please", "want", "need", "using",
+    "use", "beautiful", "detailed", "high", "quality", "realistic",
+    "cinematic", "professional", "good", "some", "any", "one", "two",
+    "three", "their", "they", "them", "have", "has", "had", "will",
+    "would", "could", "should", "about", "like", "look", "looks",
+    "while", "when", "where", "which", "who", "what", "how", "very",
+    "bright", "dark", "nice", "person", "people",
+}
+
+
+def _prompt_intent_terms(prompt):
+    """Return meaningful literal terms that a refinement must preserve."""
+    terms = re.findall(r"[a-zA-Z0-9]+", (prompt or "").lower())
+    return {
+        term for term in terms
+        if len(term) >= 3 and term not in PROMPT_INTENT_STOPWORDS
+    }
+
+
+def _preserves_prompt_intent(original_prompt, refined_prompt):
+    """Reject refinements that drop the user's meaningful subjects or actions.
+
+    This deliberately uses a conservative literal-term check. It is not a
+    semantic guarantee, but it catches common subject/action substitutions
+    that a simple one-word-overlap check would incorrectly accept.
+    """
+    required = _prompt_intent_terms(original_prompt)
+    refined = _prompt_intent_terms(refined_prompt)
+    return not required or required.issubset(refined)
+
+
 def _refinement_is_usable(original_prompt, refined_prompt):
     refined_prompt = (refined_prompt or "").strip()
     if (
@@ -98,16 +129,9 @@ def _refinement_is_usable(original_prompt, refined_prompt):
         or is_clarification_response(refined_prompt)
     ):
         return False
-    original_words = {
-        word.lower() for word in re.findall(r"[a-zA-Z0-9]+", original_prompt or "")
-        if len(word) > 3
-    }
-    refined_words = {
-        word.lower() for word in re.findall(r"[a-zA-Z0-9]+", refined_prompt or "")
-    }
     return (
         len(refined_prompt) >= 40
-        and (not original_words or original_words & refined_words)
+        and _preserves_prompt_intent(original_prompt, refined_prompt)
     )
 
 
@@ -361,12 +385,25 @@ def refine_image_prompt(user_prompt, style="realistic", user=None):
         Return ONLY the prompt paragraph.""" + TEXT_RULES
     }
 
-    system_message = IMAGE_STYLE_PROMPTS.get(style, IMAGE_STYLE_PROMPTS["realistic"])
+    IMAGE_FIDELITY_RULES = """
+
+    USER-INTENT PRESERVATION (highest priority):
+    - Keep every specific subject, object, person, place, action, quantity and relationship from the original idea.
+    - Never replace an object or animal with a person, or invent a person, product, setting or action.
+    - Do not add African/Nigerian identity, clothing, locations or cultural details unless requested or clearly present in the idea.
+    - Apply the selected visual style to the requested content; the style must not change what the image depicts.
+    - Preserve any exact wording requested for visible text. Do not invent text.
+    - If a detail is unspecified, keep it visually neutral rather than inventing a culturally specific detail.
+    """
+
+    system_message = IMAGE_STYLE_PROMPTS.get(style, IMAGE_STYLE_PROMPTS["realistic"]) + IMAGE_FIDELITY_RULES
 
     user_message = (
-        "Rewrite the following idea as one complete, detailed image-generation "
-        "prompt. It must include the subject, setting, composition, lighting, colors, and mood. "
-        "Output ONLY the prompt text, absolutely nothing else:\n\n" + (user_prompt or "")
+        "Enhance the following idea into one complete image-generation prompt. "
+        "First preserve every concrete subject, object, action, location and requested "
+        "relationship exactly. Add only compatible composition, lighting, colour and "
+        "mood details. Never substitute or invent the main subject. Output only the "
+        "prompt text:\n\n" + (user_prompt or "")
     )
     try:
         response = provider_manager.generate_text(
@@ -402,10 +439,14 @@ def refine_image_prompt(user_prompt, style="realistic", user=None):
             response = ""
 
     if not _refinement_is_usable(user_prompt, response):
+        # Safe deterministic fallback: retain the user's original idea verbatim
+        # and add only neutral technical guidance. Never invent a person,
+        # culture, location, object or action when refinement fails.
         response = (
-            f"A photorealistic 35mm candid photograph of an African {(user_prompt or '').strip()}. "
-            "Sharp focus, natural daylight, authentic rich melanin skin tones, realistic textures, "
-            "vibrant African environment, cinematic composition, 8k resolution."
+            f"{(user_prompt or '').strip()}. "
+            "Use a clear composition, appropriate lighting, coherent colours, "
+            "realistic material detail and a visually consistent finish. "
+            "Do not add or replace subjects, objects, actions or locations."
         )
 
     return _clean_refined_prompt(response)
