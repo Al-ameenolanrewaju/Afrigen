@@ -233,8 +233,10 @@ def estimate_fal_image_to_video_cost(duration="5"):
 
 
 def text_to_video_cost(style, extended=False, duration="10"):
-    """Credits for standard 10s through 30s video generation."""
-    duration = str(duration or "")
+    """Credits for standard 10s–30s video, with legacy 5s internal-call compatibility."""
+    duration = str(duration or "10")
+    if duration == "5":
+        return 12 if style in KLING_PRO_STYLES else 5
     if duration not in {"10", "15", "20", "25", "30"}:
         return 0
     return int(duration)
