@@ -2079,3 +2079,24 @@ class BachsInvoicePayment(db.Model):
     paid_at = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     user = db.relationship("User", backref=db.backref("bachs_invoice_payments", lazy=True))
+
+
+class RetentionIntervention(db.Model):
+    """Idempotent subscriber re-engagement delivery and 30-day outcome ledger."""
+    __tablename__ = "retention_interventions"
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "signal_key", name="uq_retention_intervention_user_signal"),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    signal_key = db.Column(db.String(40), nullable=False)
+    baseline_generations = db.Column(db.Integer, nullable=False, default=0)
+    baseline_payments = db.Column(db.Integer, nullable=False, default=0)
+    email_status = db.Column(db.String(20), nullable=False, default="pending")
+    email_error = db.Column(db.String(300), nullable=True)
+    in_app_status = db.Column(db.String(20), nullable=False, default="pending")
+    followup_generations = db.Column(db.Integer, nullable=True)
+    followup_payments = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), index=True)
+    measured_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    user = db.relationship("User", backref=db.backref("retention_interventions", cascade="all, delete-orphan"))
