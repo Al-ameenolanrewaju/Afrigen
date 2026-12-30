@@ -113,7 +113,8 @@ DECLARE
         'bachs_webhook_events',
         'bachs_product_cache',
         'bachs_credit_grants',
-        'bachs_invoice_payments'
+        'bachs_invoice_payments',
+        'retention_interventions'
     ];
     has_service_role BOOLEAN;
     has_anon_role BOOLEAN;
