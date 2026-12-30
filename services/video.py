@@ -239,6 +239,9 @@ def text_to_video_cost(style, extended=False, duration="10"):
         return 12 if style in KLING_PRO_STYLES else 5
     if duration not in {"10", "15", "20", "25", "30"}:
         return 0
+    if style in KLING_PRO_STYLES:
+        base = math.ceil(int(duration) * KLING_CREDITS_PER_SECOND)
+        return math.ceil(base * 1.5)
     return int(duration)
 
 
