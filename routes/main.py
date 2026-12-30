@@ -1719,12 +1719,17 @@ def admin_retention():
     now = datetime.now(timezone.utc)
     since = now - timedelta(days=30)
 
+    def utc(value):
+        if value is None:
+            return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
     payment_rows = (
         db.session.query(Payment.user_id, func.min(Payment.created_at), func.count(Payment.id))
         .group_by(Payment.user_id)
         .all()
     )
-    first_payment = {row[0]: row[1] for row in payment_rows}
+    first_payment = {row[0]: utc(row[1]) for row in payment_rows}
     payment_counts = {row[0]: int(row[2] or 0) for row in payment_rows}
     paid_ids = list(first_payment)
     paid_subscribers = len(paid_ids)
@@ -1740,7 +1745,7 @@ def admin_retention():
             .all()
         )
         for generation in generation_rows:
-            generations_by_user[generation.user_id].append(generation.created_at)
+            generations_by_user[generation.user_id].append(utc(generation.created_at))
 
     activated_ids = set()
     returned_ids = set()
@@ -1767,8 +1772,9 @@ def admin_retention():
     )
     daily_payments = defaultdict(int)
     for payment in recent_payments:
-        if payment.created_at:
-            daily_payments[payment.created_at.date().isoformat()] += 1
+        payment_at = utc(payment.created_at)
+        if payment_at:
+            daily_payments[payment_at.date().isoformat()] += 1
     daily_generations = defaultdict(int)
     for user_id in paid_ids:
         for stamp in generations_by_user.get(user_id, []):
