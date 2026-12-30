@@ -6,9 +6,7 @@ uniqueness makes scheduler retries and multi-worker execution idempotent.
 """
 from datetime import datetime, timedelta, timezone
 import logging
-from urllib.parse import quote
 
-from sqlalchemy import func
 
 from models import (
     db, User, Payment, BachsInvoicePayment, Generation, Notification,
@@ -146,7 +144,6 @@ def run_retention_interventions(now=None):
                 )
                 ok, error = send_newsletter_email(
                     user.email, title, html_body,
-                    unsubscribe_url=f"{BASE_URL}/settings/notifications",
                     preheader=cta,
                 )
                 intervention.email_status = "sent" if ok else "failed"
