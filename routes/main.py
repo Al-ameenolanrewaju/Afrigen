@@ -353,10 +353,14 @@ def generate():
     aspect_ratio = request.form.get('aspect_ratio', '16:9')
     if aspect_ratio not in {'16:9', '9:16', '1:1'}:
         aspect_ratio = '16:9'
-    duration = request.form.get('duration', '10')
+    duration = request.form.get('duration', '')
 
-    if duration not in ('10', '15'):
-        duration = '10'
+    if duration not in ('10', '15', '20', '25', '30'):
+        message = 'Please select a video duration between 10 and 30 seconds.'
+        if request.is_json or request.headers.get('Accept') == 'application/json':
+            return jsonify({"success": False, "error": message}), 400
+        flash(message, 'danger')
+        return redirect(url_for('main.create'))
 
     extended = True
 
