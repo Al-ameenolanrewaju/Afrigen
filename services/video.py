@@ -213,7 +213,7 @@ CHEAP_VIDEO_COST = 5
 KLING_CREDITS_PER_SECOND = 1.5
 
 
-def estimate_fal_video_cost(model, duration="5"):
+def estimate_fal_video_cost(model, duration="10"):
     """Estimate Fal spend for one video request in USD."""
     duration_seconds = int(str(duration or "10"))
     if "muse-video-2" in str(model).lower():
@@ -233,10 +233,10 @@ def estimate_fal_image_to_video_cost(duration="5"):
 
 
 def text_to_video_cost(style, extended=False, duration="10"):
-    """Credits for standard 10s and 15s video generation."""
-    duration = str(duration or "10")
-    if duration not in {"10", "15"}:
-        duration = "10"
+    """Credits for standard 10s through 30s video generation."""
+    duration = str(duration or "")
+    if duration not in {"10", "15", "20", "25", "30"}:
+        return 0
     return int(duration)
 
 
@@ -249,10 +249,10 @@ ANIMATEDIFF_VIDEO_SIZE = {
 
 
 def _build_t2v_request(prompt, style, aspect_ratio, extended, duration="10"):
-    """Build a Muse Video 2 request for a true 10s or 15s 720p video."""
-    duration = str(duration or "10")
-    if duration not in {"10", "15"}:
-        duration = "10"
+    """Build a Muse Video 2 request for a selected 10s–30s 720p video."""
+    duration = str(duration or "")
+    if duration not in {"10", "15", "20", "25", "30"}:
+        raise ValueError("Choose a video duration between 10 and 30 seconds.")
     if aspect_ratio not in ("16:9", "9:16", "1:1"):
         aspect_ratio = "16:9"
 
@@ -264,7 +264,7 @@ def _build_t2v_request(prompt, style, aspect_ratio, extended, duration="10"):
     }
 
 
-def generate_video_async(prompt, style="cinematic", aspect_ratio="16:9", webhook_url=None, extended=False, duration="5", request_id=None, original_prompt=None, allow_fal=False):
+def generate_video_async(prompt, style="cinematic", aspect_ratio="16:9", webhook_url=None, extended=False, duration=None, request_id=None, original_prompt=None, allow_fal=False):
     if not allow_fal:
         return {"success": False, "error": "Video generation is a Pro feature."}
     model, arguments = _build_t2v_request(prompt, style, aspect_ratio, extended, duration=duration)
