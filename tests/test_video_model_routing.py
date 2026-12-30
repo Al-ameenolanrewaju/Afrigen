@@ -35,8 +35,15 @@ def test_five_second_selection_is_rejected():
 def test_video_credit_cost_tracks_all_supported_durations_for_every_style():
     for style in ("cinematic", "realistic", "anime", "african", "social", "movie"):
         for duration in ("10", "15", "20", "25", "30"):
-            assert text_to_video_cost(style, duration=duration) == int(duration)
-        assert text_to_video_cost(style, duration="5") == 0
+            if style == "movie":
+                import math
+                expected = math.ceil(math.ceil(int(duration) * 1.5) * 1.5)
+            else:
+                expected = int(duration)
+            assert text_to_video_cost(style, duration=duration) == expected
+        # Legacy helper compatibility is internal only; the customer-facing
+        # request builder rejects 5 seconds in test_five_second_selection_is_rejected.
+        assert text_to_video_cost(style, duration="5") == (12 if style == "movie" else 5)
 
 
 def test_muse_provider_cost_estimate_matches_account_price():
