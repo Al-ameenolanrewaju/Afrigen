@@ -726,12 +726,12 @@
                         <div class="settings-section-title">Duration</div>
                         <div class="pill-radio-group">
                             <div class="pill-radio-option">
-                                <input type="radio" name="video_dur_radio" id="v_dur_5" value="5" checked onchange="setVideoDuration('5')">
-                                <label for="v_dur_5" class="pill-radio-label">5 Sec</label>
+                                <input type="radio" name="video_dur_radio" id="v_dur_10" value="10" checked onchange="setVideoDuration('10')">
+                                <label for="v_dur_10" class="pill-radio-label">10 Sec (10 Credits)</label>
                             </div>
                             <div class="pill-radio-option">
-                                <input type="radio" name="video_dur_radio" id="v_dur_10" value="10" onchange="setVideoDuration('10')">
-                                <label for="v_dur_10" class="pill-radio-label">10 Sec (15 Credits)</label>
+                                <input type="radio" name="video_dur_radio" id="v_dur_15" value="15" onchange="setVideoDuration('15')">
+                                <label for="v_dur_15" class="pill-radio-label">15 Sec (15 Credits)</label>
                             </div>
                         </div>
                     </div>
@@ -940,7 +940,7 @@
                 <input type="hidden" name="prompt" class="sync-prompt">
                 <input type="hidden" name="style" id="form_video_style" value="cinematic">
                 <input type="hidden" name="aspect_ratio" id="form_video_ratio" value="16:9">
-                <input type="hidden" name="duration" id="form_video_duration" value="5">
+                <input type="hidden" name="duration" id="form_video_duration" value="10">
                 <input type="hidden" name="add_voiceover" id="form_video_add_voiceover" value="1">
                 <input type="hidden" name="action" value="generate">
             </form>
@@ -1290,7 +1290,7 @@
         el.classList.add('selected');
         document.getElementById('form_video_style').value = style;
         const duration = document.getElementById('form_video_duration').value;
-        const cost = duration === '10' ? (['anime', 'social'].includes(style) ? 10 : 15) : 5;
+        const cost = duration === '15' ? 15 : 10;
         const badge = document.getElementById('costBadge');
         if (badge) badge.textContent = `${cost} Credits`;
     }
@@ -1303,7 +1303,7 @@
         document.getElementById('form_video_duration').value = dur;
         const badge = document.getElementById('costBadge');
         const selectedStyle = document.getElementById('form_video_style').value;
-        const cost = dur === '10' ? (['anime', 'social'].includes(selectedStyle) ? 10 : 15) : 5;
+        const cost = dur === '15' ? 15 : 10;
         if (badge) badge.textContent = `${cost} Credits`;
     }
 
