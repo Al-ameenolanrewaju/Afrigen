@@ -8,6 +8,9 @@
 .ret-icon{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#28234a;color:#c28bff;font-size:17px}.ret-section{font-size:16px;font-weight:700;color:#fff;margin:0 0 5px}.ret-muted{font-size:12px;color:#9ca5c2}.ret-chart{height:255px;position:relative}.ret-table{min-width:760px;color:#eef0fb;font-size:13px}.ret-table th{color:#9ea6c4;font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid #303451;padding:12px}.ret-table td{padding:13px 12px;border-bottom:1px solid #272b45;vertical-align:middle}.ret-pill{padding:5px 9px;border-radius:20px;font-size:10px;font-weight:700;white-space:nowrap}.ret-red{background:#51243b;color:#ff9bb4}.ret-orange{background:#4b3421;color:#ffc27b}.ret-green{background:#123d38;color:#72e4c0}.ret-blue{background:#202e58;color:#9dbaff}
 .ret-insight{display:flex;gap:12px;padding:13px 0;border-bottom:1px solid #282c46}.ret-insight:last-child{border:0}.ret-insight i{font-size:17px;color:#bd8cff;margin-top:3px}.ret-action{border:1px solid #87652f;background:linear-gradient(145deg,rgba(165,116,40,.28),rgba(76,51,26,.2));border-radius:13px;padding:16px;height:100%}.ret-action li{font-size:12px;color:#f3e7ca;margin:10px 0}
 .ret-empty{padding:28px;text-align:center;color:#aab0c9}.ret-head-actions{display:flex;gap:8px;flex-wrap:wrap}
+.ret-filter{border:1px solid #393c60;background:#11152a;color:#c6cbe0;border-radius:999px;padding:7px 12px;font-size:11px;font-weight:650}
+.ret-filter.active{border-color:#d5a64b;background:rgba(213,166,75,.16);color:#f4d48e}
+.ret-signal{padding:5px 9px;border-radius:20px;font-size:10px;font-weight:700;white-space:nowrap}.ret-signal.red{background:#51243b;color:#ff9bb4}.ret-signal.orange{background:#4b3421;color:#ffc27b}.ret-signal.green{background:#123d38;color:#72e4c0}
 @media(max-width:768px){.ret-head{align-items:flex-start;flex-direction:column}.ret-card{padding:15px}.ret-chart{height:220px}}
 </style>
 <div class="ret-wrap">
@@ -30,9 +33,34 @@
    <div class="ret-insight"><i class="fa-solid fa-coins"></i><div><div class="fw-semibold text-white">{{ low_balance_count }} low-balance accounts in latest 100 paid users</div><div class="ret-muted">Current credit balance is 10 or less; this is a review signal, not churn.</div></div></div>
   </div></div>
  </div>
- <div class="ret-card mb-3"><div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3"><div><h2 class="ret-section">Subscriber activity</h2><div class="ret-muted">Latest 100 paid accounts, with recorded usage after first payment.</div></div><input id="retSearch" class="form-control form-control-sm" style="max-width:280px;background:#101326;border:1px solid #393c60;color:#fff" placeholder="Search email or plan"></div>
-  <div class="table-responsive"><table class="table ret-table mb-0" id="retTable"><thead><tr><th>Subscriber</th><th>Plan</th><th>First payment</th><th>Payments</th><th>Completed generations</th><th>Credits left</th><th>Last generation</th><th>Status</th></tr></thead><tbody>
-  {% for item in subscribers %}<tr><td>{{ item.email }}</td><td>{{ item.plan|title }}</td><td>{{ item.subscribed_on.strftime('%d %b %Y') if item.subscribed_on else '—' }}</td><td>{{ item.payments }}</td><td>{{ item.generations }}</td><td>{{ item.credits }}</td><td>{{ item.last_activity.strftime('%d %b %Y') if item.last_activity else 'Never' }}</td><td><span class="ret-pill ret-{{ item.status_class }}">{{ item.status }}</span></td></tr>{% else %}<tr><td colspan="8"><div class="ret-empty">No paid subscriber payment records found.</div></td></tr>{% endfor %}
+ <div class="ret-card mb-3">
+  <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+   <div><h2 class="ret-section">Re-engagement performance</h2><div class="ret-muted">30-day outcomes measured after behaviour-triggered email and in-app interventions.</div></div>
+   <span class="ret-muted">{{ intervention_metrics.measured_interventions }} of {{ intervention_metrics.interventions_sent }} interventions measured</span>
+  </div>
+  <div class="row g-3">
+   <div class="col-6 col-xl-3"><div class="ret-kpi-label">Interventions created</div><div class="ret-kpi-value">{{ intervention_metrics.interventions_sent }}</div><div class="ret-kpi-note">One per subscriber and signal type</div></div>
+   <div class="col-6 col-xl-3"><div class="ret-kpi-label">Returned to generating</div><div class="ret-kpi-value">{{ intervention_metrics.generation_returners }}</div><div class="ret-kpi-note">Measured users with a later completed generation</div></div>
+   <div class="col-6 col-xl-3"><div class="ret-kpi-label">Repeat payers after nudge</div><div class="ret-kpi-value">{{ intervention_metrics.repeat_payers_after_intervention }}</div><div class="ret-kpi-note">Measured users with a later payment</div></div>
+   <div class="col-6 col-xl-3"><div class="ret-kpi-label">Follow-up activity</div><div class="ret-kpi-value">{{ intervention_metrics.followup_generations }}</div><div class="ret-kpi-note">{{ intervention_metrics.followup_payments }} later payments recorded</div></div>
+  </div>
+  <div class="ret-muted mt-3">These are observed outcomes after an intervention, not proof the message caused the activity. Unmeasured interventions are still within their 30-day window.</div>
+ </div>
+ <div class="row g-3 mb-3">
+  <div class="col-6 col-xl-4"><div class="ret-card"><div class="ret-kpi-label">Never generated</div><div class="ret-kpi-value">{{ never_generated_count }}</div><div class="ret-kpi-note">Paid accounts with no completed generation after payment</div></div></div>
+  <div class="col-6 col-xl-4"><div class="ret-card"><div class="ret-kpi-label">Inactive 14+ days</div><div class="ret-kpi-value">{{ inactive_count }}</div><div class="ret-kpi-note">Last completed generation was at least 14 days ago</div></div></div>
+  <div class="col-6 col-xl-4"><div class="ret-card"><div class="ret-kpi-label">Low usage</div><div class="ret-kpi-value">{{ low_usage_count }}</div><div class="ret-kpi-note">One or fewer completed generations and credits remaining</div></div></div>
+ </div>
+ <div class="ret-card mb-3"><div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3"><div><h2 class="ret-section">Subscriber intelligence</h2><div class="ret-muted">Latest 100 paid accounts. Signals are behaviour-based review prompts, not confirmed churn or cancellation.</div></div><input id="retSearch" class="form-control form-control-sm" style="max-width:280px;background:#101326;border:1px solid #393c60;color:#fff" placeholder="Search email or plan"></div>
+  <div class="d-flex flex-wrap gap-2 mb-3" id="retFilters">
+   <button type="button" class="ret-filter active" data-filter="all">All subscribers</button>
+   <button type="button" class="ret-filter" data-filter="never-generated">Never generated</button>
+   <button type="button" class="ret-filter" data-filter="inactive">Inactive 14+ days</button>
+   <button type="button" class="ret-filter" data-filter="low-usage">Low usage</button>
+   <button type="button" class="ret-filter" data-filter="active">Recently active</button>
+  </div>
+  <div class="table-responsive"><table class="table ret-table mb-0" id="retTable"><thead><tr><th>Subscriber</th><th>Plan</th><th>First payment</th><th>Days subscribed</th><th>Payments</th><th>Generations</th><th>Credits used</th><th>Credits left</th><th>Last generation</th><th>Signal</th></tr></thead><tbody>
+  {% for item in subscribers %}<tr data-signal="{{ item.signal_key }}"><td>{{ item.email }}</td><td>{{ item.plan|title }}</td><td>{{ item.subscribed_on.strftime('%d %b %Y') if item.subscribed_on else '—' }}</td><td>{{ item.days_since_payment if item.days_since_payment is not none else '—' }}</td><td>{{ item.payments }}</td><td>{{ item.generations }}</td><td>{{ item.credits_used }}</td><td>{{ item.credits }}</td><td>{{ item.last_activity.strftime('%d %b %Y') if item.last_activity else 'Never' }}</td><td><span class="ret-signal {{ item.signal_class }}">{{ item.signal }}</span></td></tr>{% else %}<tr><td colspan="10"><div class="ret-empty">No paid subscriber payment records found.</div></td></tr>{% endfor %}
   </tbody></table></div>
  </div>
  <div class="ret-muted text-end">Calculated from stored records · Generated {{ generated_at.strftime('%d %b %Y, %H:%M UTC') }}</div>
@@ -48,7 +76,22 @@
   ]},options:{maintainAspectRatio:false,responsive:true,plugins:{legend:{labels:{color:'#c4c8dd',usePointStyle:true,boxWidth:8}}},scales:{x:{ticks:{color:'#8f96b3',maxTicksLimit:8},grid:{color:'rgba(130,140,180,.08)'}},y:{beginAtZero:true,ticks:{color:'#8f96b3',precision:0},grid:{color:'rgba(130,140,180,.08)'}}}}});
  }
  const search=document.getElementById('retSearch'), table=document.getElementById('retTable');
- if(search&&table) search.addEventListener('input',()=>{const q=search.value.toLowerCase();table.querySelectorAll('tbody tr').forEach(row=>row.style.display=row.innerText.toLowerCase().includes(q)?'':'none')});
+ let activeFilter='all';
+ function filterSubscribers(){
+  if(!table)return;
+  const q=(search?search.value:'').toLowerCase();
+  table.querySelectorAll('tbody tr[data-signal]').forEach(row=>{
+   const matchesText=row.innerText.toLowerCase().includes(q);
+   const matchesSignal=activeFilter==='all'||row.dataset.signal===activeFilter;
+   row.style.display=matchesText&&matchesSignal?'':'none';
+  });
+ }
+ if(search)search.addEventListener('input',filterSubscribers);
+ document.querySelectorAll('#retFilters [data-filter]').forEach(button=>button.addEventListener('click',()=>{
+  activeFilter=button.dataset.filter;
+  document.querySelectorAll('#retFilters [data-filter]').forEach(item=>item.classList.toggle('active',item===button));
+  filterSubscribers();
+ }));
 })();
 </script>
 {% endblock %}

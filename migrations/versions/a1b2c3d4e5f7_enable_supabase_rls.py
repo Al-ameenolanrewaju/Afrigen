@@ -100,6 +100,7 @@ ALL_TABLES = (
     "bachs_product_cache",
     "bachs_credit_grants",
     "bachs_invoice_payments",
+    "retention_interventions",
 )
 
 
