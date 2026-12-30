@@ -27,12 +27,9 @@ def test_social_video_uses_true_fifteen_second_output_and_portrait_ratio():
 
 
 def test_five_second_selection_is_rejected():
-    model, arguments = _build_t2v_request(
-        "A video", "cinematic", "16:9", False, duration="5"
-    )
-
-    assert model == MUSE_T2V_MODEL
-    assert arguments["duration"] == 10
+    import pytest
+    with pytest.raises(ValueError):
+        _build_t2v_request("A video", "cinematic", "16:9", False, duration="5")
 
 
 def test_video_credit_cost_tracks_all_supported_durations_for_every_style():
