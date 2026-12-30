@@ -26,7 +26,7 @@ def test_social_video_uses_true_fifteen_second_output_and_portrait_ratio():
     assert arguments["resolution"] == "720p"
 
 
-def test_five_second_selection_is_rejected_to_ten_second_default():
+def test_five_second_selection_is_rejected():
     model, arguments = _build_t2v_request(
         "A video", "cinematic", "16:9", False, duration="5"
     )
@@ -35,13 +35,30 @@ def test_five_second_selection_is_rejected_to_ten_second_default():
     assert arguments["duration"] == 10
 
 
-def test_video_credit_cost_tracks_selected_duration_for_every_style():
+def test_video_credit_cost_tracks_all_supported_durations_for_every_style():
     for style in ("cinematic", "realistic", "anime", "african", "social", "movie"):
-        assert text_to_video_cost(style, duration="10") == 10
-        assert text_to_video_cost(style, duration="15") == 15
-        assert text_to_video_cost(style, duration="5") == 10
+        for duration in ("10", "15", "20", "25", "30"):
+            assert text_to_video_cost(style, duration=duration) == int(duration)
+        assert text_to_video_cost(style, duration="5") == 0
 
 
 def test_muse_provider_cost_estimate_matches_account_price():
     assert estimate_fal_video_cost(MUSE_T2V_MODEL, "10") == 0.4
     assert estimate_fal_video_cost(MUSE_T2V_MODEL, "15") == 0.6
+    assert estimate_fal_video_cost(MUSE_T2V_MODEL, "20") == 0.8
+    assert estimate_fal_video_cost(MUSE_T2V_MODEL, "25") == 1.0
+    assert estimate_fal_video_cost(MUSE_T2V_MODEL, "30") == 1.2
+
+
+def test_muse_request_accepts_thirty_seconds():
+    model, arguments = _build_t2v_request(
+        "A thirty-second scene", "cinematic", "16:9", True, duration="30"
+    )
+    assert model == MUSE_T2V_MODEL
+    assert arguments["duration"] == 30
+
+
+def test_muse_request_rejects_unsupported_duration():
+    import pytest
+    with pytest.raises(ValueError):
+        _build_t2v_request("A scene", "cinematic", "16:9", True, duration="5")
