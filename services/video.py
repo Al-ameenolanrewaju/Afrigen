@@ -196,10 +196,8 @@ def generate_video(
     return {"success": False, "error": redact_secrets(last_error or "Unknown FAL video error.")}
 
 
-# Text-to-video models:
-#   LTX-2.3 Fast         - fast text-to-video for anime/social styles (6-20s).
-#   Kling t2v            - standard text-to-video for cinematic/realistic styles.
-#   Kling t2v pro        - premium Movie Scene Studio generation for Studio/Director.
+# Standard text-to-video now uses Muse Video 2 for true 10s and 15s output.
+MUSE_T2V_MODEL = VIDEO_MODEL_REGISTRY["text_to_video"]["long_form"]
 LTX_MODEL = VIDEO_MODEL_REGISTRY["text_to_video"]["legacy_fast"]
 ANIMATEDIFF_MODEL = VIDEO_MODEL_REGISTRY["text_to_video"]["fast"]
 KLING_T2V_MODEL = VIDEO_MODEL_REGISTRY["text_to_video"]["standard"]
@@ -217,7 +215,9 @@ KLING_CREDITS_PER_SECOND = 1.5
 
 def estimate_fal_video_cost(model, duration="5"):
     """Estimate Fal spend for one video request in USD."""
-    duration_seconds = int(str(duration or "5"))
+    duration_seconds = int(str(duration or "10"))
+    if "muse-video-2" in str(model).lower():
+        return round(duration_seconds * 0.04, 3)
     if "animatediff" in str(model).lower():
         return 0.0
     if "kling" in str(model).lower():
@@ -232,36 +232,13 @@ def estimate_fal_image_to_video_cost(duration="5"):
     return estimate_fal_video_cost("kling image-to-video", duration)
 
 
-def text_to_video_cost(style, extended=False, duration="5"):
-    """Credits for a text-to-video generation.
+def text_to_video_cost(style, extended=False, duration="10"):
+    """Credits for standard 10s and 15s video generation."""
+    duration = str(duration or "10")
+    if duration not in {"10", "15"}:
+        duration = "10"
+    return int(duration)
 
-    Duration-based premium pricing lets Pro users extend the clip beyond the
-    default 5s base. The legacy `extended` boolean remains supported for older
-    call sites; newer ones can pass `duration` directly.
-    """
-    duration = str(duration or "5")
-    if duration not in {"5", "10", "15", "20"}:
-        duration = "5"
-
-    from services.pricing import get_pricing
-    cheap_video_cost = int(get_pricing("cheap_video_cost"))
-    kling_video_cost = int(get_pricing("kling_video_cost"))
-    kling_credits_per_second = get_pricing("kling_credits_per_second")
-    if style in ANIMATEDIFF_STYLES:
-        if duration in {"10", "15", "20"}:
-            return int(duration)
-        return cheap_video_cost
-
-    # Movie Scene Studio uses Kling Pro — premium pricing (1.5x multiplier)
-    if style in KLING_PRO_STYLES:
-        base = math.ceil(int(duration) * kling_credits_per_second)
-        return math.ceil(base * 1.5)
-
-    if duration in {"10", "15", "20"}:
-        return math.ceil(int(duration) * kling_credits_per_second)
-    if extended:
-        return kling_video_cost
-    return cheap_video_cost
 
 # AnimateDiff takes a video_size enum instead of an aspect_ratio string.
 ANIMATEDIFF_VIDEO_SIZE = {
@@ -271,44 +248,20 @@ ANIMATEDIFF_VIDEO_SIZE = {
 }
 
 
-def _build_t2v_request(prompt, style, aspect_ratio, extended, duration="5"):
-    """Pick the text-to-video model + arguments for a given style/quality.
+def _build_t2v_request(prompt, style, aspect_ratio, extended, duration="10"):
+    """Build a Muse Video 2 request for a true 10s or 15s 720p video."""
+    duration = str(duration or "10")
+    if duration not in {"10", "15"}:
+        duration = "10"
+    if aspect_ratio not in ("16:9", "9:16", "1:1"):
+        aspect_ratio = "16:9"
 
-    The single source of truth shared by the website's async path
-    (generate_video_async) and the bot's synchronous path (generate_video), so
-    both produce identical high-quality videos:
-      - anime/social  -> LTX-2.3 Fast (mapped to supported 6-20s durations)
-      - all others    -> premium Kling AI (5s standard, 10s extended)
-    """
-    duration = str(duration or "5")
-    if duration not in {"5", "10", "15", "20"}:
-        duration = "5"
-
-    if style in ANIMATEDIFF_STYLES:
-        model = ANIMATEDIFF_MODEL
-    elif style in KLING_PRO_STYLES:
-        # Movie Scene Studio: Kling Pro for maximum cinematic quality
-        model = KLING_PRO_MODEL
-    else:
-        # Standardize on Kling AI for cinematic, realistic, and African video generation.
-        model = KLING_T2V_MODEL
-
-    arguments = {"prompt": prompt}
-
-    if model == ANIMATEDIFF_MODEL:
-        # LTX-2.3 Fast accepts 6, 8, 10, 12, 14, 16, 18, or 20 seconds.
-        # Preserve the existing UI choices by mapping 5s -> 6s and 15s -> 16s.
-        arguments["duration"] = {"5": "6", "10": "10", "15": "16", "20": "20"}[duration]
-        arguments["aspect_ratio"] = "9:16" if aspect_ratio == "9:16" else "16:9"
-    elif model in (KLING_T2V_MODEL, KLING_PRO_MODEL):
-        arguments["aspect_ratio"] = aspect_ratio if aspect_ratio in ("16:9", "9:16", "1:1") else "16:9"
-        arguments["duration"] = "10" if str(duration) in {"10", "15", "20"} else "5"
-        arguments["negative_prompt"] = (
-            "blurry, distorted faces, deformed anatomy, low quality, warped, "
-            "glitch, pixelated, amateur, oversaturated, text watermark"
-        )
-
-    return model, arguments
+    return MUSE_T2V_MODEL, {
+        "prompt": prompt,
+        "duration": int(duration),
+        "resolution": "720p",
+        "aspect_ratio": aspect_ratio,
+    }
 
 
 def generate_video_async(prompt, style="cinematic", aspect_ratio="16:9", webhook_url=None, extended=False, duration="5", request_id=None, original_prompt=None, allow_fal=False):
