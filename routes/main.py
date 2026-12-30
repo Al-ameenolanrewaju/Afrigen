@@ -1823,32 +1823,54 @@ def admin_retention():
         payment_count = payment_counts.get(user.id, 0)
         timestamps = generations_by_user.get(user.id, [])
         paid_at = first_payment.get(user.id)
-        completed_after_payment = [stamp for stamp in timestamps if stamp and paid_at and stamp >= paid_at]
-        last_activity = max(timestamps) if timestamps else None
-        if user.id not in activated_ids:
-            status = "Not activated"
-            status_class = "red"
+        completed_after_payment = [
+            generation for generation in Generation.query.filter_by(
+                user_id=user.id, status="completed"
+            ).order_by(Generation.created_at.asc()).all()
+            if utc(generation.created_at) and paid_at and utc(generation.created_at) >= paid_at
+        ]
+        completed_stamps = [utc(generation.created_at) for generation in completed_after_payment]
+        last_activity = max(completed_stamps) if completed_stamps else None
+        credits_used = sum(
+            max(int(generation.credit_cost or 0), 0)
+            for generation in completed_after_payment
+            if not generation.refund_applied
+        )
+        credits_left = user.credits or 0
+        if not completed_after_payment:
+            signal = "Never generated"
+            signal_class = "red"
+            signal_key = "never-generated"
         elif last_activity and last_activity < now - timedelta(days=14):
-            status = "Inactive"
-            status_class = "orange"
-        elif user.id in repeat_ids:
-            status = "Repeat payer"
-            status_class = "green"
+            signal = "Inactive 14+ days"
+            signal_class = "orange"
+            signal_key = "inactive"
+        elif len(completed_after_payment) <= 1 and credits_left > 0:
+            signal = "Low usage"
+            signal_class = "orange"
+            signal_key = "low-usage"
         else:
-            status = "Active"
-            status_class = "blue"
+            signal = "Recently active"
+            signal_class = "green"
+            signal_key = "active"
         subscribers.append({
             "email": user.email,
             "plan": user.plan or "Unknown",
             "subscribed_on": paid_at,
             "payments": payment_count,
             "generations": len(completed_after_payment),
-            "credits": user.credits or 0,
+            "credits": credits_left,
+            "credits_used": credits_used,
             "last_activity": last_activity,
-            "status": status,
-            "status_class": status_class,
+            "days_since_payment": max((now.date() - paid_at.date()).days, 0) if paid_at else None,
+            "signal": signal,
+            "signal_class": signal_class,
+            "signal_key": signal_key,
         })
 
+    never_generated_count = sum(1 for item in subscribers if item["signal_key"] == "never-generated")
+    inactive_count = sum(1 for item in subscribers if item["signal_key"] == "inactive")
+    low_usage_count = sum(1 for item in subscribers if item["signal_key"] == "low-usage")
     low_balance_count = sum(1 for user in paid_users if (user.credits or 0) <= 10)
     return render_template(
         "main/admin_retention.html",
@@ -1861,6 +1883,9 @@ def admin_retention():
         repeat_count=len(repeat_ids),
         repeat_rate=repeat_rate,
         low_balance_count=low_balance_count,
+        never_generated_count=never_generated_count,
+        inactive_count=inactive_count,
+        low_usage_count=low_usage_count,
         activity_days=activity_days,
         subscribers=subscribers,
         generated_at=now,
