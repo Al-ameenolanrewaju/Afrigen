@@ -1711,10 +1711,9 @@ def admin_provider_status():
 @admin_required
 @limiter.exempt
 def admin_retention():
-    """Paid-subscriber activation and repeat-use reporting from recorded events."""
+    """Paid-subscriber activation and repeat-use reporting across payment providers."""
     from collections import defaultdict
     from datetime import datetime, timedelta, timezone
-    from sqlalchemy import func
 
     now = datetime.now(timezone.utc)
     since = now - timedelta(days=30)
@@ -1724,13 +1723,34 @@ def admin_retention():
             return None
         return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
-    payment_rows = (
-        db.session.query(Payment.user_id, func.min(Payment.created_at), func.count(Payment.id))
-        .group_by(Payment.user_id)
-        .all()
-    )
-    first_payment = {row[0]: utc(row[1]) for row in payment_rows}
-    payment_counts = {row[0]: int(row[2] or 0) for row in payment_rows}
+    # Paystack NGN payments and verified live Bachs USD invoice payments are
+    # separate ledgers. Combine their paid events for customer-level reporting.
+    payment_events = defaultdict(list)
+    for user_id, created_at in db.session.query(Payment.user_id, Payment.created_at).all():
+        stamp = utc(created_at)
+        if stamp:
+            payment_events[user_id].append(stamp)
+
+    bachs_payments = BachsInvoicePayment.query.filter(
+        BachsInvoicePayment.environment == "live",
+        BachsInvoicePayment.currency == "USD",
+        BachsInvoicePayment.status == "paid",
+    ).all()
+    for payment in bachs_payments:
+        stamp = utc(payment.paid_at or payment.created_at)
+        if stamp:
+            payment_events[payment.user_id].append(stamp)
+
+    first_payment = {
+        user_id: min(stamps)
+        for user_id, stamps in payment_events.items()
+        if stamps
+    }
+    payment_counts = {
+        user_id: len(stamps)
+        for user_id, stamps in payment_events.items()
+        if stamps
+    }
     paid_ids = list(first_payment)
     paid_subscribers = len(paid_ids)
 
@@ -1760,7 +1780,10 @@ def admin_retention():
             first_success = completed_after_payment[0]
             if first_success <= now - timedelta(days=7):
                 eligible_return_ids.add(user_id)
-                if any(stamp and first_success + timedelta(days=1) <= stamp <= first_success + timedelta(days=7) for stamp in completed_after_payment[1:]):
+                if any(
+                    stamp and first_success + timedelta(days=1) <= stamp <= first_success + timedelta(days=7)
+                    for stamp in completed_after_payment[1:]
+                ):
                     returned_ids.add(user_id)
 
     repeat_ids = {user_id for user_id, count in payment_counts.items() if count >= 2}
@@ -1768,16 +1791,12 @@ def admin_retention():
     return_rate = round(len(returned_ids) / len(eligible_return_ids) * 100) if eligible_return_ids else 0
     repeat_rate = round(len(repeat_ids) / paid_subscribers * 100) if paid_subscribers else 0
 
-    recent_payments = (
-        Payment.query.filter(Payment.created_at >= since)
-        .order_by(Payment.created_at.desc())
-        .limit(5000).all()
-    )
     daily_payments = defaultdict(int)
-    for payment in recent_payments:
-        payment_at = utc(payment.created_at)
-        if payment_at:
-            daily_payments[payment_at.date().isoformat()] += 1
+    for stamps in payment_events.values():
+        for payment_at in stamps:
+            if payment_at >= since:
+                daily_payments[payment_at.date().isoformat()] += 1
+
     daily_generations = defaultdict(int)
     for user_id in paid_ids:
         paid_at = first_payment.get(user_id)
@@ -1824,10 +1843,10 @@ def admin_retention():
             "subscribed_on": paid_at,
             "payments": payment_count,
             "generations": len(completed_after_payment),
+            "credits": user.credits or 0,
             "last_activity": last_activity,
             "status": status,
             "status_class": status_class,
-            "credits": user.credits or 0,
         })
 
     low_balance_count = sum(1 for user in paid_users if (user.credits or 0) <= 10)
