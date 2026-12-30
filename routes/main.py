@@ -1707,6 +1707,147 @@ def admin_provider_status():
     return render_template("main/admin_providers.html", providers=get_provider_status())
 
 
+@main.route('/admin/retention')
+@admin_required
+@limiter.exempt
+def admin_retention():
+    """Paid-subscriber activation and repeat-use reporting from recorded events."""
+    from collections import defaultdict
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import func
+
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(days=30)
+
+    def utc(value):
+        if value is None:
+            return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+    payment_rows = (
+        db.session.query(Payment.user_id, func.min(Payment.created_at), func.count(Payment.id))
+        .group_by(Payment.user_id)
+        .all()
+    )
+    first_payment = {row[0]: utc(row[1]) for row in payment_rows}
+    payment_counts = {row[0]: int(row[2] or 0) for row in payment_rows}
+    paid_ids = list(first_payment)
+    paid_subscribers = len(paid_ids)
+
+    generations_by_user = defaultdict(list)
+    if paid_ids:
+        generation_rows = (
+            Generation.query.filter(
+                Generation.user_id.in_(paid_ids),
+                Generation.status == "completed",
+            )
+            .order_by(Generation.created_at.asc())
+            .all()
+        )
+        for generation in generation_rows:
+            generations_by_user[generation.user_id].append(utc(generation.created_at))
+
+    activated_ids = set()
+    returned_ids = set()
+    eligible_return_ids = set()
+    for user_id, timestamps in generations_by_user.items():
+        paid_at = first_payment.get(user_id)
+        if not paid_at:
+            continue
+        completed_after_payment = [stamp for stamp in timestamps if stamp and stamp >= paid_at]
+        if completed_after_payment:
+            activated_ids.add(user_id)
+            first_success = completed_after_payment[0]
+            if first_success <= now - timedelta(days=7):
+                eligible_return_ids.add(user_id)
+                if any(stamp and first_success + timedelta(days=1) <= stamp <= first_success + timedelta(days=7) for stamp in completed_after_payment[1:]):
+                    returned_ids.add(user_id)
+
+    repeat_ids = {user_id for user_id, count in payment_counts.items() if count >= 2}
+    activation_rate = round(len(activated_ids) / paid_subscribers * 100) if paid_subscribers else 0
+    return_rate = round(len(returned_ids) / len(eligible_return_ids) * 100) if eligible_return_ids else 0
+    repeat_rate = round(len(repeat_ids) / paid_subscribers * 100) if paid_subscribers else 0
+
+    recent_payments = (
+        Payment.query.filter(Payment.created_at >= since)
+        .order_by(Payment.created_at.desc())
+        .limit(5000).all()
+    )
+    daily_payments = defaultdict(int)
+    for payment in recent_payments:
+        payment_at = utc(payment.created_at)
+        if payment_at:
+            daily_payments[payment_at.date().isoformat()] += 1
+    daily_generations = defaultdict(int)
+    for user_id in paid_ids:
+        paid_at = first_payment.get(user_id)
+        for stamp in generations_by_user.get(user_id, []):
+            if stamp and paid_at and stamp >= paid_at and stamp >= since:
+                daily_generations[stamp.date().isoformat()] += 1
+
+    activity_days = []
+    for offset in range(29, -1, -1):
+        day = (now - timedelta(days=offset)).date().isoformat()
+        activity_days.append({
+            "day": day[5:],
+            "payments": daily_payments.get(day, 0),
+            "generations": daily_generations.get(day, 0),
+        })
+
+    paid_users = (
+        User.query.filter(User.id.in_(paid_ids))
+        .order_by(User.created_at.desc())
+        .limit(100).all()
+    ) if paid_ids else []
+    subscribers = []
+    for user in paid_users:
+        payment_count = payment_counts.get(user.id, 0)
+        timestamps = generations_by_user.get(user.id, [])
+        paid_at = first_payment.get(user.id)
+        completed_after_payment = [stamp for stamp in timestamps if stamp and paid_at and stamp >= paid_at]
+        last_activity = max(timestamps) if timestamps else None
+        if user.id not in activated_ids:
+            status = "Not activated"
+            status_class = "red"
+        elif last_activity and last_activity < now - timedelta(days=14):
+            status = "Inactive"
+            status_class = "orange"
+        elif user.id in repeat_ids:
+            status = "Repeat payer"
+            status_class = "green"
+        else:
+            status = "Active"
+            status_class = "blue"
+        subscribers.append({
+            "email": user.email,
+            "plan": user.plan or "Unknown",
+            "subscribed_on": paid_at,
+            "payments": payment_count,
+            "generations": len(completed_after_payment),
+            "last_activity": last_activity,
+            "status": status,
+            "status_class": status_class,
+            "credits": user.credits or 0,
+        })
+
+    low_balance_count = sum(1 for user in paid_users if (user.credits or 0) <= 10)
+    return render_template(
+        "main/admin_retention.html",
+        paid_subscribers=paid_subscribers,
+        activation_count=len(activated_ids),
+        activation_rate=activation_rate,
+        returning_count=len(returned_ids),
+        eligible_return_count=len(eligible_return_ids),
+        return_rate=return_rate,
+        repeat_count=len(repeat_ids),
+        repeat_rate=repeat_rate,
+        low_balance_count=low_balance_count,
+        activity_days=activity_days,
+        subscribers=subscribers,
+        generated_at=now,
+    )
+
+
 @main.route('/admin')
 @admin_required
 @limiter.exempt
