@@ -64,16 +64,16 @@ def deduct_credits_atomic(user_id, amount, reason="Credit deduction"):
     return False, "Not enough credits."
 
 
-def video_gate(user, style, extended=False, duration="5"):
+def video_gate(user, style, extended=False, duration=None):
     """Check whether `user` may generate a video.
 
     Returns (ok, error_message, cost). Paid plans use credits; Free users may
     generate video only when an administrator has granted a video allowance.
     """
-    duration = str(duration or "10")
-    if duration not in {"10", "15"}:
-        duration = "10"
-    if not extended and duration in {"10", "15"}:
+    duration = str(duration or "")
+    if duration not in {"10", "15", "20", "25", "30"}:
+        return (False, "Choose a video duration between 10 and 30 seconds.", 0)
+    if not extended and duration in {"10", "15", "20", "25", "30"}:
         extended = True
     cost = text_to_video_cost(style, extended=extended, duration=duration)
 
