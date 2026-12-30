@@ -33,6 +33,19 @@
    <div class="ret-insight"><i class="fa-solid fa-coins"></i><div><div class="fw-semibold text-white">{{ low_balance_count }} low-balance accounts in latest 100 paid users</div><div class="ret-muted">Current credit balance is 10 or less; this is a review signal, not churn.</div></div></div>
   </div></div>
  </div>
+ <div class="ret-card mb-3">
+  <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+   <div><h2 class="ret-section">Re-engagement performance</h2><div class="ret-muted">30-day outcomes measured after behaviour-triggered email and in-app interventions.</div></div>
+   <span class="ret-muted">{{ intervention_metrics.measured_interventions }} of {{ intervention_metrics.interventions_sent }} interventions measured</span>
+  </div>
+  <div class="row g-3">
+   <div class="col-6 col-xl-3"><div class="ret-kpi-label">Interventions created</div><div class="ret-kpi-value">{{ intervention_metrics.interventions_sent }}</div><div class="ret-kpi-note">One per subscriber and signal type</div></div>
+   <div class="col-6 col-xl-3"><div class="ret-kpi-label">Returned to generating</div><div class="ret-kpi-value">{{ intervention_metrics.generation_returners }}</div><div class="ret-kpi-note">Measured users with a later completed generation</div></div>
+   <div class="col-6 col-xl-3"><div class="ret-kpi-label">Repeat payers after nudge</div><div class="ret-kpi-value">{{ intervention_metrics.repeat_payers_after_intervention }}</div><div class="ret-kpi-note">Measured users with a later payment</div></div>
+   <div class="col-6 col-xl-3"><div class="ret-kpi-label">Follow-up activity</div><div class="ret-kpi-value">{{ intervention_metrics.followup_generations }}</div><div class="ret-kpi-note">{{ intervention_metrics.followup_payments }} later payments recorded</div></div>
+  </div>
+  <div class="ret-muted mt-3">These are observed outcomes after an intervention, not proof the message caused the activity. Unmeasured interventions are still within their 30-day window.</div>
+ </div>
  <div class="row g-3 mb-3">
   <div class="col-6 col-xl-4"><div class="ret-card"><div class="ret-kpi-label">Never generated</div><div class="ret-kpi-value">{{ never_generated_count }}</div><div class="ret-kpi-note">Paid accounts with no completed generation after payment</div></div></div>
   <div class="col-6 col-xl-4"><div class="ret-card"><div class="ret-kpi-label">Inactive 14+ days</div><div class="ret-kpi-value">{{ inactive_count }}</div><div class="ret-kpi-note">Last completed generation was at least 14 days ago</div></div></div>
