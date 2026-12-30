@@ -1749,6 +1749,7 @@ def admin_retention():
 
     activated_ids = set()
     returned_ids = set()
+    eligible_return_ids = set()
     for user_id, timestamps in generations_by_user.items():
         paid_at = first_payment.get(user_id)
         if not paid_at:
@@ -1757,12 +1758,14 @@ def admin_retention():
         if completed_after_payment:
             activated_ids.add(user_id)
             first_success = completed_after_payment[0]
-            if any(stamp and first_success + timedelta(days=1) <= stamp <= first_success + timedelta(days=7) for stamp in completed_after_payment[1:]):
-                returned_ids.add(user_id)
+            if first_success <= now - timedelta(days=7):
+                eligible_return_ids.add(user_id)
+                if any(stamp and first_success + timedelta(days=1) <= stamp <= first_success + timedelta(days=7) for stamp in completed_after_payment[1:]):
+                    returned_ids.add(user_id)
 
     repeat_ids = {user_id for user_id, count in payment_counts.items() if count >= 2}
     activation_rate = round(len(activated_ids) / paid_subscribers * 100) if paid_subscribers else 0
-    return_rate = round(len(returned_ids) / len(activated_ids) * 100) if activated_ids else 0
+    return_rate = round(len(returned_ids) / len(eligible_return_ids) * 100) if eligible_return_ids else 0
     repeat_rate = round(len(repeat_ids) / paid_subscribers * 100) if paid_subscribers else 0
 
     recent_payments = (
@@ -1834,6 +1837,7 @@ def admin_retention():
         activation_count=len(activated_ids),
         activation_rate=activation_rate,
         returning_count=len(returned_ids),
+        eligible_return_count=len(eligible_return_ids),
         return_rate=return_rate,
         repeat_count=len(repeat_ids),
         repeat_rate=repeat_rate,
