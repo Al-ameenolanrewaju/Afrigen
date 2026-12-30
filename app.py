@@ -331,6 +331,27 @@ if enable_scheduler:
         coalesce=True,
         max_instances=1,
     )
+    def run_retention_cycle_job():
+        with app.app_context():
+            try:
+                from services.retention import run_retention_interventions, measure_retention_interventions
+                measured = measure_retention_interventions()
+                outcome = run_retention_interventions()
+                logger.info("Retention cycle: %s; measured=%s", outcome, measured)
+            except Exception:
+                db.session.rollback()
+                logger.exception("Automated retention cycle failed")
+
+    scheduler.add_job(
+        id="subscriber_retention_cycle",
+        func=run_retention_cycle_job,
+        trigger="interval",
+        hours=24,
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+
     scheduler.start()
 
 
@@ -361,7 +382,7 @@ def ensure_legacy_schema_columns():
             if not inspector.has_table('telegram_users'):
                 TelegramUser.__table__.create(bind=db.engine, checkfirst=True)
             from models import (
-                Notification, NewsletterCampaign, NewsletterDelivery, MovieProject, MovieCharacter,
+                Notification, NotificationPreference, PushDeliveryOutbox, RetentionIntervention, NewsletterCampaign, NewsletterDelivery, MovieProject, MovieCharacter,
                 MovieScene, MovieShot, StoryboardFrame, MovieAudioTrack,
                 MovieTimeline, MovieRenderJob,
                 DramaSeries, DramaCharacter, DramaEpisode, DramaEpisodeCharacter,
@@ -374,6 +395,7 @@ def ensure_legacy_schema_columns():
             BachsSubscription.__table__.create(bind=db.engine, checkfirst=True)
             BachsWebhookEvent.__table__.create(bind=db.engine, checkfirst=True)
             BachsProductCache.__table__.create(bind=db.engine, checkfirst=True)
+            RetentionIntervention.__table__.create(bind=db.engine, checkfirst=True)
             if not inspector.has_table('notifications'):
                 Notification.__table__.create(bind=db.engine, checkfirst=True)
             if not inspector.has_table('push_subscriptions'):
