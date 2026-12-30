@@ -1757,7 +1757,7 @@ def admin_retention():
         if completed_after_payment:
             activated_ids.add(user_id)
             first_success = completed_after_payment[0]
-            if any(stamp and stamp >= first_success + timedelta(days=1) for stamp in completed_after_payment[1:]):
+            if any(stamp and first_success + timedelta(days=1) <= stamp <= first_success + timedelta(days=7) for stamp in completed_after_payment[1:]):
                 returned_ids.add(user_id)
 
     repeat_ids = {user_id for user_id, count in payment_counts.items() if count >= 2}
@@ -1777,8 +1777,9 @@ def admin_retention():
             daily_payments[payment_at.date().isoformat()] += 1
     daily_generations = defaultdict(int)
     for user_id in paid_ids:
+        paid_at = first_payment.get(user_id)
         for stamp in generations_by_user.get(user_id, []):
-            if stamp and stamp >= since:
+            if stamp and paid_at and stamp >= paid_at and stamp >= since:
                 daily_generations[stamp.date().isoformat()] += 1
 
     activity_days = []
