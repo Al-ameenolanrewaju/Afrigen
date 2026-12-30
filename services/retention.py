@@ -160,6 +160,17 @@ def run_retention_interventions(now=None):
         created += 1
 
     db.session.commit()
+    if created:
+        try:
+            from services.alerts import notify_admin_alert
+            notify_admin_alert(
+                "Subscriber retention alert",
+                f"{created} paid subscriber(s) showed disengagement signals. "
+                f"{in_app_created} in-app nudges queued; {email_sent} re-engagement emails sent. "
+                "Review the Retention & Growth dashboard for subscriber-level signals."
+            )
+        except Exception as exc:
+            logger.warning("Could not send retention admin alert: %s", type(exc).__name__)
     return {
         "eligible": eligible, "created": created,
         "email_sent": email_sent, "in_app_created": in_app_created,
