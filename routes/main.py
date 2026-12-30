@@ -353,12 +353,12 @@ def generate():
     aspect_ratio = request.form.get('aspect_ratio', '16:9')
     if aspect_ratio not in {'16:9', '9:16', '1:1'}:
         aspect_ratio = '16:9'
-    duration = request.form.get('duration', '5')
+    duration = request.form.get('duration', '10')
 
-    if duration not in ('5', '10', '15', '20'):
-        duration = '5'
+    if duration not in ('10', '15'):
+        duration = '10'
 
-    extended = (duration in ('10', '15', '20'))
+    extended = True
 
     if not ok_prompt:
         if request.is_json or request.headers.get('Accept') == 'application/json':
