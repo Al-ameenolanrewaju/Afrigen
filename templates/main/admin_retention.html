@@ -1,0 +1,54 @@
+{% extends "admin_base.html" %}
+{% block title %}Retention & Growth{% endblock %}
+{% block content %}
+<style>
+.ret-wrap{color:#f5f6ff}.ret-head{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:22px}.ret-head h1{font-size:clamp(22px,3vw,30px);font-weight:750;margin:0;color:#fff}.ret-sub{color:#aab0c9;font-size:13px;margin-top:5px}
+.ret-card{background:linear-gradient(145deg,#171a31,#111426);border:1px solid #34365a;border-radius:16px;padding:18px;height:100%;box-shadow:0 12px 28px rgba(0,0,0,.14)}
+.ret-kpi-label{font-size:12px;color:#b5bad0}.ret-kpi-value{font-size:clamp(25px,3vw,34px);font-weight:750;color:#fff;margin:9px 0 4px}.ret-kpi-note{font-size:11px;color:#9299b7}
+.ret-icon{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#28234a;color:#c28bff;font-size:17px}.ret-section{font-size:16px;font-weight:700;color:#fff;margin:0 0 5px}.ret-muted{font-size:12px;color:#9ca5c2}.ret-chart{height:255px;position:relative}.ret-table{min-width:760px;color:#eef0fb;font-size:13px}.ret-table th{color:#9ea6c4;font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid #303451;padding:12px}.ret-table td{padding:13px 12px;border-bottom:1px solid #272b45;vertical-align:middle}.ret-pill{padding:5px 9px;border-radius:20px;font-size:10px;font-weight:700;white-space:nowrap}.ret-red{background:#51243b;color:#ff9bb4}.ret-orange{background:#4b3421;color:#ffc27b}.ret-green{background:#123d38;color:#72e4c0}.ret-blue{background:#202e58;color:#9dbaff}
+.ret-insight{display:flex;gap:12px;padding:13px 0;border-bottom:1px solid #282c46}.ret-insight:last-child{border:0}.ret-insight i{font-size:17px;color:#bd8cff;margin-top:3px}.ret-action{border:1px solid #87652f;background:linear-gradient(145deg,rgba(165,116,40,.28),rgba(76,51,26,.2));border-radius:13px;padding:16px;height:100%}.ret-action li{font-size:12px;color:#f3e7ca;margin:10px 0}
+.ret-empty{padding:28px;text-align:center;color:#aab0c9}.ret-head-actions{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:768px){.ret-head{align-items:flex-start;flex-direction:column}.ret-card{padding:15px}.ret-chart{height:220px}}
+</style>
+<div class="ret-wrap">
+ <div class="ret-head">
+  <div><div class="d-flex align-items-center gap-2 mb-1"><span style="color:#d8a84e;font-size:21px"><i class="fa-solid fa-chart-column"></i></span><h1>Retention & Growth Dashboard</h1></div><div class="ret-sub">Track paid-subscriber activation, repeat usage and subscription behaviour.</div></div>
+  <div class="ret-head-actions"><a class="btn btn-admin" href="{{ url_for('main.admin') }}"><i class="fa-solid fa-arrow-left me-1"></i> Admin overview</a><span class="btn btn-admin" style="cursor:default"><i class="fa-regular fa-calendar me-1"></i> All recorded history</span></div>
+ </div>
+ <div class="row g-3 mb-3">
+  <div class="col-6 col-xl-3"><div class="ret-card"><div class="d-flex justify-content-between"><div class="ret-kpi-label">Paid subscribers</div><div class="ret-icon"><i class="fa-solid fa-users"></i></div></div><div class="ret-kpi-value">{{ paid_subscribers }}</div><div class="ret-kpi-note">Unique users with a payment record</div></div></div>
+  <div class="col-6 col-xl-3"><div class="ret-card"><div class="d-flex justify-content-between"><div class="ret-kpi-label">First-generation activation</div><div class="ret-icon"><i class="fa-solid fa-bolt"></i></div></div><div class="ret-kpi-value">{{ activation_rate }}%</div><div class="ret-kpi-note">{{ activation_count }} paid users completed a generation after payment</div></div></div>
+  <div class="col-6 col-xl-3"><div class="ret-card"><div class="d-flex justify-content-between"><div class="ret-kpi-label">Returned to generate</div><div class="ret-icon"><i class="fa-solid fa-rotate"></i></div></div><div class="ret-kpi-value">{{ return_rate }}%</div><div class="ret-kpi-note">{{ returning_count }} activated users generated again at least 24h later</div></div></div>
+  <div class="col-6 col-xl-3"><div class="ret-card"><div class="d-flex justify-content-between"><div class="ret-kpi-label">Repeat payment rate</div><div class="ret-icon"><i class="fa-solid fa-layer-group"></i></div></div><div class="ret-kpi-value">{{ repeat_rate }}%</div><div class="ret-kpi-note">{{ repeat_count }} users have multiple payment records</div></div></div>
+ </div>
+ <div class="row g-3 mb-3">
+  <div class="col-xl-7"><div class="ret-card"><div class="d-flex justify-content-between align-items-start mb-3"><div><h2 class="ret-section">Subscriber activity trend</h2><div class="ret-muted">Completed generations and payment records over the last 30 days</div></div><span class="ret-muted">30 days</span></div><div class="ret-chart"><canvas id="retTrend"></canvas></div></div></div>
+  <div class="col-xl-5"><div class="ret-card"><h2 class="ret-section">Retention signals</h2><div class="ret-muted mb-2">Based on recorded payment and completed-generation events</div>
+   <div class="ret-insight"><i class="fa-solid fa-circle-check"></i><div><div class="fw-semibold text-white">{{ activation_count }} activated paid users</div><div class="ret-muted">Completed at least one generation after a recorded payment.</div></div></div>
+   <div class="ret-insight"><i class="fa-solid fa-clock"></i><div><div class="fw-semibold text-white">{{ paid_subscribers - activation_count }} not yet activated</div><div class="ret-muted">No completed generation was found after their first payment.</div></div></div>
+   <div class="ret-insight"><i class="fa-solid fa-repeat"></i><div><div class="fw-semibold text-white">{{ repeat_count }} repeat payers</div><div class="ret-muted">Users with two or more payment records.</div></div></div>
+   <div class="ret-insight"><i class="fa-solid fa-coins"></i><div><div class="fw-semibold text-white">{{ low_balance_count }} low-balance accounts in latest 100 paid users</div><div class="ret-muted">Current credit balance is 10 or less; this is a review signal, not churn.</div></div></div>
+  </div></div>
+ </div>
+ <div class="ret-card mb-3"><div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3"><div><h2 class="ret-section">Subscriber activity</h2><div class="ret-muted">Latest 100 paid accounts, with recorded usage after first payment.</div></div><input id="retSearch" class="form-control form-control-sm" style="max-width:280px;background:#101326;border:1px solid #393c60;color:#fff" placeholder="Search email or plan"></div>
+  <div class="table-responsive"><table class="table ret-table mb-0" id="retTable"><thead><tr><th>Subscriber</th><th>Plan</th><th>First payment</th><th>Payments</th><th>Completed generations</th><th>Credits left</th><th>Last generation</th><th>Status</th></tr></thead><tbody>
+  {% for item in subscribers %}<tr><td>{{ item.email }}</td><td>{{ item.plan|title }}</td><td>{{ item.subscribed_on.strftime('%d %b %Y') if item.subscribed_on else '—' }}</td><td>{{ item.payments }}</td><td>{{ item.generations }}</td><td>{{ item.credits }}</td><td>{{ item.last_activity.strftime('%d %b %Y') if item.last_activity else 'Never' }}</td><td><span class="ret-pill ret-{{ item.status_class }}">{{ item.status }}</span></td></tr>{% else %}<tr><td colspan="8"><div class="ret-empty">No paid subscriber payment records found.</div></td></tr>{% endfor %}
+  </tbody></table></div>
+ </div>
+ <div class="ret-muted text-end">Calculated from stored records · Generated {{ generated_at.strftime('%d %b %Y, %H:%M UTC') }}</div>
+</div>
+<script>
+(function(){
+ const rows={{ activity_days|tojson }};
+ const canvas=document.getElementById('retTrend');
+ if(canvas && window.Chart){
+  new Chart(canvas,{type:'line',data:{labels:rows.map(x=>x.day),datasets:[
+   {label:'Completed generations',data:rows.map(x=>x.generations),borderColor:'#b477ff',backgroundColor:'rgba(180,119,255,.12)',fill:true,tension:.35,pointRadius:0,borderWidth:2},
+   {label:'Payment records',data:rows.map(x=>x.payments),borderColor:'#e9b84e',backgroundColor:'rgba(233,184,78,.08)',fill:true,tension:.35,pointRadius:0,borderWidth:2}
+  ]},options:{maintainAspectRatio:false,responsive:true,plugins:{legend:{labels:{color:'#c4c8dd',usePointStyle:true,boxWidth:8}}},scales:{x:{ticks:{color:'#8f96b3',maxTicksLimit:8},grid:{color:'rgba(130,140,180,.08)'}},y:{beginAtZero:true,ticks:{color:'#8f96b3',precision:0},grid:{color:'rgba(130,140,180,.08)'}}}}});
+ }
+ const search=document.getElementById('retSearch'), table=document.getElementById('retTable');
+ if(search&&table) search.addEventListener('input',()=>{const q=search.value.toLowerCase();table.querySelectorAll('tbody tr').forEach(row=>row.style.display=row.innerText.toLowerCase().includes(q)?'':'none')});
+})();
+</script>
+{% endblock %}
