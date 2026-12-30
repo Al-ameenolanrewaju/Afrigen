@@ -1872,6 +1872,9 @@ def admin_retention():
     inactive_count = sum(1 for item in subscribers if item["signal_key"] == "inactive")
     low_usage_count = sum(1 for item in subscribers if item["signal_key"] == "low-usage")
     low_balance_count = sum(1 for user in paid_users if (user.credits or 0) <= 10)
+    from services.retention import retention_intervention_metrics
+    intervention_metrics = retention_intervention_metrics()
+
     return render_template(
         "main/admin_retention.html",
         paid_subscribers=paid_subscribers,
@@ -1886,6 +1889,7 @@ def admin_retention():
         never_generated_count=never_generated_count,
         inactive_count=inactive_count,
         low_usage_count=low_usage_count,
+        intervention_metrics=intervention_metrics,
         activity_days=activity_days,
         subscribers=subscribers,
         generated_at=now,
