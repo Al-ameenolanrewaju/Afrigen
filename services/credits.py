@@ -70,10 +70,10 @@ def video_gate(user, style, extended=False, duration="5"):
     Returns (ok, error_message, cost). Paid plans use credits; Free users may
     generate video only when an administrator has granted a video allowance.
     """
-    duration = str(duration or "5")
-    if duration not in {"5", "10", "15", "20"}:
-        duration = "5"
-    if not extended and duration in {"10", "15", "20"}:
+    duration = str(duration or "10")
+    if duration not in {"10", "15"}:
+        duration = "10"
+    if not extended and duration in {"10", "15"}:
         extended = True
     cost = text_to_video_cost(style, extended=extended, duration=duration)
 
