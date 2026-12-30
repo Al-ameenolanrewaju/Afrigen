@@ -1755,6 +1755,7 @@ def admin_retention():
     paid_subscribers = len(paid_ids)
 
     generations_by_user = defaultdict(list)
+    generation_objects_by_user = defaultdict(list)
     if paid_ids:
         generation_rows = (
             Generation.query.filter(
@@ -1766,6 +1767,7 @@ def admin_retention():
         )
         for generation in generation_rows:
             generations_by_user[generation.user_id].append(utc(generation.created_at))
+            generation_objects_by_user[generation.user_id].append(generation)
 
     activated_ids = set()
     returned_ids = set()
@@ -1824,9 +1826,7 @@ def admin_retention():
         timestamps = generations_by_user.get(user.id, [])
         paid_at = first_payment.get(user.id)
         completed_after_payment = [
-            generation for generation in Generation.query.filter_by(
-                user_id=user.id, status="completed"
-            ).order_by(Generation.created_at.asc()).all()
+            generation for generation in generation_objects_by_user.get(user.id, [])
             if utc(generation.created_at) and paid_at and utc(generation.created_at) >= paid_at
         ]
         completed_stamps = [utc(generation.created_at) for generation in completed_after_payment]
