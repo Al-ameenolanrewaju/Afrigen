@@ -342,6 +342,28 @@ if enable_scheduler:
                 db.session.rollback()
                 logger.exception("Automated retention cycle failed")
 
+    def purge_expired_notifications_job():
+        with app.app_context():
+            try:
+                from services.notification_retention import purge_expired_notifications
+                deleted = purge_expired_notifications()
+                logger.info("Notification retention cleanup deleted %s expired rows", deleted)
+            except Exception:
+                db.session.rollback()
+                logger.exception("Notification retention cleanup failed")
+
+    scheduler.add_job(
+        id="notification_retention_cleanup",
+        func=purge_expired_notifications_job,
+        trigger="cron",
+        hour=2,
+        minute=15,
+        timezone="UTC",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+
     scheduler.add_job(
         id="subscriber_retention_cycle",
         func=run_retention_cycle_job,
