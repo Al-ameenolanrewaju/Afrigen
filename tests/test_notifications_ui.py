@@ -166,3 +166,49 @@ def test_notification_retention_purges_only_rows_older_than_30_days():
         assert purge_expired_notifications() == 1
         assert db.session.get(Notification, old_id) is None
         assert db.session.get(Notification, recent_id) is not None
+
+
+def test_notification_delete_is_owner_scoped_and_permanent():
+    with app.app_context():
+        owner = User(username="delete_owner", email="delete-owner@example.test", password="pw")
+        other = User(username="delete_other", email="delete-other@example.test", password="pw")
+        db.session.add_all([owner, other])
+        db.session.commit()
+        owned = Notification(user_id=owner.id, title="Owned", message="Delete me")
+        foreign = Notification(user_id=other.id, title="Foreign", message="Keep me")
+        db.session.add_all([owned, foreign])
+        db.session.commit()
+        owner_id, owned_id, foreign_id = owner.id, owned.id, foreign.id
+
+    client = app.test_client()
+    login = client.get("/login")
+    token_match = re.search(rb'<meta name="csrf-token" content="([^"]+)"', login.data)
+    assert token_match
+    with client.session_transaction() as session:
+        session["_user_id"] = str(owner_id)
+        session["_fresh"] = True
+    headers = {"X-CSRFToken": token_match.group(1).decode()}
+    assert client.delete(f"/api/notifications/{foreign_id}", headers=headers).status_code == 404
+    assert client.delete(f"/api/notifications/{owned_id}", headers=headers).status_code == 200
+    assert client.delete(f"/api/notifications/{owned_id}", headers=headers).status_code == 404
+    with app.app_context():
+        assert db.session.get(Notification, owned_id) is None
+        assert db.session.get(Notification, foreign_id) is not None
+
+
+def test_notification_retention_purges_only_rows_older_than_30_days():
+    from datetime import datetime, timedelta
+    from services.notification_retention import purge_expired_notifications
+
+    with app.app_context():
+        user = User(username="retention_owner", email="retention-owner@example.test", password="pw")
+        db.session.add(user)
+        db.session.commit()
+        old = Notification(user_id=user.id, title="Old", message="Expired", created_at=datetime.utcnow() - timedelta(days=31))
+        recent = Notification(user_id=user.id, title="Recent", message="Keep", created_at=datetime.utcnow() - timedelta(days=29))
+        db.session.add_all([old, recent])
+        db.session.commit()
+        old_id, recent_id = old.id, recent.id
+        assert purge_expired_notifications() == 1
+        assert db.session.get(Notification, old_id) is None
+        assert db.session.get(Notification, recent_id) is not None
