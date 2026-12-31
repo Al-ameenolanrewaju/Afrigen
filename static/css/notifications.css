@@ -302,3 +302,32 @@
 @media (prefers-reduced-motion: reduce) {
     .notification-trigger { transition: none; }
 }
+
+/* Notification centre redesign */
+.notification-panel-search { display:flex; align-items:center; gap:10px; flex:0 0 auto; margin:0 18px 12px; padding:0 13px; min-height:44px; border:1px solid #454957; border-radius:12px; background:#1b202a; color:#9ca3af; }
+.notification-panel-search > span { font-size:24px; line-height:1; }
+.notification-panel-search input { width:100%; min-width:0; border:0!important; outline:0!important; box-shadow:none!important; background:transparent!important; color:var(--notification-text)!important; font-size:13px; }
+.notification-panel-search input::placeholder { color:#9ca3af; }
+.notification-retention-note { color:var(--notification-muted); font-weight:400; }
+.notification-item { margin:8px 12px 0; padding:15px 14px; border:1px solid #303541; border-radius:14px; background:linear-gradient(145deg,#1b2029,#151920); }
+.notification-item.is-unread { border-color:#45402f; background:linear-gradient(145deg,#20232b,#171b22); }
+.notification-item-heading { align-items:center; }
+.notification-item-title { font-size:13px; }
+.notification-item-message { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; font-size:12px; }
+.notification-item-meta { margin-top:9px; }
+.notification-item-menu-wrap { position:relative; flex:0 0 auto; }
+.notification-menu-toggle { width:34px; height:30px; border:0; border-radius:8px; background:transparent; color:var(--notification-muted); font-size:18px; letter-spacing:1px; }
+.notification-menu-toggle:hover,.notification-menu-toggle[aria-expanded="true"] { background:#303541; color:var(--notification-gold); }
+.notification-item-menu { position:absolute; z-index:4; top:calc(100% + 5px); right:0; min-width:154px; padding:6px; border:1px solid #4a5060; border-radius:11px; background:#252b36; box-shadow:0 12px 30px rgba(0,0,0,.4); }
+.notification-item-menu[hidden] { display:none; }
+.notification-menu-action { display:block; width:100%; padding:10px 11px; border:0; border-radius:7px; background:transparent; color:var(--notification-text); text-align:left; font-size:12px; white-space:nowrap; }
+.notification-menu-action:hover { background:rgba(255,255,255,.07); }
+.notification-menu-action.is-danger { color:#f07872; }
+.notification-panel-footer { flex:0 0 auto; min-height:52px; }
+@media(max-width:575.98px) {
+ .notification-panel-search { margin:0 14px 10px; min-height:43px; }
+ .notification-item { margin:7px 9px 0; padding:13px 11px; }
+ .notification-item-title { font-size:13px; }
+ .notification-item-message { font-size:12px; }
+ .notification-panel-actions { min-height:44px; }
+}
