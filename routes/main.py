@@ -5527,6 +5527,19 @@ def api_notification_read(notif_id):
     return jsonify({'ok': True})
 
 
+@main.route('/api/notifications/<int:notif_id>', methods=['DELETE'])
+@login_required
+def api_notification_delete(notif_id):
+    """Permanently delete one notification owned by the signed-in user."""
+    from models import Notification
+    notification = Notification.query.filter_by(
+        id=notif_id, user_id=current_user.id
+    ).first_or_404()
+    db.session.delete(notification)
+    db.session.commit()
+    return jsonify({'ok': True})
+
+
 @main.route('/api/notifications/read-all', methods=['POST'])
 @login_required
 def api_notifications_read_all():
