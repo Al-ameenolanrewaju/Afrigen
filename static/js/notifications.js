@@ -347,6 +347,16 @@
     });
 
     if (overlay) {
+        var panelSearchInput = overlay.querySelector('[data-notification-panel-search]');
+        var panelSearchTimer = null;
+        if (panelSearchInput) panelSearchInput.addEventListener('input', function () {
+            panelSearch = panelSearchInput.value.trim();
+            window.clearTimeout(panelSearchTimer);
+            panelSearchTimer = window.setTimeout(loadPanel, 250);
+        });
+    }
+
+    if (overlay) {
         overlay.addEventListener('click', function (event) {
             if (event.target === overlay || event.target.closest('[data-notification-close]')) closePanel();
             var filter = event.target.closest('[data-notification-category]');
