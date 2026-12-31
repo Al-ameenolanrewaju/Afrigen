@@ -10,6 +10,7 @@
     var unreadElements = Array.prototype.slice.call(document.querySelectorAll('[data-notification-unread]'));
     var badgeElements = Array.prototype.slice.call(document.querySelectorAll('[data-notification-badge]'));
     var panelCategory = 'all';
+    var panelSearch = '';
     var panelRequestId = 0;
     var historyRequestId = 0;
     var busyIds = new Set();
@@ -91,29 +92,49 @@
             title.textContent = notification.title || 'Notification';
             heading.appendChild(title);
 
+            var actions = document.createElement('div');
+            actions.className = 'notification-item-menu-wrap';
+            var menuToggle = document.createElement('button');
+            menuToggle.type = 'button';
+            menuToggle.className = 'notification-menu-toggle';
+            menuToggle.textContent = '•••';
+            menuToggle.setAttribute('aria-label', 'Notification actions');
+            menuToggle.setAttribute('aria-expanded', 'false');
+            var menu = document.createElement('div');
+            menu.className = 'notification-item-menu';
+            menu.hidden = true;
             if (!notification.is_read) {
                 var readButton = document.createElement('button');
                 readButton.type = 'button';
-                readButton.className = 'notification-item-action';
-                readButton.textContent = 'Mark read';
-                readButton.setAttribute('aria-label', 'Mark ' + (notification.title || 'notification') + ' as read');
-                readButton.disabled = busyIds.has(notification.id);
+                readButton.className = 'notification-menu-action';
+                readButton.textContent = '✓  Mark as read';
                 readButton.addEventListener('click', function () {
                     markOneRead(notification.id, readButton, state);
+                    menu.hidden = true;
+                    menuToggle.setAttribute('aria-expanded', 'false');
                 });
-                heading.appendChild(readButton);
+                menu.appendChild(readButton);
             }
-
             var deleteButton = document.createElement('button');
             deleteButton.type = 'button';
-            deleteButton.className = 'notification-item-action notification-delete-action';
-            deleteButton.textContent = 'Delete';
-            deleteButton.setAttribute('aria-label', 'Delete ' + (notification.title || 'notification'));
-            deleteButton.disabled = busyIds.has(notification.id);
+            deleteButton.className = 'notification-menu-action is-danger';
+            deleteButton.textContent = '⌫  Delete';
             deleteButton.addEventListener('click', function () {
                 deleteNotification(notification.id, deleteButton, state);
+                menu.hidden = true;
+                menuToggle.setAttribute('aria-expanded', 'false');
             });
-            heading.appendChild(deleteButton);
+            menu.appendChild(deleteButton);
+            menuToggle.addEventListener('click', function (event) {
+                event.stopPropagation();
+                var opening = menu.hidden;
+                list.querySelectorAll('.notification-item-menu').forEach(function (otherMenu) { otherMenu.hidden = true; });
+                list.querySelectorAll('.notification-menu-toggle').forEach(function (otherToggle) { otherToggle.setAttribute('aria-expanded', 'false'); });
+                menu.hidden = !opening;
+                menuToggle.setAttribute('aria-expanded', String(opening));
+            });
+            actions.append(menuToggle, menu);
+            heading.appendChild(actions);
 
             var message = document.createElement('p');
             message.className = 'notification-item-message';
@@ -162,6 +183,7 @@
 
     function panelUrl() {
         var params = new URLSearchParams({ page: '1', per_page: '20', category: panelCategory, status: 'all' });
+        if (panelSearch) params.set('q', panelSearch);
         return '/api/notifications/history?' + params.toString();
     }
 
@@ -203,6 +225,9 @@
         panel.setAttribute('aria-modal', String(window.matchMedia('(max-width: 991.98px)').matches));
         triggers.forEach(function (button) { button.setAttribute('aria-expanded', 'true'); });
         panelCategory = 'all';
+        panelSearch = '';
+        var panelSearchInput = overlay.querySelector('[data-notification-panel-search]');
+        if (panelSearchInput) panelSearchInput.value = '';
         updateCategoryButtons(overlay, panelCategory);
         loadPanel();
         var closeButton = overlay.querySelector('[data-notification-close]');
@@ -322,6 +347,16 @@
     });
 
     if (overlay) {
+        var panelSearchInput = overlay.querySelector('[data-notification-panel-search]');
+        var panelSearchTimer = null;
+        if (panelSearchInput) panelSearchInput.addEventListener('input', function () {
+            panelSearch = panelSearchInput.value.trim();
+            window.clearTimeout(panelSearchTimer);
+            panelSearchTimer = window.setTimeout(loadPanel, 250);
+        });
+    }
+
+    if (overlay) {
         overlay.addEventListener('click', function (event) {
             if (event.target === overlay || event.target.closest('[data-notification-close]')) closePanel();
             var filter = event.target.closest('[data-notification-category]');
@@ -332,6 +367,10 @@
             }
             var markAll = event.target.closest('[data-notification-mark-all]');
             if (markAll) markAllRead(markAll, loadPanel, panelState);
+            if (!event.target.closest('.notification-item-menu-wrap')) {
+                overlay.querySelectorAll('.notification-item-menu').forEach(function (menu) { menu.hidden = true; });
+                overlay.querySelectorAll('.notification-menu-toggle').forEach(function (toggle) { toggle.setAttribute('aria-expanded', 'false'); });
+            }
         });
     }
 
