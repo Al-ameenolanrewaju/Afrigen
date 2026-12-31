@@ -115,6 +115,17 @@
             });
             heading.appendChild(deleteButton);
 
+            var deleteButton = document.createElement('button');
+            deleteButton.type = 'button';
+            deleteButton.className = 'notification-item-action notification-delete-action';
+            deleteButton.textContent = 'Delete';
+            deleteButton.setAttribute('aria-label', 'Delete ' + (notification.title || 'notification'));
+            deleteButton.disabled = busyIds.has(notification.id);
+            deleteButton.addEventListener('click', function () {
+                deleteNotification(notification.id, deleteButton, state);
+            });
+            heading.appendChild(deleteButton);
+
             var message = document.createElement('p');
             message.className = 'notification-item-message';
             message.textContent = notification.message || '';
@@ -245,6 +256,21 @@
             .then(function () {
                 return Promise.all([loadPanel(), loadHistory(), loadBadge()]);
             })
+            .catch(function (error) {
+                if (control) control.disabled = false;
+                showState(errorState || panelState, error.message, true, function () {
+                    if (errorState === panelState) loadPanel(); else loadHistory();
+                });
+            })
+            .finally(function () { busyIds.delete(id); });
+    }
+
+    function deleteNotification(id, control, errorState) {
+        if (busyIds.has(id)) return Promise.resolve();
+        busyIds.add(id);
+        if (control) control.disabled = true;
+        return requestJson('/api/notifications/' + encodeURIComponent(id), { method: 'DELETE' })
+            .then(function () { return Promise.all([loadPanel(), loadHistory(), loadBadge()]); })
             .catch(function (error) {
                 if (control) control.disabled = false;
                 showState(errorState || panelState, error.message, true, function () {
