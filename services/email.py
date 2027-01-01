@@ -710,68 +710,105 @@ def wrap_newsletter_email_html(body_html, unsubscribe_url=None, preheader=""):
 
 
 def build_retention_email_html(username, signal, cta_url):
-    """Build a personalised, responsive Creator Dispatch re-engagement email."""
+    """Build the responsive, premium Creator Dispatch email for retention campaigns."""
     safe_name = html.escape((username or "").strip() or "creator")
     safe_url = html.escape(cta_url or f"{BASE_URL}/dashboard", quote=True)
+
     if signal == "never-generated":
         eyebrow = "YOUR CREATIVE JOURNEY STARTS HERE"
-        headline = "Your next idea deserves to exist."
-        intro = "Your Afrigen subscription is active. The next step is turning an idea into something you can see, share and build on."
-        section_title = "Make your first creation"
-        section_copy = "Choose a tool, describe what you have in mind, and let Afrigen help you bring the concept to life."
+        headline = "Your first creation is waiting."
+        intro = "Your Afrigen workspace is ready. Bring one idea, however simple, and turn it into something real."
         cta = "Create your first project"
+        feature_heading = "Start with what inspires you"
+        feature_copy = "Create an image, explore video, or shape a voiceover. Choose a tool available on your plan and make your first move."
         prompt = "A product campaign. A cinematic scene. A portrait. Start with one idea."
     elif signal == "inactive":
         eyebrow = "A LITTLE CREATIVE RESTART"
-        headline = "There’s more waiting in your imagination."
-        intro = "It has been a while since your last completed creation. Your workspace is ready whenever inspiration strikes again."
-        section_title = "Pick up with a fresh idea"
-        section_copy = "Return to your workspace, continue a project or explore a different creative tool. You do not have to start from scratch."
-        cta = "Return to my workspace"
+        headline = "Still creating? Your next idea awaits."
+        intro = "It has been a little while since your last completed creation. Your creative workspace is ready whenever inspiration returns."
+        cta = "Return to your workspace"
+        feature_heading = "Make something new today"
+        feature_copy = "Pick up a project, explore another creative tool, or give an old idea a fresh direction."
         prompt = "Revisit a project. Try a new visual direction. Make the next version better."
     else:
-        eyebrow = "YOUR CREATIVITY HAS ROOM TO GO FURTHER"
+        eyebrow = "MORE ROOM TO CREATE"
         headline = "Put your remaining credits to work."
-        intro = "You still have Afrigen credits available. Explore another creative direction and get more value from your workspace."
-        section_title = "Make your next credit count"
-        section_copy = "Try a new image, develop a video concept or explore another workflow available on your plan."
+        intro = "You still have Afrigen credits available. Explore another creative direction and get more from your workspace."
         cta = "Explore my creative tools"
-        prompt = "One brief can become a visual, a story or the start of a campaign."
-    body = f"""
-    <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">
-      <tr><td style="padding:0 0 14px;">
-        <p style="margin:0;color:#F5B638;font-size:10px;line-height:1.5;font-weight:800;letter-spacing:2px;">{eyebrow}</p>
-      </td></tr>
-      <tr><td style="padding:0 0 14px;">
-        <h1 style="margin:0;color:#F7F8FB;font-size:32px;line-height:1.14;letter-spacing:-1px;font-weight:750;">{headline}</h1>
-      </td></tr>
-      <tr><td style="padding:0 0 22px;">
-        <p style="margin:0;color:#B8C3D3;font-size:15px;line-height:1.8;">Hi {safe_name}, {intro}</p>
-      </td></tr>
-      <tr><td style="padding:0 0 22px;">
-        <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="background:#151F30;border:1px solid #2B3A51;border-radius:14px;">
-          <tr><td style="padding:22px 20px;">
-            <p style="margin:0 0 9px;color:#F5C15B;font-size:11px;font-weight:800;letter-spacing:1.4px;">AFRIGEN CREATION STUDIO</p>
-            <h2 style="margin:0 0 9px;color:#FFFFFF;font-size:19px;line-height:1.35;">{section_title}</h2>
-            <p style="margin:0 0 15px;color:#AAB7C9;font-size:13px;line-height:1.7;">{section_copy}</p>
-            <p style="margin:0;padding:13px 14px;background:#0D1522;border-left:3px solid #F5A623;border-radius:5px;color:#D5DFEC;font-size:12px;line-height:1.65;font-style:italic;">{prompt}</p>
-          </td></tr>
-        </table>
-      </td></tr>
-      <tr><td align="left" style="padding:0 0 18px;">
-        <table role="presentation" border="0" cellspacing="0" cellpadding="0">
-          <tr><td align="center" bgcolor="#F5B638" style="border-radius:8px;">
-            <a href="{safe_url}" target="_blank" style="display:inline-block;padding:14px 22px;color:#17120A;font-size:14px;font-weight:800;text-decoration:none;border-radius:8px;">{cta} &nbsp; &#8594;</a>
-          </td></tr>
-        </table>
-      </td></tr>
-      <tr><td style="padding:15px 0 0;border-top:1px solid #263247;">
-        <p style="margin:0;color:#7F8DA1;font-size:12px;line-height:1.7;">Your creative workspace is waiting. Sign in to see the tools and projects available on your current plan.</p>
-      </td></tr>
-    </table>
-    """
-    return body
+        feature_heading = "Make your next credit count"
+        feature_copy = "Try an image, develop a video concept, or explore another workflow available on your current plan."
+        prompt = "One brief can become a visual, a story, or the start of a campaign."
 
+    # Table-based structure and inline styles are intentional for broad email-client support.
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<title>Afrigen Creator Dispatch</title>
+</head>
+<body style="margin:0;padding:0;background-color:#070B13;font-family:Arial,Helvetica,sans-serif;color:#F7F8FB;-webkit-text-size-adjust:100%;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">{html.escape(headline)} Open your Afrigen workspace when you're ready.</div>
+<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color:#070B13;">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="600" border="0" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;background-color:#0D1421;border:1px solid #263247;border-radius:16px;overflow:hidden;">
+<tr><td height="4" style="height:4px;background-color:#F5B638;font-size:1px;line-height:1px;">&nbsp;</td></tr>
+<tr><td style="padding:24px 28px;border-bottom:1px solid #263247;">
+<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0"><tr>
+<td valign="middle"><span style="font-size:22px;line-height:1;font-weight:800;letter-spacing:1.5px;color:#F5B638;">AFRIGEN</span><span style="padding-left:12px;margin-left:12px;border-left:1px solid #526074;color:#E7ECF4;font-size:13px;">Creator Dispatch</span></td>
+<td align="right" valign="middle"><a href="{BASE_URL}" style="color:#AAB7C9;font-size:12px;text-decoration:none;">afrigen.com.ng</a></td>
+</tr></table>
+</td></tr>
+<tr><td style="padding:34px 28px 26px;">
+<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">
+<tr><td style="padding:0 0 13px;"><p style="margin:0;color:#F5B638;font-size:10px;line-height:1.5;font-weight:bold;letter-spacing:2px;">{eyebrow}</p></td></tr>
+<tr><td style="padding:0 0 14px;"><h1 style="margin:0;color:#F7F8FB;font-size:34px;line-height:1.15;letter-spacing:-1px;font-weight:800;">{headline}</h1></td></tr>
+<tr><td style="padding:0 0 24px;"><p style="margin:0;color:#BBC6D5;font-size:15px;line-height:1.8;">Hi {safe_name}, {intro}</p></td></tr>
+<tr><td style="padding:0 0 22px;">
+<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color:#151F30;border:1px solid #34445B;border-radius:12px;">
+<tr><td style="padding:22px 20px;">
+<p style="margin:0 0 9px;color:#F5C15B;font-size:10px;line-height:1.5;font-weight:bold;letter-spacing:1.5px;">AFRIGEN CREATION STUDIO</p>
+<h2 style="margin:0 0 9px;color:#FFFFFF;font-size:20px;line-height:1.35;">{feature_heading}</h2>
+<p style="margin:0 0 16px;color:#B8C4D4;font-size:13px;line-height:1.75;">{feature_copy}</p>
+<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0"><tr>
+<td width="33%" valign="top" style="padding:12px 8px;background-color:#0C1523;border:1px solid #2A3A50;border-radius:8px;text-align:center;">
+<div style="font-size:22px;line-height:1.4;color:#F5B638;">▧</div><strong style="color:#F5F7FA;font-size:12px;">Images</strong><p style="margin:5px 0 0;color:#9EADBF;font-size:11px;line-height:1.4;">Create visuals</p>
+</td>
+<td width="8"></td>
+<td width="33%" valign="top" style="padding:12px 8px;background-color:#0C1523;border:1px solid #2A3A50;border-radius:8px;text-align:center;">
+<div style="font-size:22px;line-height:1.4;color:#F5B638;">▶</div><strong style="color:#F5F7FA;font-size:12px;">Video</strong><p style="margin:5px 0 0;color:#9EADBF;font-size:11px;line-height:1.4;">Tell stories</p>
+</td>
+<td width="8"></td>
+<td width="33%" valign="top" style="padding:12px 8px;background-color:#0C1523;border:1px solid #2A3A50;border-radius:8px;text-align:center;">
+<div style="font-size:22px;line-height:1.4;color:#F5B638;">♫</div><strong style="color:#F5F7FA;font-size:12px;">Voice</strong><p style="margin:5px 0 0;color:#9EADBF;font-size:11px;line-height:1.4;">Add narration</p>
+</td>
+</tr></table>
+</td></tr></table>
+</td></tr>
+<tr><td align="left" style="padding:0 0 24px;">
+<table role="presentation" border="0" cellspacing="0" cellpadding="0"><tr><td align="center" bgcolor="#F5B638" style="background-color:#F5B638;border-radius:8px;">
+<a href="{safe_url}" target="_blank" style="display:inline-block;padding:15px 23px;color:#17120A;font-size:14px;line-height:1.2;font-weight:bold;text-decoration:none;border-radius:8px;">{cta} &nbsp; &#8594;</a>
+</td></tr></table>
+</td></tr>
+<tr><td style="padding:17px 0 0;border-top:1px solid #263247;">
+<p style="margin:0;color:#AAB7C9;font-size:12px;line-height:1.7;">A little inspiration for your next project</p>
+<p style="margin:7px 0 0;color:#7F8DA1;font-size:12px;line-height:1.7;">{prompt}</p>
+</td></tr>
+</table>
+</td></tr>
+<tr><td style="padding:20px 28px 24px;background-color:#090F19;border-top:1px solid #263247;text-align:center;">
+<p style="margin:0 0 8px;color:#F5B638;font-size:18px;font-weight:800;letter-spacing:2px;">AFRIGEN</p>
+<p style="margin:0 0 14px;color:#AAB7C9;font-size:12px;line-height:1.6;">Create &nbsp; • &nbsp; Generate &nbsp; • &nbsp; Imagine &nbsp; • &nbsp; Publish</p>
+<p style="margin:0;color:#7F8DA1;font-size:11px;line-height:1.7;">You received this email because you have an Afrigen account and enabled email updates.<br>
+<a href="{BASE_URL}/settings" style="color:#F5B638;text-decoration:underline;">Manage preferences</a>
+&nbsp; | &nbsp; <a href="{BASE_URL}/unsubscribe" style="color:#F5B638;text-decoration:underline;">Unsubscribe</a>
+</p>
+<p style="margin:12px 0 0;color:#66758A;font-size:10px;">© {__import__("datetime").datetime.now().year} Afrigen. All rights reserved.</p>
+</td></tr>
+</table>
+</td></tr></table>
+</body></html>"""
 
 
 def send_newsletter_email(to_email, subject, html_body, unsubscribe_url=None, preheader=""):
