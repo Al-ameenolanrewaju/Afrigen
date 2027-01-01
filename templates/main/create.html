@@ -905,7 +905,7 @@
                     <span class="text-muted small">Estimated Cost:</span>
                     <span class="cost-badge" id="costBadge">
                         {% if (initial_mode or 'video') == 'image' %}
-                        2 Credits / Free plans get 2 images daily
+                        {{ '2 Credits / 2 free images daily' if current_user.plan in ['free', 'spark'] else '2 Credits per image' }}
                         {% elif (initial_mode or 'video') == 'animate' %}
                         15 Credits
                         {% elif (initial_mode or 'video') == 'voice' %}
