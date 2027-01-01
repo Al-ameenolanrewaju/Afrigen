@@ -822,7 +822,7 @@ def send_newsletter_email(to_email, subject, html_body, unsubscribe_url=None, pr
             "from": FROM_EMAIL,
             "to": to_email,
             "subject": subject,
-            "html": wrap_newsletter_email_html(html_body, unsubscribe_url=unsub_href, preheader=preheader),
+            "html": (html_body if (html_body or "").lstrip().lower().startswith("<!doctype html") else wrap_newsletter_email_html(html_body, unsubscribe_url=unsub_href, preheader=preheader)),
             "headers": {
                 "List-Unsubscribe": f"<{unsub_href}>",
                 "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
