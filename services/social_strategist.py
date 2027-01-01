@@ -402,7 +402,11 @@ Return JSON with:
     "format": "video" | "image" | "flyer" | "text",
     "creative_type": one of {json.dumps(allowed_creative_types)}
 }}"""
-        resp_text = provider_manager.generate([{"role": "user", "content": topic_prompt}], max_tokens=300)
+        resp_text = provider_manager.generate_text(
+            task_type="Marketing automation",
+            messages=[{"role": "user", "content": topic_prompt}],
+            max_tokens=300,
+        )
         if resp_text:
             cleaned = resp_text.strip()
             if "```" in cleaned:
