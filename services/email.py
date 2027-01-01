@@ -770,9 +770,7 @@ def build_retention_email_html(username, signal, cta_url):
       </td></tr>
     </table>
     """
-    return wrap_newsletter_email_html(
-        body, preheader=f"{headline} Open your Afrigen workspace when you're ready."
-    )
+    return body
 
 
 
