@@ -851,7 +851,6 @@ def robots():
 
 @app.route('/sitemap.xml')
 def sitemap():
-
     base = "https://afrigen.com.ng"
     static_pages = [
         ("/", "1.00"),
