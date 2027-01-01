@@ -136,12 +136,8 @@ def run_retention_interventions(now=None):
 
         if email_allowed:
             try:
-                from services.email import send_newsletter_email
-                safe_link = link
-                html_body = (
-                    f"<p>{body}</p><p><a href=\"{safe_link}\">{cta}</a></p>"
-                    "<p>You can manage email preferences in your Afrigen account settings.</p>"
-                )
+                from services.email import send_newsletter_email, build_retention_email_html
+                html_body = build_retention_email_html(user.username, signal, link)
                 ok, error = send_newsletter_email(
                     user.email, title, html_body,
                     preheader=cta,
