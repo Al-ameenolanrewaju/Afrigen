@@ -659,7 +659,11 @@ Return JSON with exactly these keys:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ]
-        response_text = provider_manager.generate(messages, max_tokens=1000)
+        response_text = provider_manager.generate_text(
+            task_type="Marketing automation",
+            messages=messages,
+            max_tokens=1000,
+        )
         if response_text:
             cleaned = response_text.strip()
             if "```" in cleaned:
