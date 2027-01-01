@@ -713,7 +713,7 @@ def test_prevent_duplicate_publishing_if_already_published():
 
 def test_plan_post_concept_allows_distinct_flyer_for_organic_pillar():
     with patch(
-        "services.social_strategist.provider_manager.generate_text",
+        "services.social_strategist.provider_manager.generate",
         return_value=json.dumps({
             "title": "A practical creator workflow",
             "summary": "A useful workflow breakdown.",
@@ -730,7 +730,7 @@ def test_plan_post_concept_allows_distinct_flyer_for_organic_pillar():
 
 def test_plan_post_concept_keeps_product_announcement_for_product_updates():
     with patch(
-        "services.social_strategist.provider_manager.generate_text",
+        "services.social_strategist.provider_manager.generate",
         return_value=json.dumps({
             "title": "A new Afrigen capability",
             "summary": "A concise feature announcement.",
@@ -746,7 +746,7 @@ def test_plan_post_concept_keeps_product_announcement_for_product_updates():
 
 def test_plan_post_concept_allows_promotional_flyer_only_for_promotion_pillar():
     with patch(
-        "services.social_strategist.provider_manager.generate_text",
+        "services.social_strategist.provider_manager.generate",
         return_value=json.dumps({
             "title": "Creator plan offer",
             "summary": "An approved promotional offer.",
