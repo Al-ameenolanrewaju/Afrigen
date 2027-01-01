@@ -420,7 +420,7 @@ Return JSON with:
                     "creative_type": (
                         data.get("creative_type")
                         if data.get("creative_type") in allowed_creative_types
-                        else default_creative_types[norm_pillar]
+                        else "educational_graphic"
                     ),
                 }
     except Exception as exc:
@@ -439,7 +439,7 @@ Return JSON with:
         "creative_type": (
             chosen.get("creative_type")
             if chosen.get("creative_type") in allowed_creative_types
-            else default_creative_types[norm_pillar]
+            else "educational_graphic"
         ),
         "subcategory": chosen.get("subcategory", norm_pillar),
     }
