@@ -45,9 +45,16 @@
         <hr style="border-color: var(--af-border);">
         <div class="text-center">
             <p style="color: var(--af-text-muted); font-size: 14px; margin: 0;">
-                © 2026 Afrigen.
+                © <span id="afrigen-copyright-year">2027</span> Afrigen.
                 Africa Creates, AI Generates <i class="fa-solid fa-earth-africa"></i>
             </p>
         </div>
     </div>
 </footer>
+
+<script>
+(function () {
+    var year = document.getElementById('afrigen-copyright-year');
+    if (year) year.textContent = new Date().getFullYear();
+})();
+</script>
