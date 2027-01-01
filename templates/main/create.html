@@ -1175,7 +1175,7 @@
         if (btnText) btnText.textContent = actionLabels[mode] || 'Generate';
         if (costBadge) {
             if (mode === 'image') {
-                costBadge.textContent = '2 Credits / Free plans get 2 images daily';
+                costBadge.textContent = {{ '"2 Credits / 2 free images daily"' if current_user.plan in ['free', 'spark'] else '"2 Credits per image"' }};
             } else {
                 costBadge.textContent = `${creditCosts[mode]} Credits`;
             }
