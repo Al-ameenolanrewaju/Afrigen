@@ -346,17 +346,6 @@ def plan_post_concept(
         except Exception:
             pass
 
-    # Organic pillars must not be turned into generic promotional flyers by the LLM.
-    # Explicit promotion concepts remain available only to callers selecting that pillar.
-    default_creative_types = {
-        "education": "educational_graphic",
-        "demo": "feature_demonstration",
-        "industry_insights": "infographic",
-        "product_updates": "product_announcement",
-        "community": "brand_awareness",
-        "case_study": "educational_graphic",
-        "promotion": "promotional_flyer",
-    }
     allowed_creative_types = [
         "promotional_flyer",
         "educational_graphic",
@@ -367,8 +356,25 @@ def plan_post_concept(
         "infographic",
         "campaign_creative",
     ]
-    if norm_pillar != "promotion":
-        allowed_creative_types.remove("promotional_flyer")
+
+    # Use published history across BOTH platforms, so Facebook and LinkedIn do not
+    # recycle the same offer, hook, or visual angle.
+    recent_history: List[str] = []
+    if user_id:
+        try:
+            history_rows = (
+                AIContentHistory.query.filter_by(user_id=user_id)
+                .order_by(AIContentHistory.created_at.desc())
+                .limit(30)
+                .all()
+            )
+            recent_history = [
+                f"{row.topic or ''} — {row.hook_text or ''}".strip(" —")
+                for row in history_rows
+                if row.topic or row.hook_text
+            ]
+        except Exception as history_exc:
+            logger.debug("Recent social creative history unavailable: %s", history_exc)
 
     # Try dynamic LLM topic generation first if LLM is active
     try:
@@ -377,9 +383,15 @@ Brand: Africa's premier AI video, image, and creative production suite.
 Pillar: {norm_pillar} ({PILLAR_DESCRIPTIONS.get(norm_pillar, '')})
 Platform: {platform.upper()}
 Marketing Objective: {marketing_objective}
-Avoid these recently published topics: {json.dumps(recent_titles[:10])}
+Avoid these recent post titles: {json.dumps(recent_titles[:20])}
+Avoid these recent cross-platform published topics and hooks: {json.dumps(recent_history[:20])}
 
-Generate a fresh, original, non-generic social post concept.
+Generate a fresh, original social post concept with a genuinely different subject and angle.
+Do not merely paraphrase an earlier headline or repeat the same product benefit.
+Rotate the message angle across practical education, a creator pain point, a use case,
+a feature spotlight, a workflow, a comparison, a campaign offer, or a product outcome.
+When the pillar or format calls for a flyer, keep the flyer format but make its headline,
+main message, supporting points, and visual concept specific to this new angle.
 Do NOT invent fake customer names, fake metrics, or fake testimonials.
 Do NOT write robotic phrases like 'In today's fast-paced world'.
 
@@ -585,12 +597,36 @@ def generate_platform_copy(
             "- Use 0–3 relevant hashtags only when they add context; do not append a fixed hashtag block."
         )
 
+    recent_creative_history: List[str] = []
+    if user_id:
+        try:
+            history_rows = (
+                AIContentHistory.query.filter_by(user_id=user_id)
+                .order_by(AIContentHistory.created_at.desc())
+                .limit(20)
+                .all()
+            )
+            recent_creative_history = [
+                f"{row.topic or ''} — {row.hook_text or ''}".strip(" —")
+                for row in history_rows
+                if row.topic or row.hook_text
+            ]
+        except Exception as history_exc:
+            logger.debug("Recent copy history unavailable: %s", history_exc)
+
     user_prompt = f"""Write ready-to-publish social copy for {platform.upper()}.
 
 TOPIC: {title}
 SUMMARY: {summary}
 PILLAR: {norm_pillar}
 FORMAT: {content_format}
+RECENT PUBLISHED TOPICS/HOOKS TO AVOID: {json.dumps(recent_creative_history[:15])}
+
+Make this post recognizably different from recent posts: choose a new hook, message angle,
+supporting details, and CTA approach. Do not recycle the same offer or benefit with minor
+word changes. If this is a flyer, provide a distinct visual direction and specific on-image
+headline/supporting copy that match this topic. Facebook and LinkedIn must each get
+platform-appropriate copy rather than a duplicated caption.
 
 {platform_instructions}
 
@@ -606,7 +642,13 @@ Return JSON with exactly these keys:
     caption = ""
     cta = "Start creating at afrigen.com.ng"
     hashtags = "#AfrigenAI #AfricaCreates #AIVideo" if platform == "facebook" else "#AfrigenAI #GenerativeAI #CreativeEconomy"
-    creative_prompt = f"Afrigen commercial showcase for {title}. Obsidian black background, radiant gold rim lighting, warm amber cinematic tones, 8k resolution, authentic African aesthetic."
+    creative_prompt = (
+        f"Create a one-off Afrigen social creative for: {title}. "
+        f"Core message: {summary}. Use a composition and visual metaphor that directly "
+        f"illustrate this topic; avoid generic repeated product-promo layouts. "
+        f"Keep Afrigen's obsidian, gold and amber brand palette, but vary the scene, "
+        f"camera framing, layout, typography hierarchy and focal subject for this concept."
+    )
 
     try:
         messages = [
