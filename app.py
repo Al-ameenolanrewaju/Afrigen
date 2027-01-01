@@ -851,6 +851,8 @@ def robots():
 
 @app.route('/sitemap.xml')
 def sitemap():
+    from services.blog import get_all_posts
+
     base = "https://afrigen.com.ng"
     static_pages = [
         ("/", "1.00"),
@@ -868,24 +870,11 @@ def sitemap():
     urls = [f"    <url>\n        <loc>{base}{path}</loc>\n        <priority>{pri}</priority>\n    </url>"
             for path, pri in static_pages]
 
-    # Select scalar slugs directly; avoid cached, detached ORM instances.
-    try:
-        from models import BlogPost, db
-
-        published_slugs = (
-            db.session.query(BlogPost.slug)
-            .filter_by(status="published")
-            .order_by(BlogPost.published_at.desc().nullslast(), BlogPost.created_at.desc())
-            .all()
+    for post in get_all_posts():
+        urls.append(
+            f"    <url>\n        <loc>{base}/blog/{post.slug}</loc>\n"
+            f"        <priority>0.70</priority>\n    </url>"
         )
-        for (slug_row,) in published_slugs:
-            urls.append(
-                f"    <url>\\n        <loc>{base}/blog/{slug_row}</loc>\\n"
-                f"        <priority>0.70</priority>\\n    </url>"
-            )
-    except Exception:
-        # Keep static URLs available when the blog database is unavailable.
-        app.logger.exception("Could not load published blog slugs for sitemap")
 
     xml = (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
