@@ -711,20 +711,21 @@ def test_prevent_duplicate_publishing_if_already_published():
             # Adapter publish must NOT have been called
             mock_pub.assert_not_called()
 
-def test_plan_post_concept_rejects_promotional_flyer_for_organic_pillars():
+def test_plan_post_concept_allows_distinct_flyer_for_organic_pillar():
     with patch(
         "services.social_strategist.provider_manager.generate_text",
         return_value=json.dumps({
             "title": "A practical creator workflow",
             "summary": "A useful workflow breakdown.",
-            "format": "image",
+            "format": "flyer",
             "creative_type": "promotional_flyer",
         }),
     ):
         concept = plan_post_concept("education", "linkedin")
 
     assert concept["pillar"] == "education"
-    assert concept["creative_type"] == "educational_graphic"
+    assert concept["creative_type"] == "promotional_flyer"
+    assert concept["format"] == "flyer"
 
 
 def test_plan_post_concept_keeps_product_announcement_for_product_updates():
