@@ -96,17 +96,8 @@ def generate_autonomous_post(
     summary = concept["summary"]
     content_format = preferred_format or concept["format"]
     creative_type = concept.get("creative_type", "educational_graphic")
-    # Defense in depth: an organic post must never invoke the promotional flyer
-    # renderer, even if a future strategist change returns an invalid creative type.
-    if pillar != "promotion" and creative_type == "promotional_flyer":
-        creative_type = {
-            "education": "educational_graphic",
-            "demo": "feature_demonstration",
-            "industry_insights": "infographic",
-            "product_updates": "product_announcement",
-            "community": "brand_awareness",
-            "case_study": "educational_graphic",
-        }.get(pillar, "educational_graphic")
+    # Promotional flyer format is valid across pillars; originality is enforced
+    # through recent cross-platform topic, hook, copy, and visual-direction history.
 
     # Step 2: Platform-Specific Copywriting
     copy_data = generate_platform_copy(
