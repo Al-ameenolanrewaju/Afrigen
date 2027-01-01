@@ -346,6 +346,36 @@ def plan_post_concept(
         except Exception:
             pass
 
+    allowed_creative_types = [
+        "promotional_flyer",
+        "educational_graphic",
+        "ai_illustration",
+        "product_announcement",
+        "feature_demonstration",
+        "brand_awareness",
+        "infographic",
+        "campaign_creative",
+    ]
+
+    # Use published history across BOTH platforms, so Facebook and LinkedIn do not
+    # recycle the same offer, hook, or visual angle.
+    recent_history: List[str] = []
+    if user_id:
+        try:
+            history_rows = (
+                AIContentHistory.query.filter_by(user_id=user_id)
+                .order_by(AIContentHistory.created_at.desc())
+                .limit(30)
+                .all()
+            )
+            recent_history = [
+                f"{row.topic or ''} — {row.hook_text or ''}".strip(" —")
+                for row in history_rows
+                if row.topic or row.hook_text
+            ]
+        except Exception as history_exc:
+            logger.debug("Recent social creative history unavailable: %s", history_exc)
+
     # Try dynamic LLM topic generation first if LLM is active
     try:
         topic_prompt = f"""You are Lead Content Strategist for Afrigen AI (https://afrigen.com.ng).
@@ -353,9 +383,15 @@ Brand: Africa's premier AI video, image, and creative production suite.
 Pillar: {norm_pillar} ({PILLAR_DESCRIPTIONS.get(norm_pillar, '')})
 Platform: {platform.upper()}
 Marketing Objective: {marketing_objective}
-Avoid these recently published topics: {json.dumps(recent_titles[:10])}
+Avoid these recent post titles: {json.dumps(recent_titles[:20])}
+Avoid these recent cross-platform published topics and hooks: {json.dumps(recent_history[:20])}
 
-Generate a fresh, original, non-generic social post concept.
+Generate a fresh, original social post concept with a genuinely different subject and angle.
+Do not merely paraphrase an earlier headline or repeat the same product benefit.
+Rotate the message angle across practical education, a creator pain point, a use case,
+a feature spotlight, a workflow, a comparison, a campaign offer, or a product outcome.
+When the pillar or format calls for a flyer, keep the flyer format but make its headline,
+main message, supporting points, and visual concept specific to this new angle.
 Do NOT invent fake customer names, fake metrics, or fake testimonials.
 Do NOT write robotic phrases like 'In today's fast-paced world'.
 
@@ -364,9 +400,13 @@ Return JSON with:
     "title": "Punchy 5-10 word title",
     "summary": "1-2 sentence core value summary",
     "format": "video" | "image" | "flyer" | "text",
-    "creative_type": "promotional_flyer" | "educational_graphic" | "ai_illustration" | "product_announcement" | "feature_demonstration" | "brand_awareness" | "infographic" | "campaign_creative"
+    "creative_type": one of {json.dumps(allowed_creative_types)}
 }}"""
-        resp_text = provider_manager.generate([{"role": "user", "content": topic_prompt}], max_tokens=300)
+        resp_text = provider_manager.generate_text(
+            task_type="Marketing automation",
+            messages=[{"role": "user", "content": topic_prompt}],
+            max_tokens=300,
+        )
         if resp_text:
             cleaned = resp_text.strip()
             if "```" in cleaned:
@@ -381,7 +421,11 @@ Return JSON with:
                     "summary": data.get("summary", "").strip(),
                     "format": data.get("format", "image"),
                     "pillar": norm_pillar,
-                    "creative_type": data.get("creative_type", "educational_graphic"),
+                    "creative_type": (
+                        data.get("creative_type")
+                        if data.get("creative_type") in allowed_creative_types
+                        else "educational_graphic"
+                    ),
                 }
     except Exception as exc:
         logger.debug("LLM dynamic concept generation skipped: %s; using curated library.", exc)
@@ -396,7 +440,11 @@ Return JSON with:
         "summary": chosen["summary"],
         "format": chosen["format"],
         "pillar": norm_pillar,
-        "creative_type": chosen.get("creative_type", "educational_graphic"),
+        "creative_type": (
+            chosen.get("creative_type")
+            if chosen.get("creative_type") in allowed_creative_types
+            else "educational_graphic"
+        ),
         "subcategory": chosen.get("subcategory", norm_pillar),
     }
 
@@ -553,12 +601,36 @@ def generate_platform_copy(
             "- Use 0–3 relevant hashtags only when they add context; do not append a fixed hashtag block."
         )
 
+    recent_creative_history: List[str] = []
+    if user_id:
+        try:
+            history_rows = (
+                AIContentHistory.query.filter_by(user_id=user_id)
+                .order_by(AIContentHistory.created_at.desc())
+                .limit(20)
+                .all()
+            )
+            recent_creative_history = [
+                f"{row.topic or ''} — {row.hook_text or ''}".strip(" —")
+                for row in history_rows
+                if row.topic or row.hook_text
+            ]
+        except Exception as history_exc:
+            logger.debug("Recent copy history unavailable: %s", history_exc)
+
     user_prompt = f"""Write ready-to-publish social copy for {platform.upper()}.
 
 TOPIC: {title}
 SUMMARY: {summary}
 PILLAR: {norm_pillar}
 FORMAT: {content_format}
+RECENT PUBLISHED TOPICS/HOOKS TO AVOID: {json.dumps(recent_creative_history[:15])}
+
+Make this post recognizably different from recent posts: choose a new hook, message angle,
+supporting details, and CTA approach. Do not recycle the same offer or benefit with minor
+word changes. If this is a flyer, provide a distinct visual direction and specific on-image
+headline/supporting copy that match this topic. Facebook and LinkedIn must each get
+platform-appropriate copy rather than a duplicated caption.
 
 {platform_instructions}
 
@@ -574,14 +646,24 @@ Return JSON with exactly these keys:
     caption = ""
     cta = "Start creating at afrigen.com.ng"
     hashtags = "#AfrigenAI #AfricaCreates #AIVideo" if platform == "facebook" else "#AfrigenAI #GenerativeAI #CreativeEconomy"
-    creative_prompt = f"Afrigen commercial showcase for {title}. Obsidian black background, radiant gold rim lighting, warm amber cinematic tones, 8k resolution, authentic African aesthetic."
+    creative_prompt = (
+        f"Create a one-off Afrigen social creative for: {title}. "
+        f"Core message: {summary}. Use a composition and visual metaphor that directly "
+        f"illustrate this topic; avoid generic repeated product-promo layouts. "
+        f"Keep Afrigen's obsidian, gold and amber brand palette, but vary the scene, "
+        f"camera framing, layout, typography hierarchy and focal subject for this concept."
+    )
 
     try:
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ]
-        response_text = provider_manager.generate(messages, max_tokens=1000)
+        response_text = provider_manager.generate_text(
+            task_type="Marketing automation",
+            messages=messages,
+            max_tokens=1000,
+        )
         if response_text:
             cleaned = response_text.strip()
             if "```" in cleaned:
