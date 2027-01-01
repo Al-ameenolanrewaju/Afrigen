@@ -346,6 +346,30 @@ def plan_post_concept(
         except Exception:
             pass
 
+    # Organic pillars must not be turned into generic promotional flyers by the LLM.
+    # Explicit promotion concepts remain available only to callers selecting that pillar.
+    default_creative_types = {
+        "education": "educational_graphic",
+        "demo": "feature_demonstration",
+        "industry_insights": "infographic",
+        "product_updates": "product_announcement",
+        "community": "brand_awareness",
+        "case_study": "educational_graphic",
+        "promotion": "promotional_flyer",
+    }
+    allowed_creative_types = [
+        "promotional_flyer",
+        "educational_graphic",
+        "ai_illustration",
+        "product_announcement",
+        "feature_demonstration",
+        "brand_awareness",
+        "infographic",
+        "campaign_creative",
+    ]
+    if norm_pillar != "promotion":
+        allowed_creative_types.remove("promotional_flyer")
+
     # Try dynamic LLM topic generation first if LLM is active
     try:
         topic_prompt = f"""You are Lead Content Strategist for Afrigen AI (https://afrigen.com.ng).
@@ -364,7 +388,7 @@ Return JSON with:
     "title": "Punchy 5-10 word title",
     "summary": "1-2 sentence core value summary",
     "format": "video" | "image" | "flyer" | "text",
-    "creative_type": "promotional_flyer" | "educational_graphic" | "ai_illustration" | "product_announcement" | "feature_demonstration" | "brand_awareness" | "infographic" | "campaign_creative"
+    "creative_type": one of {json.dumps(allowed_creative_types)}
 }}"""
         resp_text = provider_manager.generate([{"role": "user", "content": topic_prompt}], max_tokens=300)
         if resp_text:
@@ -381,7 +405,11 @@ Return JSON with:
                     "summary": data.get("summary", "").strip(),
                     "format": data.get("format", "image"),
                     "pillar": norm_pillar,
-                    "creative_type": data.get("creative_type", "educational_graphic"),
+                    "creative_type": (
+                        data.get("creative_type")
+                        if data.get("creative_type") in allowed_creative_types
+                        else default_creative_types[norm_pillar]
+                    ),
                 }
     except Exception as exc:
         logger.debug("LLM dynamic concept generation skipped: %s; using curated library.", exc)
@@ -396,7 +424,11 @@ Return JSON with:
         "summary": chosen["summary"],
         "format": chosen["format"],
         "pillar": norm_pillar,
-        "creative_type": chosen.get("creative_type", "educational_graphic"),
+        "creative_type": (
+            chosen.get("creative_type")
+            if chosen.get("creative_type") in allowed_creative_types
+            else default_creative_types[norm_pillar]
+        ),
         "subcategory": chosen.get("subcategory", norm_pillar),
     }
 
