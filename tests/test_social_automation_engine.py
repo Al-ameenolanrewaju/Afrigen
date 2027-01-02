@@ -10,7 +10,7 @@ from models import (
     AIContentHistory, ConnectedAccount, Notification
 )
 from services.social_strategist import (
-    select_next_pillar, plan_post_concept, generate_platform_copy,
+    select_next_pillar, plan_post_concept, plan_weekly_content, generate_platform_copy,
     check_content_originality, record_content_history
 )
 from services.social_creative_hf import (
@@ -711,7 +711,7 @@ def test_prevent_duplicate_publishing_if_already_published():
             # Adapter publish must NOT have been called
             mock_pub.assert_not_called()
 
-def test_plan_post_concept_allows_distinct_flyer_for_organic_pillar():
+def test_plan_post_concept_rejects_promotional_flyer_for_organic_pillar():
     with patch(
         "services.social_strategist.provider_manager.generate_text",
         return_value=json.dumps({
@@ -724,8 +724,7 @@ def test_plan_post_concept_allows_distinct_flyer_for_organic_pillar():
         concept = plan_post_concept("education", "linkedin")
 
     assert concept["pillar"] == "education"
-    assert concept["creative_type"] == "promotional_flyer"
-    assert concept["format"] == "flyer"
+    assert concept["creative_type"] != "promotional_flyer"
 
 
 def test_plan_post_concept_keeps_product_announcement_for_product_updates():
@@ -744,7 +743,7 @@ def test_plan_post_concept_keeps_product_announcement_for_product_updates():
     assert concept["creative_type"] == "product_announcement"
 
 
-def test_plan_post_concept_allows_promotional_flyer_only_for_promotion_pillar():
+def test_plan_post_concept_disables_promotional_pillar():
     with patch(
         "services.social_strategist.provider_manager.generate_text",
         return_value=json.dumps({
@@ -756,8 +755,8 @@ def test_plan_post_concept_allows_promotional_flyer_only_for_promotion_pillar():
     ):
         concept = plan_post_concept("promotion", "linkedin")
 
-    assert concept["pillar"] == "promotion"
-    assert concept["creative_type"] == "promotional_flyer"
+    assert concept["pillar"] == "education"
+    assert concept["creative_type"] != "promotional_flyer"
 
 
 def test_autonomous_social_planner_never_schedules_promotional_flyers():
