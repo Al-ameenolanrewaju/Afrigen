@@ -331,6 +331,9 @@ def plan_post_concept(
 ) -> Dict[str, Any]:
     """Generate or retrieve a high-value, non-repetitive creative concept."""
     norm_pillar = normalize_pillar(pillar)
+    # Promotional flyer campaigns are disabled for autonomous Facebook/LinkedIn posting.
+    if norm_pillar == "promotion":
+        norm_pillar = "education"
 
     # Retrieve recent post titles for this user to avoid any duplicate ideas
     recent_titles: List[str] = []
@@ -347,7 +350,6 @@ def plan_post_concept(
             pass
 
     allowed_creative_types = [
-        "promotional_flyer",
         "educational_graphic",
         "ai_illustration",
         "product_announcement",
@@ -469,7 +471,7 @@ def plan_weekly_content(
     - Product updates: 15% (~1-2 posts)
     - Community engagement: 10% (~1 post)
     - Verified success stories: 10% (~1 post)
-    - Promotions: 5% (at most 1 post, never on day 1)
+    - Promotional flyer posts are disabled for autonomous scheduling.
     """
     now = start_date or (datetime.now(timezone.utc) + timedelta(hours=2))
     days_to_plan = 7
