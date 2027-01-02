@@ -491,7 +491,6 @@ def plan_weekly_content(
         "product_updates",
         "industry_insights",
         "demo",
-        "promotion",
         "community",
     ]
 
