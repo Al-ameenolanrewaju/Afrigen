@@ -96,8 +96,10 @@ def generate_autonomous_post(
     summary = concept["summary"]
     content_format = preferred_format or concept["format"]
     creative_type = concept.get("creative_type", "educational_graphic")
-    # Promotional flyer format is valid across pillars; originality is enforced
-    # through recent cross-platform topic, hook, copy, and visual-direction history.
+    # Promotional flyer posts are disabled for autonomous Facebook/LinkedIn publishing.
+    if creative_type == "promotional_flyer":
+        creative_type = "educational_graphic"
+        content_format = "image"
 
     # Step 2: Platform-Specific Copywriting
     copy_data = generate_platform_copy(
