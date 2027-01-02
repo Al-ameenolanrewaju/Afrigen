@@ -628,8 +628,15 @@
 </section>
 
 <footer>
-    <p>© 2026 Al-Ameen Olanrewaju · <a href="https://afrigen.com.ng">afrigen.com.ng</a> · Built with <i class="fa-solid fa-heart" style="color:#e25555;"></i> in Nigeria 🇳🇬</p>
+    <p>© <span id="founder-copyright-year">2027</span> Al-Ameen Olanrewaju · <a href="https://afrigen.com.ng">afrigen.com.ng</a> · Built with <i class="fa-solid fa-heart" style="color:#e25555;"></i> in Nigeria 🇳🇬</p>
 </footer>
 
+
+<script>
+(function () {
+    var year = document.getElementById('founder-copyright-year');
+    if (year) year.textContent = new Date().getFullYear();
+})();
+</script>
 </body>
 </html>
