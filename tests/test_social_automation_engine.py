@@ -758,3 +758,17 @@ def test_plan_post_concept_allows_promotional_flyer_only_for_promotion_pillar():
 
     assert concept["pillar"] == "promotion"
     assert concept["creative_type"] == "promotional_flyer"
+
+
+def test_autonomous_social_planner_never_schedules_promotional_flyers():
+    with app.app_context():
+        user = _create_test_user("no_promo_flyer@afrigen.com")
+        plan = plan_weekly_content(user.id, posts_per_day=2)
+        assert all(item["pillar"] != "promotion" for item in plan)
+        assert all(item["creative_type"] != "promotional_flyer" for item in plan)
+
+
+def test_plan_post_concept_rejects_promotional_pillar_for_autonomous_posts():
+    concept = plan_post_concept("promotion", "facebook")
+    assert concept["pillar"] == "education"
+    assert concept["creative_type"] != "promotional_flyer"
