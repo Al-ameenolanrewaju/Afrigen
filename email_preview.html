@@ -84,9 +84,16 @@
                         </td>
                     </tr>
                 </table>
-                <p style="color: #333333; font-size: 11px; margin: 24px 0 0 0; text-align: center;">© 2026 Afrigen. All rights reserved.</p>
+                <p style="color: #333333; font-size: 11px; margin: 24px 0 0 0; text-align: center;">© <span id="email-copyright-year">2027</span> Afrigen. All rights reserved.</p>
             </td>
         </tr>
     </table>
+
+<script>
+(function () {
+    var year = document.getElementById('email-copyright-year');
+    if (year) year.textContent = new Date().getFullYear();
+})();
+</script>
 </body>
 </html>

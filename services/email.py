@@ -85,7 +85,7 @@ def get_base_email_html(content):
                         </td>
                     </tr>
                 </table>
-                <p style="color: #333333; font-size: 11px; margin: 24px 0 0 0; text-align: center;">© 2026 Afrigen. All rights reserved.</p>
+                <p style="color: #333333; font-size: 11px; margin: 24px 0 0 0; text-align: center;">© {__import__("datetime").datetime.now().year} Afrigen. All rights reserved.</p>
             </td>
         </tr>
     </table>
